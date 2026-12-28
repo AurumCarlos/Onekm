@@ -69,11 +69,11 @@ fn leaf_vertex(vi: u32, ii: u32, cols: u32, rows: u32) -> VOut {
     // `lod` is the number of leaves kept; the last tenth fades out.
     let fade = 1.0 - smoothstep(0.86, 1.0, f32(local) / max(t.lod, 1.0));
     let sp = u32(t.a);
-    let size = b.y * fade * t.scale * t.grow;
+    let size = b.y * fade * t.scale * t.grow * select(1.0, 1.35, sp == 6u || sp == 7u);
     let needle = sp == 6u || sp == 7u;
     let side = cross(axis, nrm);
     let curl = (rank - 0.35) * 0.5;
-    let wid = select(leaf_aspect(sp), 0.30, needle);
+    let wid = select(leaf_aspect(sp), 0.40, needle);
     var o = axis * v + side * u * wid * 0.5;
     o += nrm * (abs(u) * 0.13 * select(1.0, 0.0, needle) - curl * v * v * 0.35 + 0.05 * sin(v * 9.0 + rank * 20.0) * abs(u));
     let centre = tree_point(t, vec3f(a, b.x));
@@ -109,3 +109,56 @@ fn leaf_cut(v: VOut) -> bool {
     return o;
 }
 @fragment fn fs_leaf_shadow(v: VOut) { if (leaf_cut(v)) { discard; } }
+
+// Last level: one card per tree. The crown is drawn by the fragment shader as a function
+// of the direction of view, so nothing is stored and the outline is sharp at any size.
+struct CardOut {
+    @builtin(position) pos: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) @interpolate(flat) id: u32,
+    @location(2) @interpolate(flat) dir: vec4f,  // toward the eye; w: seed
+    @location(3) @interpolate(flat) size: vec4f, // half width, half height, crown base, pixels
+}
+@vertex fn vs_card(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> CardOut {
+    let t = trees[ii]; let c = CORNERS[vi] * 2.0 - 1.0; let sp = u32(t.a);
+    let r = u01x4(hash_u(t.seed)) * 2.0 - 1.0;
+    let h = t.b * (1.0 + 0.14 * r.y); let w = t.c * select(0.98, 0.92, sp == 6u);
+    let base = vec3f(t.x, t.y, t.z) - g.cam;
+    let mid = base + vec3f(0.0, h * 0.54, 0.0);
+    var d = -normalize(mid); if (view.ortho > 0.0) { d = g.sun; }
+    let right = normalize(cross(vec3f(0.0, 1.0, 0.0), d) + vec3f(1e-5, 0.0, 0.0)); let up = cross(d, right);
+    let el = abs(d.y); let hh = sqrt(1.0 - el * el) * h * 0.48 + el * w;
+    // `grow` runs from 0 to 1 while the last real leaves shrink away.
+    let k = mix(0.62, 1.0, t.grow);
+    let rel = mid + (right * c.x * w + up * c.y * hh) * k;
+    return CardOut(view.vp * vec4f(rel, 1.0), c, (K_LEAF << 28u) | (sp << 20u) | (t.seed & 0xfffffu), vec4f(d, f32(t.seed & 0xfffu) * 0.37), vec4f(w, hh, el, size_px(hh, mid)));
+}
+// Returns coverage above zero and the height of the crown surface toward the eye.
+fn crown(uv: vec2f, sp: u32, el: f32, seed: f32, px: f32) -> vec3f {
+    let fine = smoothstep(5.0, 16.0, px);
+    let n1 = noised(uv * 2.6 + seed, 151u); let n2 = noised(uv * 6.5 + seed * 1.7, 152u);
+    let n3 = noised(uv * 17.0 + seed * 2.9, 154u); let finer = smoothstep(12.0, 30.0, px);
+    let rag = 0.17 * n1.x + 0.15 * n2.x * fine + 0.16 * n3.x * finer;
+    var r: f32;
+    if (sp == 6u || sp == 7u) {
+        let y = uv.y * 0.5 + 0.5; let tier = 0.13 * abs(fract(y * 7.0 + seed) - 0.5) * fine;
+        let side = abs(uv.x) / max((1.02 - y) * select(1.0, 1.5, sp == 7u) * smoothstep(select(0.02, 0.30, sp == 7u), select(0.10, 0.45, sp == 7u), y) + 0.02, 0.01);
+        r = mix(side + tier, length(uv), el * el);
+    } else {
+        // An egg: widest a little below the middle.
+        let y = mix((uv.y + 0.10) / select(1.02, 0.80, uv.y < -0.10), uv.y, el);
+        r = length(vec2f(uv.x * 1.04, y));
+        // Trunk below the crown.
+        if (el < 0.8 && uv.y < -0.72 && abs(uv.x) < 0.05) { r = min(r, 0.7); }
+    }
+    return vec3f(1.0 - r + rag - 0.10, n1.yz * 0.20 + n2.yz * 0.26 * fine + n3.yz * 0.30 * finer);
+}
+@fragment fn fs_card(v: CardOut) -> GOut {
+    let sp = (v.id >> 20u) & 0xffu; let c = crown(v.uv, sp, v.size.z, v.dir.w, v.size.w); if (c.x < 0.0) { discard; }
+    let hole = 0.6 * noise2(v.uv * 6.0 + v.dir.w, 153u) + 0.5 * noise2(v.uv * 15.0 + v.dir.w, 155u); if (hole > 0.24 + 0.55 * c.x && v.size.w > 9.0) { discard; }
+    let d = v.dir.xyz; let right = normalize(cross(vec3f(0.0, 1.0, 0.0), d) + vec3f(1e-5, 0.0, 0.0)); let up = cross(d, right);
+    let q = v.uv * 0.92; let n = normalize(right * (q.x - c.y) + up * (q.y - c.z) + d * sqrt(max(1.0 - dot(q, q), 0.05)) + vec3f(0.0, 0.25, 0.0));
+    let cell = hash2(vec2i(floor(v.uv * min(v.size.w * 0.5, 16.0))), v.id);
+    return gout(n, vec4f(0.4, 0.5, sat(0.28 - 0.9 * hole + 0.35 * noise2(v.uv * 6.5 + v.dir.w * 1.7, 152u) + 0.35 * v.uv.y), 0.004), (v.id & 0xfff00000u) | (cell & 0xfffffu));
+}
+@fragment fn fs_card_shadow(v: CardOut) { if (crown(v.uv, (v.id >> 20u) & 0xffu, v.size.z, v.dir.w, v.size.w).x < 0.0) { discard; } }

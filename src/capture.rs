@@ -223,6 +223,7 @@ pub fn bench(v: &ViewArgs, seconds: f32) -> Result<()> {
     }
     s.r.wait();
     let mut times = vec![];
+    let mut cpu = 0.0;
     let begin = Instant::now();
     let mut pending: std::collections::VecDeque<std::sync::Arc<std::sync::atomic::AtomicBool>> = Default::default();
     let mut last = Instant::now();
@@ -233,7 +234,9 @@ pub fn bench(v: &ViewArgs, seconds: f32) -> Result<()> {
         }
         s.env.time = 10.0 + t * seconds;
         let cam = flight(&s.world, t);
+        let c0 = Instant::now();
         s.r.draw(&s.world, &s.lib, &cam, &s.env, &view, s.size, false);
+        cpu += c0.elapsed().as_secs_f32();
         // Two frames in flight, as with a swapchain.
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let d = done.clone();
@@ -260,6 +263,7 @@ pub fn bench(v: &ViewArgs, seconds: f32) -> Result<()> {
     println!("preset       {} at {}x{} (rendered at {}x{})", s.r.q.name, s.size.x, s.size.y, rs.x, rs.y);
     println!("average      {avg:.1} fps");
     println!("1% low       {low:.1} fps");
+    println!("CPU          {:.1} ms per frame", cpu / times.len() as f32 * 1000.0);
     println!("GPU memory   {:.0} MB", s.r.vram() as f64 / 1e6);
     println!("first frame  {startup:.1} s after launch");
     s.r.profile = true;

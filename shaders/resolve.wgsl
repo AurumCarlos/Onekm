@@ -331,7 +331,8 @@ struct Out { @location(0) hdr: vec4f }
     let rel = unproject(fc.xy, z); let wp = rel + g.cam; let dist = length(rel); let v = -rel / dist;
     let ng = normalize(textureLoad(t_n, px, 0).xyz * 2.0 - 1.0);
     let aux = textureLoad(t_aux, px, 0);
-    let fp = dist * g.pix / sqrt(max(abs(dot(ng, v)), 0.06));
+    // The low preset drops the finest octave of every material.
+    let fp = dist * g.pix / sqrt(max(abs(dot(ng, v)), 0.06)) * select(1.0, 1.7, g.quality == 0u);
     // Step off the surface first: both faces of a wall then land on their own side.
     let ip = wp + ng * 0.22; let iuv = world_uv(ip.xz);
     let roof = textureSampleLevel(t_indoor, s_lin, iuv, 0.0);

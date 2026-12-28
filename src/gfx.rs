@@ -27,6 +27,8 @@ pub struct Quality {
     pub cover_step: f32,
     pub cover_reach: f32,
     pub trees: f32,
+    /// Trees shorter than this many pixels are drawn as one card.
+    pub card: f32,
     pub min_px: f32,
     pub terrain: f32,
     pub scale: f32,
@@ -34,10 +36,10 @@ pub struct Quality {
 
 #[rustfmt::skip]
 pub const PRESETS: [Quality; 4] = [
-    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 2.3, cover_reach: 0.55, trees: 0.22, min_px: 2.4, terrain: 0.55, scale: 0.6 },
-    Quality { name: "medium", level: 1, shadow_res: 1536, cascades: 3, cover_step: 1.5, cover_reach: 0.8, trees: 0.45, min_px: 1.6, terrain: 0.8, scale: 0.85 },
-    Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.0, min_px: 1.1, terrain: 1.0, scale: 1.0 },
-    Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 1.8, min_px: 0.8, terrain: 1.4, scale: 1.0 },
+    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 2.4, cover_reach: 0.50, trees: 0.16, card: 60.0, min_px: 2.6, terrain: 0.55, scale: 0.5 },
+    Quality { name: "medium", level: 1, shadow_res: 1536, cascades: 3, cover_step: 1.5, cover_reach: 0.8, trees: 0.45, card: 54.0, min_px: 1.6, terrain: 0.8, scale: 0.85 },
+    Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.0, card: 48.0, min_px: 1.1, terrain: 1.0, scale: 1.0 },
+    Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 1.8, card: 36.0, min_px: 0.8, terrain: 1.4, scale: 1.0 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -155,7 +157,8 @@ struct GpuTree {
     lod: f32,
     grow: f32,
     species: f32,
-    pad: [f32; 2],
+    height: f32,
+    radius: f32,
 }
 
 pub struct Gpu {
@@ -238,6 +241,8 @@ struct Pipes {
     wood: wgpu::RenderPipeline,
     leaf_near: wgpu::RenderPipeline,
     leaf_far: wgpu::RenderPipeline,
+    card: wgpu::RenderPipeline,
+    s_card: wgpu::RenderPipeline,
     blade_near: wgpu::RenderPipeline,
     blade_far: wgpu::RenderPipeline,
     plant: wgpu::RenderPipeline,
@@ -402,6 +407,8 @@ pub struct Renderer {
     t_text: wgpu::Texture,
     targets: Option<Targets>,
     prev: Option<(Mat4, Vec3)>,
+    /// Last matrix, eye, view direction and sun each cascade was drawn with.
+    kept: Vec<Option<(Mat4, Vec3, Vec3, Vec3)>>,
     bounds: Bounds,
     queries: Option<(wgpu::QuerySet, wgpu::Buffer, wgpu::Buffer)>,
     names: Vec<&'static str>,
@@ -526,7 +533,7 @@ impl Renderer {
         let globals = empty("globals", size_of::<Globals>() as u64, U::UNIFORM);
         let views = empty("views", VIEW_STRIDE * (1 + CASCADES as u64), U::UNIFORM);
         let parts = buf("parts", bytemuck::cast_slice(&w.parts), U::STORAGE);
-        let trees_buf = empty("trees", (w.trees.len() as u64 + 16) * 5 * size_of::<GpuTree>() as u64, U::STORAGE);
+        let trees_buf = empty("trees", (w.trees.len() as u64 + 16) * 7 * size_of::<GpuTree>() as u64, U::STORAGE);
         let leaves = buf("leaves", bytemuck::cast_slice(&lib.leaves), U::STORAGE);
 
         let lay = Layouts::new(d);
@@ -733,6 +740,7 @@ impl Renderer {
             t_text,
             targets: None,
             prev: None,
+            kept: vec![None; q.cascades],
             bounds: Bounds::new(w),
             queries,
             names: vec![],
@@ -760,6 +768,7 @@ impl Renderer {
     pub fn cut(&mut self) {
         self.frame = 0;
         self.prev = None;
+        self.kept.fill(None);
         self.queue.write_buffer(&self.expo, 0, &[0; 16]);
     }
 
@@ -819,7 +828,10 @@ impl Renderer {
 
     /// Chooses the leaves and twigs each visible tree keeps, and batches equal choices.
     #[allow(clippy::too_many_arguments)]
-    fn select_trees(&self, w: &World, lib: &Library, cam: Vec3, pl: &[Vec4; 6], px: f32, ortho: f32, gain: f32, data: &mut Vec<GpuTree>) -> Vec<TreeDraw> {
+    fn select_trees(&self, w: &World, lib: &Library, cam: Vec3, pl: &[Vec4; 6], px: f32, ortho: f32, gain: f32, data: &mut Vec<GpuTree>) -> (Vec<TreeDraw>, std::ops::Range<u32>) {
+        // Below this height in pixels a tree is a single card; just above, both overlap.
+        let card = if ortho > 0.0 { 46.0 } else { self.q.card };
+        let mut cards = vec![];
         let mut keyed: Vec<(u32, GpuTree)> = vec![];
         for t in &w.trees {
             let v = &lib.variants[t.variant as usize];
@@ -832,18 +844,28 @@ impl Renderer {
             let dist = (rel + Vec3::Y * hh).length() - v.radius * t.scale * 0.7;
             let pix = if ortho > 0.0 { 1.0 / ortho } else { px / dist.max(0.4) };
             let tall = 2.0 * hh * pix;
+            let card_grow = 1.0 - smooth(card * 1.05, card * 1.45, tall);
+            if card_grow > 0.0 {
+                cards.push(GpuTree { pos: t.pos.to_array(), scale: t.scale, yaw: t.yaw, seed: t.seed, variant: 0, lod: 0.0, grow: card_grow, species: v.species as f32, height: v.height * t.scale, radius: v.radius * t.scale });
+                if tall <= card {
+                    continue;
+                }
+            }
             let full = v.leaf_count as f32;
             // Sprays of needles are slender: a conifer needs more of them to look dressed.
             let dress = if matches!(v.species, 6 | 7) { 2.0 } else { 1.0 };
-            let keep = (full * gain * dress * pow(tall / 1500.0, 1.35)).clamp(70.0, full);
+            let keep = (full * gain * dress * pow(tall / 1500.0, 1.22)).clamp(if tall < 45.0 { 40.0 } else { 70.0 }, full);
             // Batch by powers of 1.4 and let the shader fade inside a batch.
             let step = ((full / keep).ln() / 0.3365).floor().max(0.0) as u32;
             let thin = 0.10 / (pix * t.scale);
             let cut = v.cuts.iter().position(|c| c.0 <= thin).unwrap_or(v.cuts.len() - 1);
             let near = tall > 1400.0 && ortho == 0.0;
-            let grow = pow(full / keep, 0.50);
+            let grow = pow(full / keep, 0.54) * smooth(card, card * 1.25, tall);
             let key = t.variant << 12 | step.min(63) << 5 | (cut as u32) << 1 | near as u32;
-            keyed.push((key, GpuTree { pos: t.pos.to_array(), scale: t.scale, yaw: t.yaw, seed: t.seed, variant: v.first_leaf, lod: keep, grow, species: v.species as f32, pad: [0.0; 2] }));
+            let gt = GpuTree { pos: t.pos.to_array(), scale: t.scale, yaw: t.yaw, seed: t.seed, variant: v.first_leaf, lod: keep, grow, species: v.species as f32, height: v.height * t.scale, radius: v.radius * t.scale };
+            if tall > card {
+                keyed.push((key, gt));
+            }
         }
         keyed.sort_by_key(|k| k.0);
         let mut out: Vec<TreeDraw> = vec![];
@@ -860,7 +882,9 @@ impl Renderer {
             out.last_mut().unwrap().n += 1;
             data.push(t);
         }
-        out
+        let first = data.len() as u32;
+        data.extend(cards);
+        (out, first..data.len() as u32)
     }
 
     fn select_terrain(&self, cam: Vec3, pl: &[Vec4; 6]) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
@@ -904,7 +928,8 @@ impl Renderer {
                 let look = look_to(-sun, up);
                 let texel = 2.0 * r / self.q.shadow_res as f32;
                 // Snap in light space so that the map does not swim.
-                let c = look.transform_point3(cam.pos + cam.dir() * r * 0.72);
+                let ahead = if r < 20.0 { 0.72 } else if r < 60.0 { 0.62 } else { 0.45 };
+                let c = look.transform_point3(cam.pos + cam.dir() * r * ahead);
                 let snapped = Vec3::new((c.x / texel).round() * texel, (c.y / texel).round() * texel, c.z);
                 let shift = snapped - look.transform_point3(cam.pos);
                 // Reversed depth: 1 at the sun side.
@@ -964,7 +989,26 @@ impl Renderer {
             match r { 0 => m.x + j.x * m.w, 1 => m.y + j.y * m.w, 2 => m.z, _ => m.w }
         }));
         let pix = 2.0 * (cam.fov * 0.5).tan() / size.y as f32;
-        let casc = self.cascades(cam, sun);
+        // Wide cascades change slowly: they are redrawn in turn, or as soon as the view has
+        // moved enough to need them. In between, the kept map is shifted to the new eye.
+        let mut casc = self.cascades(cam, sun);
+        let mut fresh = vec![true; casc.len()];
+        let lit = self.sky.sun.max_element() > 1e-5;
+        for (i, c) in casc.iter_mut().enumerate() {
+            let period = [1u32, 2, 4, 8][i];
+            if let Some((m, eye, dir, s)) = self.kept[i]
+                && !self.still
+                && self.frame % period != period / 2
+                && eye.distance(cam.pos) < c.1 * 0.12
+                && dir.dot(cam.dir()) > [0.999, 0.97, 0.90, 0.80][i]
+                && s.dot(sun) > 0.99999
+            {
+                c.0 = m * Mat4::from_translation(cam.pos - eye);
+                fresh[i] = false;
+            } else {
+                self.kept[i] = Some((c.0, cam.pos, cam.dir(), sun));
+            }
+        }
         let (prev_vp, prev_cam) = self.prev.unwrap_or((clean, cam.pos));
         self.prev = Some((clean, cam.pos));
 
@@ -1041,6 +1085,11 @@ impl Renderer {
                 ortho,
                 pad: [0.0; 20],
             });
+            if v > 0 && !(fresh[v - 1] && lit) {
+                self.part_views[v].count = 0;
+                tree_draws.push((vec![], 0..0));
+                continue;
+            }
             let mut list: Vec<[u32; 2]> = vec![];
             for gr in &w.groups {
                 let rel = gr.centre - cam.pos;
@@ -1054,7 +1103,7 @@ impl Renderer {
             }
             self.part_views[v].count = list.len() as u32;
             self.queue.write_buffer(&self.part_views[v].groups, 0, bytemuck::cast_slice(list.as_flattened()));
-            let gain = self.q.trees * if v == 0 { 1.0 } else { 0.55 };
+            let gain = self.q.trees * [1.0, 0.55, 0.45, 0.30, 0.13][v];
             tree_draws.push(self.select_trees(w, lib, cam.pos, &pl, px, ortho, gain, &mut tree_data));
         }
         self.queue.write_buffer(&self.views, 0, bytemuck::cast_slice(&view_data));
@@ -1154,8 +1203,10 @@ impl Renderer {
                 r.draw_indexed_indirect(&self.cover_args, (5 + k as u64) * 20);
             }
         };
-        let lit = self.sky.sun.max_element() > 1e-5;
         for c in 0..self.q.cascades {
+            if !fresh[c] {
+                continue;
+            }
             let ts = stamp(&mut names, ["shadow 0", "shadow 1", "shadow 2", "shadow 3"][c]);
             let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow"),
@@ -1170,7 +1221,9 @@ impl Renderer {
             r.set_bind_group(0, &self.b0, &[]);
             r.set_bind_group(2, &self.b_view, &[(c as u32 + 1) * VIEW_STRIDE as u32]);
             draw_parts(&mut r, c + 1, &p.s_parts);
-            draw_trees(&mut r, &tree_draws[c + 1], &p.s_wood, &p.s_leaf, &p.s_leaf);
+            draw_trees(&mut r, &tree_draws[c + 1].0, &p.s_wood, &p.s_leaf, &p.s_leaf);
+            r.set_pipeline(&p.s_card);
+            r.draw(0..6, tree_draws[c + 1].1.clone());
             if c == 0 && self.q.level >= 2 {
                 draw_plants(&mut r, &p.s_blade, &p.s_plant);
             }
@@ -1195,7 +1248,9 @@ impl Renderer {
             r.set_vertex_buffer(0, self.patches.slice(..));
             r.set_index_buffer(self.grid_i.slice(..), wgpu::IndexFormat::Uint32);
             r.draw_indexed(0..self.grid_n, 0, 0..nland);
-            draw_trees(&mut r, &tree_draws[0], &p.wood, &p.leaf_near, &p.leaf_far);
+            draw_trees(&mut r, &tree_draws[0].0, &p.wood, &p.leaf_near, &p.leaf_far);
+            r.set_pipeline(&p.card);
+            r.draw(0..6, tree_draws[0].1.clone());
             draw_plants(&mut r, &p.blade_near, &p.plant);
             r.set_pipeline(&p.blade_far);
             r.draw_indirect(&self.cover_args, 20);
@@ -1477,6 +1532,8 @@ impl Pipes {
             let fauna = sc.spawn(|| g(m_fauna, "vs", "fs", &[], tl, false));
             let s_parts = sc.spawn(|| s(m_parts, "vs", None, &shp, tl));
             let s_wood = sc.spawn(|| s(m_trees, "vs_wood", None, &wod, tl));
+            let card = sc.spawn(|| g(m_trees, "vs_card", "fs_card", &[], tl, false));
+            let s_card = sc.spawn(|| s(m_trees, "vs_card", Some("fs_card_shadow"), &[], tl));
             let s_leaf = sc.spawn(|| s(m_trees, "vs_leaf_far", Some("fs_leaf_shadow"), &[], tl));
             let s_blade = sc.spawn(|| s(m_plants, "vs_blade_near", None, &[], ts));
             let s_plant = sc.spawn(|| s(m_plants, "vs_plant", None, &plt, tl));
@@ -1519,6 +1576,8 @@ impl Pipes {
                 wood: wood.join().expect("pipeline thread"),
                 leaf_near: leaf_near.join().expect("pipeline thread"),
                 leaf_far: leaf_far.join().expect("pipeline thread"),
+                card: card.join().expect("pipeline thread"),
+                s_card: s_card.join().expect("pipeline thread"),
                 blade_near: blade_near.join().expect("pipeline thread"),
                 blade_far: blade_far.join().expect("pipeline thread"),
                 plant: plant.join().expect("pipeline thread"),
