@@ -10,3 +10,76 @@ Three worst defects seen in the first captures:
 1. The surroundings stop 1.3 km out and a flat olive plane shows behind them.
 2. Rock faces look like draped cloth: no edges, and joints drawn like black hoses.
 3. Tree crowns are far too thin.
+
+## Step 3: vertical slice
+Worst defects:
+1. Leaves right in front of the lens filled the frame with a smooth green. Plants now clear
+   the lens, and leaf edges are toothed or lobed.
+2. Bare soil was a flat colour below 10 cm. Sand, humus and quartz specks were added.
+3. Pebbles all looked alike. Size, roundness and colour now follow scree, river and path.
+
+## Step 4: materials
+1. Jointed rock looked like a giraffe: closed cells with dark outlines. Replaced by families
+   of near-parallel joints, each slab leaning its own way.
+2. Wall stones were pillow-shaded and read as fish scales. Distant boxes now have flat normals,
+   courses are split into rubble and the mortar is nearly flush.
+3. Stone grain was aligned with the walls. Noise octaves are now rotated.
+
+## Step 5: vegetation
+1. Conifers were bare poles with needles. Needles are now broader, and more are kept.
+2. Far forests were thin and let the ground show. Fixed late, in step 10, by the crown cards.
+3. Too many ferns, all the same shape. Fewer now; they are still one shape at several sizes.
+
+## Step 6: human plan
+1. Seed 2 had only 28 buildings in a narrow valley. Lots are now placed in up to five passes,
+   each reaching further along the streets (40 buildings).
+2. The mill wheel turned in dry air. A race is now carved behind the mill.
+3. Shrubs grew on paths and in front of doors. Paths and doors are reserved.
+
+## Step 7: buildings
+1. A black band ran under the roofs: the inside test used a flat ceiling. It now follows the slope.
+2. Windows lit their own wall. Openings now emit light inwards only.
+3. A circular shadow followed the camera on roofs. Contact shadows are offset and fade with distance.
+
+## Step 8: water, sky, weather
+1. The river was swimming-pool turquoise. Absorption was changed.
+2. Nights were black. Exposure and moonlight were raised.
+3. Rain had no visible drops. Streaks and rings on the water were added; there are no splashes.
+
+## Step 9: small things
+1. No animal could be seen in four close-ups. They were drawn, but too few and too small to notice.
+   There are now more butterflies, bees, ground insects and birds.
+2. Beaten earth was too smooth at 20 cm. Same fix as soil in step 3.
+3. Birds are specks at true size beyond 50 m. Left as it is.
+
+## Step 10: speed and poor spots
+GPU for all figures: Intel HD Graphics 520. `bench` flight, 1080p output, low preset:
+8.5 fps at the start, 11.6 with cached cascades and a lower internal resolution (0.6 to 0.5),
+then 16.4 with tree cards. After the later material work the same run gives 15.7.
+
+`probe --count 20`, seed 1: 19 of 20 judged good. The poor one was a hollow in the rock, too
+smooth at 5 cm; chips and broken joints were added and it is better, still the weakest.
+`probe --count 8` on seeds 2 and 3 showed:
+1. Pine bark drawn like a jigsaw puzzle. Fissures are now long and ragged.
+2. Ploughed soil blurred in the foreground. Clods of three sizes were added.
+3. Moss and dead leaves too plain. Moss has tufts, leaves have rot and specks.
+
+`descent` (600 m to 20 cm in 32 heights, two frames 1.5 % apart at each): the difference curve
+is smooth, with no isolated jump. It did show meadows turning khaki between 10 and 60 m, now fixed.
+
+The window mode was opened for the first time in this step. It started facing a wall, and that
+wall showed the noise lattice. Both fixed.
+
+## What is simplified or missed
+- 60 fps at 1080p on an RTX 4070 Laptop and at 1440p on an RX 9070 XT: **not measured**, no such GPU here.
+- Windows: compiled for in CI only once the repository is pushed. Never run.
+- "No repetition in five minutes of walking" was judged on still captures, not on a real walk.
+  There is one fern shape and a small set of tree shapes per species, turned and scaled.
+- "No popping" was checked from the still renderer on one vertical path, not on video of a
+  live flight, where the cascades and the ground cover refresh less often.
+- Leaves and animals have no motion vectors, so the temporal filter softens them in the wind.
+- Interior light does not know about floors: some leaks between storeys.
+- Five or more houses per valley are open and furnished; the church can be entered; other doors are closed.
+- The ruin has little moss and no ivy.
+- Weather is rain and wetness, wind and morning mist. No snow, no storm.
+- Puddles and wet stone are shaded, not simulated. The river surface is a shader, not a fluid.

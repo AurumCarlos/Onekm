@@ -231,7 +231,7 @@ fn ground_relief(p: vec2f, m: Ground, fp: f32) -> vec3f {
         let d = vec2f(cos(m.row), sin(m.row));
         let period = select(0.42, 0.75, m.use_ == 5u);
         let k = 2.0 * PI / period;
-        let a = select(0.05, 0.09, m.use_ == 3u) * (1.0 - smoothstep(0.2, 0.6, fp / period)) * smoothstep(0.3, 1.2, m.path);
+        let a = select(0.045, 0.058, m.use_ == 3u) * (0.75 + 0.5 * noise2(p * 1.9, 12u)) * (1.0 - smoothstep(0.2, 0.6, fp / period)) * smoothstep(0.3, 1.2, m.path);
         let x = dot(p, d) + 0.03 * noise2(p * 2.0, 3u);
         r += vec3f(a * sin(x * k), d * a * k * cos(x * k));
     }

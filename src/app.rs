@@ -52,7 +52,7 @@ pub fn run(args: ViewArgs) -> Result<()> {
     let world = World::generate(args.seed, &lib);
     log(&format!("seed {} hash {}", world.seed, world.hash));
     let cams = capture::cameras(&world);
-    let cam = cams.iter().find(|c| c.0 == "village").or(cams.iter().find(|c| c.0 == "river")).unwrap().1;
+    let cam = cams.iter().find(|c| c.0 == "street").or(cams.iter().find(|c| c.0 == "river")).unwrap().1;
     let el = EventLoop::new().context("no display to open a window on")?;
     el.set_control_flow(ControlFlow::Poll);
     let env = Env { hour: args.hour, wet: args.rain, wind: args.wind, time: 0.0 };

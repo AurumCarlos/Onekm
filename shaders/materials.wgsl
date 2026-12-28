@@ -25,11 +25,13 @@ fn vis(f: f32, fp: f32) -> f32 { return 1.0 - smoothstep(0.22, 0.6, f * fp); }
 // Sum of 3D octaves with gradient, faded by footprint.
 fn fbm3(p: vec3f, f0: f32, amp0: f32, oct: u32, fp: f32, s: u32) -> vec4f {
     var r = vec4f(0.0); var f = f0; var a = amp0;
+    // Each octave is turned, or the noise lattice shows as a weave on flat walls.
+    var q = TURN * p; var back = transpose(TURN);
     for (var i = 0u; i < oct; i++) {
         let w = vis(f, fp); if (w <= 0.0) { break; }
-        let n = noise3d(p * f + f32(i) * 7.3, s + i * 31u);
-        r += w * a * vec4f(n.xyz * f, n.w);
-        f *= 2.17; a *= 0.5;
+        let n = noise3d(q * f + f32(i) * 7.3, s + i * 31u);
+        r += w * a * vec4f(back * n.xyz * f, n.w);
+        q = TURN * q; back = back * transpose(TURN); f *= 2.17; a *= 0.5;
     }
     return r;
 }
