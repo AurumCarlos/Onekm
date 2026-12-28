@@ -135,7 +135,7 @@ pub struct Maps {
 }
 
 impl Maps {
-    fn new(g: &Grid) -> Self {
+    pub fn new(g: &Grid) -> Self {
         Maps {
             path: g.like(8.0),
             wear: g.like(0.0),

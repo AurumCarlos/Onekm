@@ -418,7 +418,24 @@ const TEXT_W: u32 = 360;
 const TEXT_H: u32 = 9;
 const PASSES: u32 = 32;
 
-fn shader(device: &wgpu::Device, name: &'static str, files: &[&str]) -> wgpu::ShaderModule {
+/// Every shader module and the files it is joined from.
+const MODULES: [(&str, &[&str]); 12] = [
+    ("terrain", &["common", "view", "gout", "terrain"]),
+    ("parts", &["common", "view", "gout", "cover", "parts"]),
+    ("trees", &["common", "view", "gout", "leafshape", "trees"]),
+    ("plants", &["common", "view", "gout", "cover", "leafshape", "plants"]),
+    ("ao", &["common", "ao"]),
+    ("resolve", &["common", "cover", "groundcover", "sky", "materials", "resolve"]),
+    ("water", &["common", "view", "sky", "materials", "water"]),
+    ("post", &["common", "post"]),
+    ("cull", &["common", "view", "cull"]),
+    ("scatter", &["common", "cover", "groundcover", "scatter"]),
+    ("exposure", &["common", "exposure"]),
+    ("fauna", &["common", "view", "gout", "fauna"]),
+];
+
+/// One shader module, joined from its files.
+fn shader_source(files: &[&str]) -> String {
     // Shaders are compiled in. ONEKM_SHADERS points at a folder to iterate without rebuilding.
     let dir = std::env::var_os("ONEKM_SHADERS").map(std::path::PathBuf::from);
     macro_rules! embed {
@@ -428,19 +445,23 @@ fn shader(device: &wgpu::Device, name: &'static str, files: &[&str]) -> wgpu::Sh
         "common", "view", "gout", "terrain", "parts", "cover", "leafshape", "trees", "plants", "cull", "groundcover", "scatter", "sky", "ao",
         "materials", "resolve", "water", "post", "exposure", "fauna"
     );
-    let src: String = files
+    files
         .iter()
         .map(|f| match &dir {
             Some(d) => std::fs::read_to_string(d.join(format!("{f}.wgsl"))).expect("shader file"),
             None => built_in(f).to_string(),
         })
         .collect::<Vec<_>>()
-        .join("\n");
+        .join("\n")
+}
+
+fn shader(device: &wgpu::Device, name: &'static str, files: &[&str]) -> wgpu::ShaderModule {
+    let src = shader_source(files);
     let desc = wgpu::ShaderModuleDescriptor { label: Some(name), source: wgpu::ShaderSource::Wgsl(src.into()) };
     if std::env::var_os("ONEKM_VALIDATE").is_some() {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let m = device.create_shader_module(desc);
-        let _ = pollster::block_on(scope.pop());
+        drop(pollster::block_on(scope.pop()));
         for e in pollster::block_on(m.get_compilation_info()).messages {
             eprintln!("{name}: {} {:?}", e.message, e.location);
         }
@@ -480,8 +501,8 @@ impl Renderer {
         let empty = |label: &str, size: u64, usage: U| {
             d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(64), usage: usage | U::COPY_DST, mapped_at_creation: false })
         };
-        let tex = |label: &str, n: u32, h: u32, format: wgpu::TextureFormat, bytes: &[u8], bpp: u32| {
-            let t = d.create_texture_with_data(
+        let tex = |label: &str, n: u32, h: u32, format: wgpu::TextureFormat, bytes: &[u8]| {
+            d.create_texture_with_data(
                 &queue,
                 &wgpu::TextureDescriptor {
                     label: Some(label),
@@ -496,28 +517,26 @@ impl Renderer {
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
                 bytes,
-            );
-            let _ = bpp;
-            t
+            )
         };
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let b8 = |x: f32| (sat(x) * 255.0 + 0.5) as u8;
         let t = &w.terrain;
         let nn = N as u32;
         use wgpu::TextureFormat as F;
-        let height = tex("height", nn, nn, F::R32Float, bytemuck::cast_slice(&t.h.d), 4);
+        let height = tex("height", nn, nn, F::R32Float, bytemuck::cast_slice(&t.h.d));
         let a: Vec<[u8; 4]> = (0..N * N).map(|i| [b8(t.rock.d[i]), b8(t.scree.d[i]), b8(t.moisture.d[i]), b8(t.alluvium.d[i])]).collect();
         let b: Vec<[u8; 4]> = (0..N * N)
             .map(|i| [b8((w.maps.path.d[i] + 2.0) / 10.0), b8((t.water_dist.d[i] + 8.0) / 24.0), b8(w.maps.canopy.d[i]), b8(w.maps.wear.d[i])])
             .collect();
         let c: Vec<[u8; 4]> = (0..N * N).map(|i| { let p = w.maps.parcel[i]; [p[0], p[1], p[2], b8(w.maps.conifer.d[i])] }).collect();
-        let map_a = tex("map a", nn, nn, F::Rgba8Unorm, bytemuck::cast_slice(&a), 4);
-        let map_b = tex("map b", nn, nn, F::Rgba8Unorm, bytemuck::cast_slice(&b), 4);
-        let map_c = tex("parcels", nn, nn, F::Rgba8Uint, bytemuck::cast_slice(&c), 4);
-        let water = tex("water", nn, nn, F::R32Float, bytemuck::cast_slice(&t.water_level.d), 4);
-        let mac = tex("far relief", FAR_N as u32, FAR_N as u32, F::R32Float, bytemuck::cast_slice(&t.far), 4);
+        let map_a = tex("map a", nn, nn, F::Rgba8Unorm, bytemuck::cast_slice(&a));
+        let map_b = tex("map b", nn, nn, F::Rgba8Unorm, bytemuck::cast_slice(&b));
+        let map_c = tex("parcels", nn, nn, F::Rgba8Uint, bytemuck::cast_slice(&c));
+        let water = tex("water", nn, nn, F::R32Float, bytemuck::cast_slice(&t.water_level.d));
+        let mac = tex("far relief", FAR_N as u32, FAR_N as u32, F::R32Float, bytemuck::cast_slice(&t.far));
         let ind: Vec<u32> = w.maps.indoor.iter().map(|v| shapes::half2(v[0], v[1])).collect();
-        let indoor = tex("indoor", INDOOR_N as u32, INDOOR_N as u32, F::Rg16Float, bytemuck::cast_slice(&ind), 4);
+        let indoor = tex("indoor", INDOOR_N as u32, INDOOR_N as u32, F::Rg16Float, bytemuck::cast_slice(&ind));
 
         let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
@@ -689,8 +708,8 @@ impl Renderer {
             .map(|i| shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() }))
             .collect();
         let shadow_all = shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        let t_sky = tex("sky", atmosphere::LUT_W as u32, atmosphere::LUT_H as u32, F::Rgba16Float, &vec![0; atmosphere::LUT_W * atmosphere::LUT_H * 8], 8);
-        let t_text = tex("overlay", TEXT_W, TEXT_H, F::R8Unorm, &vec![0; (TEXT_W * TEXT_H) as usize], 1);
+        let t_sky = tex("sky", atmosphere::LUT_W as u32, atmosphere::LUT_H as u32, F::Rgba16Float, &vec![0; atmosphere::LUT_W * atmosphere::LUT_H * 8]);
+        let t_text = tex("overlay", TEXT_W, TEXT_H, F::R8Unorm, &vec![0; (TEXT_W * TEXT_H) as usize]);
         let queries = (d.features().contains(wgpu::Features::TIMESTAMP_QUERY)).then(|| {
             let bytes = PASSES as u64 * 16;
             (
@@ -1458,22 +1477,8 @@ impl Pipes {
             bias: Default::default(),
         };
         // Every module is parsed on its own thread, then every pipeline is compiled on its own.
-        const M: [(&str, &[&str]); 12] = [
-            ("terrain", &["common", "view", "gout", "terrain"]),
-            ("parts", &["common", "view", "gout", "cover", "parts"]),
-            ("trees", &["common", "view", "gout", "leafshape", "trees"]),
-            ("plants", &["common", "view", "gout", "cover", "leafshape", "plants"]),
-            ("ao", &["common", "ao"]),
-            ("resolve", &["common", "cover", "groundcover", "sky", "materials", "resolve"]),
-            ("water", &["common", "view", "sky", "materials", "water"]),
-            ("post", &["common", "post"]),
-            ("cull", &["common", "view", "cull"]),
-            ("scatter", &["common", "cover", "groundcover", "scatter"]),
-            ("exposure", &["common", "exposure"]),
-            ("fauna", &["common", "view", "gout", "fauna"]),
-        ];
         let mods: Vec<wgpu::ShaderModule> = std::thread::scope(|sc| {
-            let h: Vec<_> = M.iter().map(|(n, f)| sc.spawn(move || shader(d, n, f))).collect();
+            let h: Vec<_> = MODULES.iter().map(|(n, f)| sc.spawn(move || shader(d, n, f))).collect();
             h.into_iter().map(|h| h.join().expect("shader thread")).collect()
         });
         let [m_terrain, m_parts, m_trees, m_plants, m_ao, m_resolve, m_water, m_post, m_cull, m_scatter, m_expo, m_fauna] = &mods[..] else { unreachable!() };
@@ -1674,5 +1679,22 @@ fn glyph(c: char) -> [u8; 7] {
         'U' => [17,17,17,17,17,17,14], 'V' => [17,17,17,17,17,10,4], 'W' => [17,17,17,21,21,21,10], 'X' => [17,17,10,4,10,17,17], 'Y' => [17,17,17,10,4,4,4], 'Z' => [31,1,2,4,8,16,31],
         '.' => [0,0,0,0,0,12,12], ':' => [0,12,12,0,12,12,0], '-' => [0,0,0,31,0,0,0], '/' => [1,1,2,4,8,16,16], ',' => [0,0,0,0,12,4,8],
         _ => [0; 7],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::naga;
+
+    /// Runs without a GPU, so CI catches a broken shader too.
+    #[test]
+    fn shaders_are_valid() {
+        for (name, files) in MODULES {
+            let src = shader_source(files);
+            let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
+            let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
+            v.validate(&m).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
+        }
     }
 }

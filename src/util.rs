@@ -205,7 +205,7 @@ impl Grid {
         let n = self.n;
         let mut tmp = vec![0.0f32; n * n];
         for _ in 0..passes {
-            for axis in 0..2 {
+            for _ in 0..2 {
                 use rayon::prelude::*;
                 let src = &self.d;
                 tmp.par_chunks_mut(n).enumerate().for_each(|(y, row)| {
@@ -221,7 +221,6 @@ impl Grid {
                         acc += get(x as i32 + r + 1) - get(x as i32 - r);
                     }
                 });
-                let _ = axis;
                 std::mem::swap(&mut self.d, &mut tmp);
             }
         }

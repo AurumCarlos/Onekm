@@ -123,7 +123,7 @@ fn broadleaf(sp: usize, rng: &mut Rng) -> Grown {
     let mut node: Vec<Vec3> = vec![];
     let mut parent: Vec<usize> = vec![];
     let step = hb.step;
-    for k in 0..hb.trunks {
+    for _ in 0..hb.trunks {
         let mut p = if hb.trunks == 1 { Vec3::ZERO } else { Vec3::new(rng.signed(), 0.0, rng.signed()) * 0.22 };
         let mut d = if hb.trunks == 1 { Vec3::Y } else { (Vec3::Y + 0.35 * unit(rng) * Vec3::new(1.0, 0.0, 1.0)).normalize() };
         let mut par = usize::MAX;
@@ -135,7 +135,6 @@ fn broadleaf(sp: usize, rng: &mut Rng) -> Grown {
             d = (d + 0.07 * unit(rng) + 0.05 * Vec3::Y).normalize();
             p += d * step;
         }
-        let _ = k;
     }
     let (reach, kill) = (step * 11.0, step * 2.0);
     let mut near: Vec<(f32, usize)> = attract
@@ -237,7 +236,7 @@ fn finish(mut node: Vec<Vec3>, parent: Vec<usize>, rng: &mut Rng, leaf: f32, per
         }
         let along = (node[i] - node[parent[i]]).normalize_or_zero();
         let count = if kids[i].is_empty() { 4 } else { 2 };
-        for k in 0..count {
+        for _ in 0..count {
             let out = (node[i] - centre).normalize_or_zero();
             let mut d = (along * 0.8 + 0.9 * unit(rng) + 0.5 * out + Vec3::Y * (0.12 - 1.6 * droop)).normalize();
             let len = leaf * rng.range(3.2, 6.0);
@@ -261,7 +260,6 @@ fn finish(mut node: Vec<Vec3>, parent: Vec<usize>, rng: &mut Rng, leaf: f32, per
                 leaves.push(Leaf { p: q, axis: ax, n: nn, size: leaf * rng.range(0.70, 1.18) });
             }
             chains.push(c);
-            let _ = k;
         }
     }
     Grown { chains, leaves }

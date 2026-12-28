@@ -128,18 +128,6 @@ fn crease3(p: vec3f, f0: f32, amp0: f32, oct: u32, fp: f32, s: u32) -> vec4f {
     }
     return r;
 }
-// Broken faces: every 3D cell tilts its own way. Returns tilt and distance to the edge.
-fn facets(p: vec3f, s: u32) -> vec4f {
-    let i = vec3i(floor(p - 0.5)); let f = p - vec3f(i);
-    var d1 = 9.0; var d2 = 9.0; var id = 0u; var c1 = vec3f(0.0); var c2 = vec3f(0.0);
-    for (var k = 0; k < 8; k++) {
-        let o = vec3i(k & 1, (k >> 1u) & 1, k >> 2u); let h = hash3(i + o, s); let r = u01x4(h).xyz;
-        let q = vec3f(o) + 0.12 + 0.76 * r - f; let d = dot(q, q);
-        if (d < d1) { d2 = d1; c2 = c1; d1 = d; c1 = q; id = h; } else if (d < d2) { d2 = d; c2 = q; }
-    }
-    let edge = (d2 - d1) / (2.0 * max(length(c2 - c1), 0.05));
-    return vec4f(u01x4(hash_u(id)).xyz * 2.0 - 1.0, edge);
-}
 // Living rock: beds, joints and weathering stains.
 fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
     let fold = 6.0 * noise2(p.xz / 90.0, 61u) + 0.10 * p.x + 0.06 * p.z;

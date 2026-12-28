@@ -9,6 +9,8 @@ mod gfx;
 mod plan;
 mod shapes;
 mod terrain;
+#[cfg(test)]
+mod tests;
 mod trees;
 mod util;
 mod world;

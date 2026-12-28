@@ -372,7 +372,7 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     paths.retain(|p| p.pts.len() > 3);
 
     let bridges = find_bridges(t, &paths, &river);
-    grade_paths(t, &paths, &bridges, &river);
+    grade_paths(t, &paths, &bridges);
     stamp_paths(maps, &paths);
 
     // Buildings along the streets, dense at the square, sparse at the ends.
@@ -397,10 +397,7 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
                 hi = hi.max(h);
             }
         }
-        if hi - lo > 2.4 {
-            return false;
-        }
-        true
+        hi - lo <= 2.4
     };
     // The church takes the best edge of the square first.
     for k in 0..36 {
@@ -483,7 +480,7 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         }
     }
 
-    let (bounds, orchard) = parcels(seed, t, maps, &paths, &lots, centre, &river.pts);
+    let (bounds, orchard) = parcels(seed, t, maps, &lots, centre, &river.pts);
     // The village itself is trodden ground.
     for i in 0..t.h.d.len() {
         let p = t.h.pos(i);
@@ -534,7 +531,7 @@ fn find_bridges(t: &Terrain, paths: &[Path], river: &crate::terrain::Stream) -> 
 }
 
 /// Cuts and fills a smooth longitudinal profile, and raises the banks to bridge decks.
-fn grade_paths(t: &mut Terrain, paths: &[Path], bridges: &[Bridge], river: &crate::terrain::Stream) {
+fn grade_paths(t: &mut Terrain, paths: &[Path], bridges: &[Bridge]) {
     let mut target = t.h.like(0.0);
     let mut weight = t.h.like(0.0);
     for p in paths {
@@ -577,7 +574,6 @@ fn grade_paths(t: &mut Terrain, paths: &[Path], bridges: &[Bridge], river: &crat
             t.h.d[i] = lerp(t.h.d[i], target.d[i], weight.d[i] * bank);
         }
     }
-    let _ = river;
 }
 
 fn stamp_paths(maps: &mut Maps, paths: &[Path]) {
@@ -635,7 +631,7 @@ fn level_lots(t: &mut Terrain, maps: &mut Maps, lots: &mut [Lot]) {
 
 /// Fields: the farmable ground is cut again and again along the grain of the valley,
 /// finer near the village. Use follows distance, slope and water.
-fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, paths: &[Path], lots: &[Lot], centre: Vec2, river: &[Vec2]) -> (Vec<Boundary>, Vec<Vec2>) {
+fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, lots: &[Lot], centre: Vec2, river: &[Vec2]) -> (Vec<Boundary>, Vec<Vec2>) {
     let s = mix64(seed ^ 0xfa) as u32;
     let mut rng = Rng::new(seed, 140);
     let near = river.iter().copied().min_by(|a, b| a.distance(centre).total_cmp(&b.distance(centre))).unwrap();
@@ -647,7 +643,6 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, paths: &[Path], lots: &[Lot]
         b: Vec2,
         kind: u8,
         row: u8,
-        ok: f32,
     }
     let mut leaves: Vec<Leaf> = vec![];
     let mut stack = vec![(Vec2::splat(-420.0), Vec2::splat(420.0))];
@@ -708,7 +703,7 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, paths: &[Path], lots: &[Lot]
         if a_ < 0.0 {
             a_ += PI;
         }
-        leaves.push(Leaf { a, b, kind, row: (a_ / PI * 256.0) as u32 as u8, ok: good });
+        leaves.push(Leaf { a, b, kind, row: (a_ / PI * 256.0) as u32 as u8 });
     }
     for i in 0..t.h.d.len() {
         let p = t.h.pos(i) - centre;
@@ -760,7 +755,6 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, paths: &[Path], lots: &[Lot]
     }
     let mut orchard = vec![];
     for l in leaves.iter().filter(|l| l.kind == land::ORCHARD) {
-        let _ = l.ok;
         let sz = l.b - l.a;
         let (nx, ny) = (((sz.x - 3.0) / 5.6) as i32, ((sz.y - 3.0) / 5.6) as i32);
         for y in 0..=ny {
@@ -776,6 +770,5 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, paths: &[Path], lots: &[Lot]
             }
         }
     }
-    let _ = paths;
     (bounds, orchard)
 }
