@@ -272,3 +272,25 @@ rebuild every object of the valley and check that each part is tied to the groun
 through its neighbours. The first count found 6 such objects in valley 1 and up to 9 in others (a
 roof 30 cm above the posts of the hunting tower, a second storey above its rabbit hutch).
 All eight test valleys now count zero.
+
+Seventh review, 10 new random positions (`--draw 131`, 10 frames):
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 5.4 | 6.7 | 6.6 | 6.6 | 4.9 | 5.9 | 6.1 | 6.2 | 6.9 | 4.1 | 5.9 |
+
+No progress in the mean, though "blurry close surfaces" is no longer the first complaint. The
+critic now names the light: "flat, murky under the canopy; the sunlit images are clearly better".
+Causes fixed:
+1. The filter that crowns put on the sky took half its blue away, and everything in the shade
+   turned khaki. It is far lighter now, and the exposure holds back less.
+2. Crowns were as full as in July. A fifth of the leaves has come down by early October.
+3. A birch stood inside a fallen log. Logs now crush the young trees they fall on, and do not
+   exist where a big tree stands in their way (about 8,000 stems fewer in valley 1).
+4. Every leaf chose its colour alone. Leaves of one shoot now turn together, and curl more.
+5. Needles stood like combs; honeysuckle stems had taken the red of its berries; bracket fungi
+   on twigs were discs laid flat.
+
+The low preset had slipped to 12.5 fps. Trunk swellings were computed for every vertex of every
+shadow map. Without them, and with fewer leaves: 16.2 fps on average, 1 % low 9.8, HD 520,
+1080p, standard 20 s flight.

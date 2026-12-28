@@ -39,6 +39,7 @@ fn leaf_sdf(sp: u32, u: f32, v: f32, r: f32) -> f32 {
 // A fan of needles standing on a shoot: u along it, v outward.
 fn needle_sdf(u: f32, v: f32, r: f32, n: f32) -> f32 {
     if (v < 0.0 || v > 1.0) { return 1.0; }
-    let k = (u * 0.5 + 0.5 - v * 0.28) * n + r; let i = floor(k); let h = fract(sin(i * 12.99 + r) * 43.7);
-    return abs(fract(k) - 0.35 - 0.3 * h) - (0.22 - 0.13 * v) * step(v, 0.72 + 0.28 * h);
+    // No comb: each needle leans, bends and ends where it likes.
+    let k = (u * 0.5 + 0.5 - v * 0.28 + 0.035 * sin(v * 3.0 + r)) * n + r; let i = floor(k); let h = fract(sin(i * 12.99 + r) * 43.7); let h2 = fract(h * 17.3);
+    return abs(fract(k) - 0.30 - 0.4 * h - 0.34 * (h2 - 0.5) * v) - (0.20 - 0.13 * v) * step(v, 0.50 + 0.50 * h2);
 }

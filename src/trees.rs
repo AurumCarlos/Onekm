@@ -371,7 +371,7 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
                 ],
                 tissue: Tissue::Bark,
                 cap: true,
-                collar: tr * 0.6,
+                collar: tr,
             });
         }
     }
@@ -478,7 +478,7 @@ fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
     let one = w.leaf * w.leaf * w.aspect * 0.68;
     let crown = 0.8 * std::f32::consts::PI * s.radius * s.radius;
     let cap = if s.fine { 16_000.0 } else { 7_000.0 };
-    let area = w.lai * crown * if s.form == Form::Veteran { 0.6 } else { 1.0 } * lerp(1.0, 0.36, waiting(s));
+    let area = 0.80 * w.lai * crown * if s.form == Form::Veteran { 0.6 } else { 1.0 } * lerp(1.0, 0.36, waiting(s));
     let shoots = (area / (one * SHOOT)).clamp(40.0, cap);
     let each = shoots / ends.len() as f32;
     // A shoot is as long as its leaves need, and never a bare stick.

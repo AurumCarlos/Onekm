@@ -387,7 +387,7 @@ fn bracken(b: &mut Bed, stage: usize) {
             let l = (len * 0.56 * pow(1.0 - t, 0.85) + 0.02) * if dead { b.r.range(0.45, 1.05) } else { b.r.range(0.88, 1.05) };
             let e = s * z + ax * 0.32 + b.wob() * if dead { 0.45 } else { 0.14 } - Vec3::Y * if dead { 0.30 } else { 0.05 };
             let pairs = ((l / 0.021) as usize).clamp(3, 15);
-            let leaf = Lf { len: 0.056 * (0.35 + 0.65 * (1.0 - t)) + 0.10 * l * 0.3, wid: 0.30, rows: 1, droop: 0.1, fold: 0.05, out: 21, organ: LEAF };
+            let leaf = Lf { len: 0.056 * (0.35 + 0.65 * (1.0 - t)) + 0.10 * l * 0.3, wid: 0.30, rows: 1, droop: if dead { 0.35 } else { 0.12 }, fold: if dead { 0.35 } else { 0.08 }, out: 21, organ: LEAF };
             b.pinnate(at(t), e, l, pairs, 0.06, if dead { b.r.range(0.45, 1.2) } else { 0.22 }, 2.0, leaf, STEM);
         }
     }
@@ -1105,11 +1105,12 @@ fn shelf_on_twig(b: &mut Bed, _: usize) {
     let d = dir(b.r.f() * TAU, 0.02);
     b.tube(&[(-d * 0.22 + Vec3::Y * 0.012, 0.017), (Vec3::Y * 0.018, 0.020), (d * 0.22 + Vec3::Y * 0.012, 0.015)], 9, TWIG);
     let s = side_of(d);
-    for k in 0..11 {
-        let c = d * 0.036 * (k as f32 - 5.0) + Vec3::Y * 0.022 + s * 0.013 * if k % 2 == 0 { 1.0 } else { -1.0 };
-        let e = s * if k % 2 == 0 { 1.0 } else { -1.0 };
-        let r = b.r.range(0.012, 0.026);
-        b.lathe(c + e * r * 0.55, Vec3::Y + e * 0.25, &[(0.002, -0.002), (r, 0.0), (r * 0.5, 0.0022), (0.001, 0.003)], 14, CAP, (5.0, 0.07), 3.0);
+    // Small brackets in crowded tiers on one flank, half sunk in the wood, a few strays elsewhere.
+    for k in 0..19 {
+        let e = s * if k % 6 == 5 { -1.0 } else { 1.0 };
+        let c = d * (0.05 * b.r.signed() + if k % 2 == 0 { 0.08 } else { -0.09 }) + Vec3::Y * b.r.range(0.006, 0.030) + e * 0.014;
+        let r = 0.007 + 0.015 * b.r.f() * b.r.f() + 0.003;
+        b.lathe(c + e * r * 0.25, Vec3::Y + e * b.r.range(0.2, 0.7) + d * 0.4 * b.r.signed(), &[(0.002, -0.002), (r, 0.0), (r * 0.5, 0.0022), (0.001, 0.003)], 14, CAP, (5.0, 0.07), 3.0);
     }
 }
 fn bur(b: &mut Bed, s: usize) {
@@ -1337,7 +1338,7 @@ pub const HERBS: &[Herb] = &[
     Herb { layer: TALL, light: [0.0, 0.65], moist: [0.1, 0.6], lime: 0.1, patch: 7.0, fill: 0.14, rate: 0.08, cols: [[0.026, 0.055, 0.016], [0.10, 0.09, 0.03], [0.5, 0.03, 0.02], [0.50, 0.030, 0.018]], turned: 0.02, ..h("Butcher's broom", Shrub, butcher) },
     Herb { layer: TALL, light: [0.5, 1.0], moist: [0.1, 0.6], lime: 0.2, patch: 18.0, fill: 0.20, rate: 0.035, edge: 0.4, cols: [[0.055, 0.085, 0.026], [0.32, 0.22, 0.05], [0.5, 0.1, 0.02], [0.52, 0.065, 0.020]], turned: 0.35, ..h("Dog rose", Shrub, wild_rose) },
     Herb { light: [0.0, 0.6], moist: [0.25, 0.9], patch: 6.0, fill: 0.28, rate: 0.30, rock: 0.3, cols: [[0.024, 0.052, 0.016], [0.10, 0.06, 0.03], [0.1, 0.1, 0.1], [0.12, 0.09, 0.06]], turned: 0.03, ..h("Ivy", Shrub, ivy_mat) },
-    Herb { layer: TALL, light: [0.1, 0.8], moist: [0.3, 0.8], lime: -0.2, patch: 7.0, fill: 0.14, rate: 0.09, cols: [[0.055, 0.088, 0.034], [0.26, 0.20, 0.05], [0.5, 0.1, 0.05], [0.5, 0.05, 0.03]], turned: 0.18, ..h("Honeysuckle", Shrub, honeysuckle) },
+    Herb { layer: TALL, light: [0.1, 0.8], moist: [0.3, 0.8], lime: -0.2, patch: 7.0, fill: 0.14, rate: 0.09, cols: [[0.055, 0.088, 0.034], [0.26, 0.20, 0.05], [0.5, 0.1, 0.05], [0.17, 0.105, 0.06]], turned: 0.18, ..h("Honeysuckle", Shrub, honeysuckle) },
     // Tall herbs.
     Herb { layer: TALL, stages: 2, light: [0.3, 1.0], moist: [0.45, 1.0], patch: 6.0, fill: 0.12, rate: 0.35, edge: 0.6, cols: [[0.034, 0.072, 0.020], [0.20, 0.17, 0.04], [0.2, 0.2, 0.1], [0.2, 0.17, 0.1]], turned: 0.12, ..h("Nettle", Herb, nettle) },
     Herb { layer: TALL, stages: 2, light: [0.35, 1.0], moist: [0.2, 0.7], lime: -1.0, patch: 6.0, fill: 0.18, rate: 0.05, edge: 0.4, cols: [[0.070, 0.100, 0.040], [0.20, 0.16, 0.06], [0.5, 0.2, 0.4], [0.20, 0.13, 0.07]], turned: 0.10, ..h("Foxglove", Herb, seed_stalk) },
@@ -1403,7 +1404,7 @@ pub const HERBS: &[Herb] = &[
     Herb { light: [0.0, 0.7], moist: [0.3, 0.9], lime: -0.7, patch: 6.0, fill: 0.05, rate: 0.035, host: on(&[CHESTNUT, PINE, DOUGLAS, BEECH]), cols: [[0.1; 3], [0.1; 3], [0.150, 0.062, 0.028], [0.44, 0.27, 0.12]], ..h("Bay bolete", Fungus, bay_bolete) },
     Herb { light: [0.0, 0.7], moist: [0.4, 0.95], lime: -0.6, patch: 3.5, fill: 0.040, rate: 0.10, host: NOBLE, cols: [[0.1; 3], [0.1; 3], [0.74, 0.42, 0.030], [0.70, 0.42, 0.06]], ..h("Chanterelle", Fungus, chanterelle) },
     Herb { light: [0.0, 0.5], moist: [0.5, 1.0], patch: 3.0, fill: 0.030, rate: 0.14, host: on(&[BEECH, OAK, HAZEL]), cols: [[0.1; 3], [0.1; 3], [0.040, 0.033, 0.030], [0.13, 0.12, 0.115]], ..h("Horn of plenty", Fungus, horn_of_plenty) },
-    Herb { stages: 2, light: [0.05, 0.9], moist: [0.3, 0.9], lime: -0.7, patch: 6.0, fill: 0.060, rate: 0.035, host: on(&[BIRCH, PINE]), cols: [[0.1; 3], [0.1; 3], [0.58, 0.040, 0.012], [0.78, 0.76, 0.68]], ..h("Fly agaric", Fungus, fly_agaric) },
+    Herb { stages: 2, light: [0.05, 0.9], moist: [0.3, 0.9], lime: -0.7, patch: 6.0, fill: 0.060, rate: 0.035, host: on(&[BIRCH, PINE]), cols: [[0.1; 3], [0.1; 3], [0.44, 0.055, 0.020], [0.70, 0.67, 0.58]], ..h("Fly agaric", Fungus, fly_agaric) },
     Herb { light: [0.0, 0.8], moist: [0.2, 0.9], patch: 6.0, fill: 0.05, rate: 0.025, host: on(&[OAK, BEECH, CHESTNUT, DOWNY_OAK]), cols: [[0.1; 3], [0.1; 3], [0.33, 0.19, 0.12], [0.60, 0.50, 0.42]], ..h("Blusher", Fungus, blusher) },
     Herb { stages: 2, light: [0.45, 1.0], moist: [0.15, 0.75], patch: 7.0, fill: 0.045, rate: 0.030, ground: 3, cols: [[0.1; 3], [0.1; 3], [0.50, 0.38, 0.25], [0.56, 0.46, 0.33]], ..h("Parasol", Fungus, parasol) },
     Herb { light: [0.0, 0.7], moist: [0.2, 0.9], patch: 5.0, fill: 0.07, rate: 0.040, host: NOBLE | OAKS, cols: [[0.1; 3], [0.1; 3], [0.42, 0.050, 0.035], [0.78, 0.76, 0.68]], ..h("Bloody russula", Fungus, russula) },

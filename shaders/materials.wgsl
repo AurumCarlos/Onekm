@@ -252,10 +252,10 @@ fn ridges(turn: f32, p: vec3f, y: f32, rad: f32, wide: f32, long_: f32, s: u32) 
 // engraved by bark beetles and drilled by whatever grew up inside.
 fn peeled(s: ptr<function, Surf>, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) {
     let rad = max(aux.z, 0.003); let ph = fract(aux.y) * 2.0 * PI; let y = aux.x; let p = vec3f(cos(ph) * rad, y, sin(ph) * rad) + seed.xyz * 13.0;
-    let edge = noise3d(vec3f(p.x * 2.4, y * 0.7, p.z * 2.4), 181u).w + 0.32 * noise3d(p * vec3f(9.0, 4.0, 9.0), 182u).w + 0.12 * noise3d(p * 38.0, 183u).w + 1.15 * (seed.w - 0.52);
+    let edge = noise3d(vec3f(p.x * 2.4, y * 0.7, p.z * 2.4), 181u).w + 0.32 * noise3d(p * vec3f(9.0, 4.0, 9.0), 182u).w + 0.12 * noise3d(p * 38.0, 183u).w + 0.95 * (seed.w - 0.62);
     let k = smoothstep(0.0, 0.025 + fp * 3.0, edge); if (k <= 0.0) { return; }
-    let gr = fbm3(vec3f(p.x, y * 0.07, p.z), 85.0, 0.0022, 5u, fp, 184u); let tone = noise3d(vec3f(p.x * 5.0, y * 0.9, p.z * 5.0), 185u).w;
-    var c = mix(vec3f(0.215, 0.180, 0.138), vec3f(0.155, 0.148, 0.136), sat(0.5 + tone + 0.5 * (seed.x - 0.5))) * clamp(1.0 + 75.0 * gr.w, 0.45, 1.5); var occ = 1.0; var n = gr.xyz * vec3f(1.0, 0.15, 1.0) * 1.2;
+    let gr = fbm3(vec3f(p.x, y * 0.11, p.z) + 0.004 * noise3d(p * vec3f(14.0, 5.0, 14.0), 197u).xyz, 85.0, 0.0022, 5u, fp, 184u); let tone = noise3d(vec3f(p.x * 5.0, y * 0.9, p.z * 5.0), 185u).w;
+    var c = mix(vec3f(0.215, 0.175, 0.128), vec3f(0.165, 0.150, 0.126), sat(0.5 + tone + 0.5 * (seed.x - 0.5))) * clamp(1.0 + 75.0 * gr.w, 0.45, 1.5); var occ = 1.0; var n = gr.xyz * vec3f(1.0, 0.15, 1.0) * 1.2;
     // Weathered fibres, lifted in places, and the grey-green dust of algae that settles in them.
     let fb = crease3(vec3f(p.x, y * 0.035, p.z), 210.0, 0.0016, 3u, fp, 193u); c *= clamp(1.0 + 210.0 * fb.w, 0.45, 1.35); n += fb.xyz * vec3f(1.0, 0.1, 1.0) * 1.4;
     let dust = noise3d(p * vec3f(6.0, 2.0, 6.0), 194u).w + 0.5 * noise3d(p * vec3f(160.0, 60.0, 160.0), 195u).w * vis(160.0, fp); c = mix(c, vec3f(0.105, 0.112, 0.070), 0.55 * smoothstep(0.10, 0.28, dust));

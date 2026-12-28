@@ -18,7 +18,7 @@ var<workgroup> high: array<f32, 64>;
         // Adapt fully by day, only partly at night, so that night stays dark.
         let l = exp2(m / 64.0); let target_ = 0.20 / (l + 0.0045);
         // Outdoors, sun patches in the shade hold the exposure back, as a photographer would.
-        let keep = mix(1.0, clamp(pow(sqrt(hi / 64.0) / (l + 1e-4), 0.45), 1.0, 1.75), u.a);
+        let keep = mix(1.0, clamp(pow(sqrt(hi / 64.0) / (l + 1e-4), 0.36), 1.0, 1.40), u.a);
         let e = clamp(target_ / keep, 0.02, 20.0);
         expo[0] = select(mix(expo[0], e, u.rate), e, expo[0] <= 0.0);
     }

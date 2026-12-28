@@ -323,6 +323,7 @@ impl World {
         let mut trees = forest.trees;
         maps.stand = forest.stand;
         bar_lost_ways(&terrain, &plan.paths, &mut trees);
+        clear_logs(&mut trees);
         lap("history");
         let mut rng = Rng::new(seed, 60);
         let orchard = plan.orchard.iter().map(|p| (*p, flora::APPLE, 0.95));
@@ -439,6 +440,43 @@ impl World {
         }
         p
     }
+}
+
+/// A trunk cannot lie through a standing one: it crushed the young when it fell, and where a big
+/// tree stands in its way it never came to rest there.
+fn clear_logs(trees: &mut Vec<Tree>) {
+    let cell = |p: Vec2| ((p.x / 6.0).floor() as i32, (p.y / 6.0).floor() as i32);
+    let mut at: std::collections::HashMap<(i32, i32), Vec<usize>> = Default::default();
+    for (i, t) in trees.iter().enumerate().filter(|(_, t)| t.form != Form::Fallen) {
+        at.entry(cell(Vec2::new(t.pos.x, t.pos.z))).or_default().push(i);
+    }
+    let mut gone = vec![false; trees.len()];
+    for (k, log) in trees.iter().enumerate().filter(|(_, t)| t.form == Form::Fallen && t.bole > 0.05) {
+        let a = Vec2::new(log.pos.x, log.pos.z);
+        let d = Vec2::new(cos(log.yaw), -sin(log.yaw)) * log.height * 0.85;
+        let (lo, hi) = (cell(a.min(a + d) - 1.0), cell(a.max(a + d) + 1.0));
+        let hit: Vec<usize> = (lo.0..=hi.0)
+            .flat_map(|x| (lo.1..=hi.1).map(move |y| (x, y)))
+            .filter_map(|c| at.get(&c))
+            .flatten()
+            .copied()
+            .filter(|&i| {
+                let q = Vec2::new(trees[i].pos.x, trees[i].pos.z) - a;
+                let t = sat(q.dot(d) / d.length_squared());
+                q.distance(d * t) < log.bole * (1.1 - 0.7 * t) + trees[i].bole + if trees[i].form == Form::Coppice { 0.8 } else { 0.10 }
+            })
+            .collect();
+        if hit.iter().any(|&i| trees[i].bole > 0.16 && trees[i].alive()) {
+            gone[k] = true;
+        } else {
+            hit.iter().for_each(|&i| gone[i] = true);
+        }
+    }
+    let mut i = 0;
+    trees.retain(|_| {
+        i += 1;
+        !gone[i - 1]
+    });
 }
 
 /// Nobody clears the old way any more: the nearest big windfalls lie across it.

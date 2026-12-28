@@ -217,7 +217,8 @@ fn plant_surface(k: u32, r: vec4f, tint: vec4f, aux: vec4f, ng: vec3f, wp: vec3f
     let organ = u32(aux.z + 0.5); let c0 = HERB_COL[k * 4u]; let fresh = c0.rgb; let old = HERB_COL[k * 4u + 1u].rgb; let c2 = HERB_COL[k * 4u + 2u].rgb; let c3 = HERB_COL[k * 4u + 3u].rgb;
     let going = smoothstep(-0.18, 0.18, c0.w - tint.z); let vary = 0.76 + 0.48 * r.x; var c: vec3f; var tr = 0.0; var ro = 0.65; var n = ng; var occ = 0.45 + 0.55 * smoothstep(0.0, 0.16, up);
     switch organ {
-        case 0u: { c = mix(fresh * 1.25, c3, 0.35 + 0.5 * going) * vary; ro = 0.6; tr = 0.1; }
+        case 0u: { let cane = select(c3, vec3f(0.155, 0.088, 0.055), c3.x > 3.0 * c3.y); c = mix(fresh * 1.25, cane, 0.35 + 0.5 * going) * vary; // berries lend no colour to stems
+            ro = 0.6; tr = 0.1; }
         case 1u: {
             let len = max(aux.w, 0.006); let near = 1.0 - smoothstep(0.02, 0.09, fp / len); let ve = veins(aux.x, aux.y, fp / len); let q2 = aux.xy * vec2f(3.0, 7.0) + r.xy * 60.0 + floor(wp.xz * 9.0);
             let blot = noise2(q2, 143u) + 0.5 * noise2(q2 * 3.1, 144u);
@@ -691,18 +692,18 @@ struct Out { @location(0) hdr: vec4f }
         // the ground sends back is a soft fill tinted by leaves.
         let d = g.sky_dir.xyz; let open = mix(sky_open(rel, ng * sign(dot(ng, v)), fc.xy), 1.0, inside);
         // Under the crowns the light has met leaves on its way, and lost most of its blue.
-        let sieve = mix(vec3f(1.0), vec3f(1.04, 1.07, 0.54), sat((1.0 - under) * 1.9));
+        let sieve = mix(vec3f(1.0), vec3f(1.03, 1.05, 0.74), sat((1.0 - under) * 1.9));
         let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0 * sieve; let nd = dot(s.n, d);
         let crease = mix(vec3f(1.0), mb, 0.55);
         c += dif * sky * open * indoor * crease * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
         let shade = 1.0 - under;
-        let fill = mix(ambient(s.n) * 0.16, (g.sky_up * 0.075 + g.sun_col * max(g.sun.y, 0.0) * 0.0075) * vec3f(1.05, 1.0, 0.55) * (0.75 + 0.35 * s.n.y), sat(shade * 1.1));
+        let fill = mix(ambient(s.n) * 0.16, (g.sky_up * 0.075 + g.sun_col * max(g.sun.y, 0.0) * 0.0075) * vec3f(1.05, 1.0, 0.74) * (0.75 + 0.35 * s.n.y), sat(shade * 1.1));
         c += dif * fill * indoor * mb;
     } else {
         sky_vis *= under;
-        c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.04, 1.07, 0.54), sat((1.0 - under) * 1.9)) * sky_vis * mb;
+        c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.03, 1.05, 0.74), sat((1.0 - under) * 1.9)) * sky_vis * mb;
         if (leafy) { c += dif * ambient(-s.n) * s.trans * 0.5 * sky_vis * ao; }
-        c += dif * (1.0 - under) * (g.sky_up * 0.07 + g.sun_col * max(g.sun.y, 0.0) * 0.008) * vec3f(1.05, 1.0, 0.55) * indoor * mb;
+        c += dif * (1.0 - under) * (g.sky_up * 0.07 + g.sun_col * max(g.sun.y, 0.0) * 0.008) * vec3f(1.05, 1.0, 0.74) * indoor * mb;
     }
     let rd = reflect(-v, s.n); let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(1.0 - sat(dot(s.n, v)), 5.0);
     let env = mix(mix(sky_clear(normalize(rd + vec3f(0.0, 0.02, 0.0))), ambient(rd), smoothstep(0.1, 0.6, s.rough)), g.sky_ground, smoothstep(0.05, -0.15, rd.y));

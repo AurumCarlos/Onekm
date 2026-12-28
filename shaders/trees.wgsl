@@ -52,11 +52,12 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     let fat = max(1.0, 0.35 / max(px, 0.02)) ;
     // No trunk is turned on a lathe: swellings, hollows and a foot that spreads, different on each tree.
     var lump = 0.0; var ln = nn;
-    if (radius > 0.03 && uvrw.y < 2.0 && t.lying < 0.5 || radius > 0.05 && uvrw.y < 2.0) {
+    if (g.quality > 0u && (radius > 0.03 && uvrw.y < 2.0 && t.lying < 0.5 || radius > 0.05 && uvrw.y < 2.0)) {
         let o = p * vec3f(1.0, 0.42, 1.0) / (0.10 + radius) + vec3f(f32(t.seed & 1023u), 0.0, f32((t.seed >> 10u) & 1023u)) * 0.37;
         let a = noise3d(o * 0.55, 211u); let b = noise3d(o * 1.5, 212u);
         let foot = select(0.0, exp(-max(p.y, 0.0) / (0.10 + 1.3 * radius)), t.lying < 0.5);
-        lump = 0.12 * a.w + 0.06 * b.w - 0.015 + foot * (0.16 + 0.42 * max(a.w, 0.0));
+        // Dead wood sinks, splits and swells more unevenly than living trunks.
+        let rot = 1.0 + 0.9 * t.lying; lump = rot * (0.12 * a.w + 0.06 * b.w) - 0.015 + foot * (0.30 + 0.55 * max(a.w, 0.0));
         let gd = (a.xyz * 0.55 * 0.12 + b.xyz * 1.5 * 0.06) * vec3f(1.0, 0.42, 1.0) / (0.10 + radius) * radius; ln = normalize(nn - (gd - nn * dot(gd, nn)));
     }
     var q = tree_point(t, p + nn * radius * (keep * min(fat, 2.5) - 1.0 + lump));
@@ -77,9 +78,10 @@ fn oct_dec(e: vec2f) -> vec3f {
 const CORNERS = array<vec2f, 6>(vec2f(0.,0.), vec2f(1.,0.), vec2f(0.,1.), vec2f(0.,1.), vec2f(1.,0.), vec2f(1.,1.));
 
 // How far a leaf has turned, 0 green to 1 brown, packed with its own random bits.
-fn leaf_seed(sp: u32, phase: f32, high: f32, h: u32) -> u32 {
+// Leaves of one shoot turn together, give or take a few days.
+fn leaf_seed(sp: u32, phase: f32, high: f32, h: u32, shoot: u32) -> u32 {
     let share = W_LOOK[sp].x * (0.35 + 1.3 * phase) + 0.10 * (high - 0.5);
-    let turn = sat(0.5 + (share - u01(hash_u(h ^ 77u))) * 1.7 - 0.12);
+    let turn = sat(0.5 + (share - mix(u01(hash_u(shoot ^ 77u)), u01(hash_u(h ^ 77u)), 0.35)) * 1.7 - 0.12);
     return (u32(turn * 63.0) << 14u) | (h & 0x3fffu);
 }
 
@@ -107,13 +109,13 @@ fn shoot_vertex(vi: u32, ii: u32, detail: u32) -> VOut {
     if (detail == 0u) {
         let c = CORNERS[k]; let w = select(leaf * 1.05, leaf * 0.9, needle);
         q = axis * (c.y * (len + leaf * 0.6)) + side * (c.x * 2.0 - 1.0) * w + bend * c.y * c.y;
-        uv = vec4f(c.x * 2.0 - 1.0, c.y, crown, leaf); id = leaf_seed(sp, t.phase, high, h0);
+        uv = vec4f(c.x * 2.0 - 1.0, c.y, crown, leaf); id = leaf_seed(sp, t.phase, high, h0, h0);
         if (needle) { let up = CORNERS[k].x * 2.0 - 1.0; n2 = normalize(nrm + side * up * 0.5); }
     } else {
         let per_leaf = select(6u, 36u, detail == 2u); let j = k / per_leaf;
         if (j >= SHOOT) { // the twig itself
             let s = k - SHOOT * per_leaf; let c = CORNERS[s % 6u]; let y = (f32(s / 6u) + c.y) / select(1.0, 2.0, detail == 2u);
-            let r = 0.0021 * (1.0 - 0.6 * y) * min(len / W_SHOOT[sp], 2.0);
+            let r = select(0.0021, 0.0011, needle) * (1.0 - 0.6 * y) * min(len / W_SHOOT[sp], 2.0);
             q = axis * y * len + bend * y * y + normalize(cross(axis, view_dir(t, centre))) * (c.x * 2.0 - 1.0) * r;
             let rel = vec3f(t.x, t.y, t.z) - g.cam + centre + rot_y(q, t.yaw) + sway(vec3f(t.x, t.y, t.z) + centre, centre.y, f32(t.seed & 255u) / 255.0, 1.0 + y);
             return VOut(view.vp * vec4f(rel, 1.0), rot_y(nrm, t.yaw), vec4f(y * len, c.x * 0.5, r, 2.0), (K_WOOD << 28u) | (sp << 20u) | (h0 & 0xfffffu));
@@ -137,14 +139,14 @@ fn shoot_vertex(vi: u32, ii: u32, detail: u32) -> VOut {
             // Blades reach sideways, hang by their own weight and turn their face to the light.
             var ax = normalize(axis * mix(0.55, 1.6, last) + side * s * mix(0.85, 0.12, last) - vec3f(0.0, 0.22 + 2.4 * droop, 0.0) + r.yzw * 0.38);
             var fc = normalize(nrm + r2.xyz * 0.42 + vec3f(0.0, 0.25, 0.0)); fc = normalize(fc - ax * dot(fc, ax)); let sd = cross(ax, fc);
-            let curl = 0.10 + 0.22 * r2.w; let fold = 0.16 + 0.14 * r.w;
+            let curl = 0.16 + 0.34 * r2.w; let fold = 0.20 + 0.22 * r.w;
             let stalk = 0.10 * l;
             q = foot + ax * (stalk + v * l) + sd * u * l * form.y * 0.5 * (1.0 - 0.15 * fold)
               + fc * l * (abs(u) * form.y * fold - curl * v * v + 0.03 * sin(v * 11.0 + r.x * 6.0) * abs(u));
             n2 = normalize(fc - sd * u * fold * 1.2 + ax * curl * 1.6 * v);
             uv = vec4f(u, v, crown, l);
         }
-        id = leaf_seed(sp, t.phase, high, hash_u(h0 + j * 31u));
+        id = leaf_seed(sp, t.phase, high, hash_u(h0 + j * 31u), h0);
     }
     q = centre + rot_y(q, t.yaw);
     q += sway(vec3f(t.x, t.y, t.z) + centre, centre.y, f32(t.seed & 255u) / 255.0, 1.0 + uv.y);
@@ -250,6 +252,6 @@ fn crown(uv: vec2f, sp: u32, el: f32, seed: f32, px: f32) -> vec3f {
     let q = v.uv * 0.92; let n = normalize(right * (q.x - c.y) + up * (q.y - c.z) + d * sqrt(max(1.0 - dot(q, q), 0.05)) + vec3f(0.0, 0.25, 0.0));
     // Sprays of a few pixels, in real proportions and off any grid.
     let sp_ = vec2f(v.uv.x * v.size.x / v.size.y, v.uv.y) * clamp(v.size.w * 0.6, 4.0, 60.0); let cell = hash2(vec2i(floor(sp_ + 1.3 * vec2f(noise2(sp_ * 0.7, 157u), noise2(sp_ * 0.7, 158u)))), v.id);
-    return gout(n, vec4f(0.4, 0.5, sat(0.45 - 0.9 * hole + 0.35 * noise2(v.uv * 6.5 + v.dir.w * 1.7, 152u) + 0.35 * v.uv.y), 0.004), (v.id & 0xfff00000u) | leaf_seed(sp, f32((v.id >> 14u) & 63u) / 63.0, v.uv.y * 0.5 + 0.5, cell));
+    return gout(n, vec4f(0.4, 0.5, sat(0.45 - 0.9 * hole + 0.35 * noise2(v.uv * 6.5 + v.dir.w * 1.7, 152u) + 0.35 * v.uv.y), 0.004), (v.id & 0xfff00000u) | leaf_seed(sp, f32((v.id >> 14u) & 63u) / 63.0, v.uv.y * 0.5 + 0.5, cell, cell));
 }
 @fragment fn fs_card_shadow(v: CardOut) { if (crown(v.uv, (v.id >> 20u) & 0xffu, v.size.z, v.dir.w, v.size.w).x < 0.0) { discard; } }
