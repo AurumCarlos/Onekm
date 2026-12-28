@@ -2598,23 +2598,28 @@ pub fn rootings(seed: u64, t: &Terrain, maps: &Maps, paths: &[Path], out: &mut V
 }
 
 /// Shelves of bracket fungus, tier on tier, on standing dead wood and old stumps.
-pub fn brackets(seed: u64, trees: &[crate::world::Tree], out: &mut Vec<Part>) {
+pub fn brackets(seed: u64, paths: &[Path], trees: &[crate::world::Tree], out: &mut Vec<Part>) {
     use crate::trees::Form;
     let mut rng = Rng::new(seed, 173);
     for t in trees.iter().filter(|t| matches!(t.form, Form::Snag | Form::Stump | Form::Veteran) && t.bole > 0.08) {
         if t.pos.abs().max_element() > crate::terrain::HALF || !rng.chance(if t.form == Form::Veteran { 0.05 } else { 0.22 }) {
             continue;
         }
+        let near = paths.iter().any(|p| p.pts.iter().step_by(8).any(|q| q.distance_squared(Vec2::new(t.pos.x, t.pos.z)) < 400.0));
+        if !near && rng.chance(0.8) {
+            continue;
+        }
+        let bole = crate::trees::bole(&t.spec());
         let side = rng.f() * TAU;
         let top = if t.form == Form::Stump { t.height * 0.9 } else { rng.range(0.8, 3.6) };
         let pale = rng.chance(0.4);
         for _ in 0..3 + rng.below(9) {
             let h = 0.10 + top * rng.f();
             let a = side + 0.8 * rng.signed();
-            let off = t.axis(h);
+            let Some((mid, r)) = t.on_bole(&bole, h) else { continue };
             let d = Vec3::new(cos(a), 0.0, sin(a));
             let s = rng.range(0.025, 0.105) * if pale { 0.7 } else { 1.0 };
-            let c = t.pos + Vec3::new(off.x, h, off.y) + d * (t.bole * 0.97 + s * 0.15);
+            let c = mid + d * (r * 0.98 + s * 0.10);
             let q = Quat::from_rotation_y(-a) * Quat::from_rotation_z(0.10 * rng.signed() - 0.06);
             let m = if pale { mat::BONE } else { mat::OLD_WOOD };
             out.push(Part::new(shape::ROCK, m, c, q, Vec3::new(s, s * 0.30, s * 1.25), rng.u32()).p(0.22, 0.0).tint(rng.f()));
@@ -2652,11 +2657,9 @@ pub fn blazes(seed: u64, paths: &[Path], trees: &[crate::world::Tree], out: &mut
                 continue;
             };
             let h = 1.45 + 0.2 * rng.signed();
-            let off = t.axis(h);
-            let c = t.pos + Vec3::new(off.x, h, off.y);
+            let Some((c, r)) = t.on_bole(&crate::trees::bole(&t.spec()), h) else { continue };
             let to = from - Vec2::new(c.x, c.z);
             let yaw = to.x.atan2(to.y);
-            let r = t.bole * 0.99;
             for (dy, col) in [(0.0f32, WHITE), (-0.055, RED)] {
                 for j in -2i32..=2 {
                     let a = yaw + j as f32 * (0.024 / r);

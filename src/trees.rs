@@ -977,9 +977,17 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
     Mesh { var, verts: v, idx, leaves }
 }
 
+/// Axis and radius of the trunk, as the mesh of this tree has it, before `Tree::axis` bends it.
+pub fn bole(s: &Spec) -> Vec<(Vec3, f32)> {
+    let g = timber(s, &mut Rng::new(s.seed, 0x7ee5));
+    g.chains.into_iter().find(|c| c.tissue == Tissue::Bark && c.pts[0].0.y < 0.05).map_or(vec![], |c| c.pts)
+}
 pub fn grow(s: &Spec) -> Mesh {
     let mut rng = Rng::new(s.seed, 0x7ee5);
-    let rng = &mut rng;
+    let g = timber(s, &mut rng);
+    mesh(g, s, &mut rng)
+}
+fn timber(s: &Spec, rng: &mut Rng) -> Grown {
     let mut g = if s.form == Form::Stump {
         stump(s, rng)
     } else if WOODS[s.species].kind == Kind::Conifer {
@@ -995,7 +1003,7 @@ pub fn grow(s: &Spec) -> Mesh {
             ivy(&mut g, s, rng);
         }
     }
-    mesh(g, s, rng)
+    g
 }
 
 /// Shape of an ordinary tree of a species and form, for the library and for lone trees.

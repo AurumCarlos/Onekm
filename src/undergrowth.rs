@@ -835,8 +835,8 @@ fn wild_carrot(b: &mut Bed, _: usize) {
 fn colchicum(b: &mut Bed, s: usize) {
     for k in 0..[1, 3][s] {
         let q = dir(k as f32 * 2.4, 0.0) * 0.03 * k as f32;
-        let st = b.stalk(q, dir(k as f32, 6.0), 0.085, 0.0024, 0.1, PETAL);
-        b.flower(st[6].0, st[6].1, 6, 0.045, 0.34, 1.7, 0.0);
+        let st = b.stalk(q, dir(k as f32, 6.0), 0.062, 0.0019, 0.1, PETAL);
+        b.flower(st[6].0, st[6].1, 6, 0.036, 0.30, [0.95, 1.35, 0.7][(k + s) % 3], 0.0);
         for j in 0..3 {
             let e = dir(j as f32 * 2.1, 4.0);
             b.tube(&[(st[6].0, 0.0006), (st[6].0 + e * 0.028, 0.0007)], 3, BEAD);
@@ -1117,7 +1117,7 @@ fn bur(b: &mut Bed, s: usize) {
     let r = 0.024;
     let open = s == 1;
     let c = Vec3::Y * r * 0.85;
-    let n = 230;
+    let n = 520;
     for k in 0..n {
         let y = 1.0 - 2.0 * (k as f32 + 0.5) / n as f32;
         let q = (1.0 - y * y).max(0.0).sqrt();
@@ -1126,8 +1126,8 @@ fn bur(b: &mut Bed, s: usize) {
             continue;
         }
         let w = b.wob() * 0.4;
-        let len = b.r.range(0.009, 0.015);
-        b.leaf(c + e * r * 0.95, e + w, w + Vec3::X, Lf { len, wid: 0.075, rows: 1, droop: 0.0, fold: 0.5, out: 4, organ: SPINE });
+        let len = b.r.range(0.008, 0.017);
+        b.leaf(c + e * r * 0.95, e + w * 1.6, w + Vec3::X, Lf { len, wid: 0.060, rows: 1, droop: 0.0, fold: 0.5, out: 4, organ: SPINE });
     }
     let hull: Vec<(f32, f32)> =
         (0..=8).map(|k| PI * k as f32 / 8.0 * if open { 0.64 } else { 1.0 }).map(|a| (r * sin(a).max(0.02), -r * cos(a))).collect();
@@ -1375,7 +1375,7 @@ pub const HERBS: &[Herb] = &[
     Herb { layer: TALL, light: [0.5, 1.0], moist: [0.4, 0.95], lime: -0.3, patch: 7.0, fill: 0.20, rate: 0.045, ground: 3, cols: [[0.050, 0.082, 0.028], [0.24, 0.18, 0.05], [0.21, 0.17, 0.44], [0.2, 0.15, 0.3]], turned: 0.12, ..h("Devil's-bit scabious", Herb, scabious) },
     Herb { layer: TALL, stages: 2, light: [0.6, 1.0], moist: [0.1, 0.7], patch: 7.0, fill: 0.26, rate: 0.05, ground: 3, cols: [[0.052, 0.080, 0.028], [0.26, 0.19, 0.07], [0.42, 0.13, 0.36], [0.17, 0.11, 0.06]], turned: 0.30, ..h("Knapweed", Herb, knapweed) },
     Herb { layer: TALL, light: [0.65, 1.0], moist: [0.0, 0.6], lime: 0.2, patch: 8.0, fill: 0.26, rate: 0.045, ground: 3, edge: 0.3, cols: [[0.056, 0.084, 0.030], [0.28, 0.21, 0.08], [0.6, 0.6, 0.5], [0.30, 0.22, 0.12]], turned: 0.40, ..h("Wild carrot", Herb, wild_carrot) },
-    Herb { stages: 2, light: [0.5, 1.0], moist: [0.42, 0.95], patch: 13.0, fill: 0.16, rate: 0.10, ground: 2, cols: [[0.05, 0.09, 0.03], [0.2, 0.2, 0.05], [0.56, 0.30, 0.56], [0.70, 0.40, 0.03]], ..h("Meadow saffron", Herb, colchicum) },
+    Herb { stages: 2, light: [0.5, 1.0], moist: [0.42, 0.95], patch: 13.0, fill: 0.16, rate: 0.10, ground: 2, cols: [[0.05, 0.09, 0.03], [0.2, 0.2, 0.05], [0.50, 0.31, 0.50], [0.70, 0.40, 0.03]], ..h("Meadow saffron", Herb, colchicum) },
     Herb { light: [0.7, 1.0], moist: [0.0, 0.35], lime: 0.6, patch: 3.0, fill: 0.26, rate: 0.22, ground: 3, rock: 0.4, cols: [[0.052, 0.070, 0.034], [0.18, 0.12, 0.07], [0.4, 0.2, 0.4], [0.2, 0.12, 0.1]], turned: 0.10, ..h("Wild thyme", Herb, thyme) },
     Herb { light: [0.6, 1.0], moist: [0.0, 0.35], lime: 0.4, patch: 1.5, fill: 0.22, rate: 0.24, rock: 1.0, cols: [[0.08, 0.10, 0.04], [0.35, 0.10, 0.05], [0.6, 0.6, 0.5], [0.24, 0.12, 0.07]], turned: 0.3, ..h("White stonecrop", Herb, stonecrop) },
     Herb { layer: TALL, light: [0.2, 0.9], moist: [0.0, 0.45], lime: 1.0, patch: 9.0, fill: 0.20, rate: 0.05, cols: [[0.030, 0.056, 0.024], [0.12, 0.10, 0.04], [0.3, 0.4, 0.1], [0.10, 0.13, 0.05]], turned: 0.04, ..h("Stinking hellebore", Herb, hellebore) },

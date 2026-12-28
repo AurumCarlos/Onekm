@@ -178,6 +178,15 @@ impl Tree {
         self.lean * y + Vec2::new(sin(y * k + a) - sin(a), sin(y * k * 0.83 + b) - sin(b)) * amp
             - self.slope * (0.18 + 0.30 * c) * (1.0 - exp(-y / 0.7))
     }
+    /// Centre and radius of the trunk at height `y` above the foot, on a bole from `trees::bole`.
+    pub fn on_bole(&self, bole: &[(Vec3, f32)], y: f32) -> Option<(Vec3, f32)> {
+        let w = bole.windows(2).find(|w| w[0].0.y <= y && y < w[1].0.y)?;
+        let t = (y - w[0].0.y) / (w[1].0.y - w[0].0.y).max(1e-4);
+        let p = w[0].0.lerp(w[1].0, t);
+        let (s, c) = (sin(self.yaw), cos(self.yaw));
+        let off = self.axis(y);
+        Some((self.pos + Vec3::new(c * p.x + s * p.z + off.x, y, c * p.z - s * p.x + off.y), lerp(w[0].1, w[1].1, t)))
+    }
     pub fn alive(&self) -> bool {
         !matches!(self.form, Form::Snag | Form::Fallen | Form::Stump)
     }
@@ -324,7 +333,7 @@ impl World {
         let trees = plant_outside(seed, &terrain, trees, lib);
         lap("trees");
         let marks = build::things::blazes(seed, &plan.paths, &trees, &mut parts);
-        build::things::brackets(seed, &trees, &mut parts);
+        build::things::brackets(seed, &plan.paths, &trees, &mut parts);
         build::things::bare_roots(seed, &terrain, &plan.paths, &trees, &mut parts);
         let turned = build::things::rootings(seed, &terrain, &maps, &plan.paths, &mut parts);
         log(&format!("{marks} blazes on trees, {turned} beds turned by boar, {} objects", built.found.len()));

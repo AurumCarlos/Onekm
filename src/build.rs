@@ -1996,12 +1996,12 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
             let breach = |p: Vec2| smooth(0.20, 0.46, noise(78, p.x / 8.0, p.y / 8.0) + 0.2 * noise(79, p.x / 1.7, p.y / 1.7));
             let mut y = -0.12;
             while y < h {
-                let ch = rng.range(0.07, 0.16);
+                let ch = rng.range(0.08, 0.17);
                 let batter = 0.27 - 0.09 * (y / h);
                 for s in [-1.0f32, 1.0] {
                     let mut x = rng.range(-0.1, 0.0);
                     while x < len {
-                        let w = rng.range(0.10, 0.24) + if rng.chance(0.3) { 0.20 * rng.f() } else { 0.0 };
+                        let w = rng.range(0.10, 0.23) + if rng.chance(0.2) { 0.12 * rng.f() } else { 0.0 };
                         let p = b.a + u * (x + w * 0.5) + n * s * (batter - 0.09);
                         x += w;
                         // Here and there the top has come down.
@@ -2070,16 +2070,19 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
             for k in 0..posts {
                 let p = b.a + d * k as f32 / posts as f32;
                 let y = ground(p);
-                let tilt = Quat::from_rotation_x(rng.signed() * 0.05) * Quat::from_rotation_z(rng.signed() * 0.05);
+                let tilt = Quat::from_rotation_x(rng.signed() * 0.09) * Quat::from_rotation_z(rng.signed() * 0.09);
+                let (tall, thick) = (rng.range(0.62, 0.78), rng.range(0.045, 0.068));
                 out.parts.push(
-                    Part::new(shape::CYL, mat::BARK, v3(p.x, y + 0.42, p.y), tilt, v3(0.055, 0.72, 0.055), rng.u32())
+                    Part::new(shape::CYL, mat::BARK, v3(p.x, y + tall - 0.30, p.y), tilt, v3(thick, tall, thick * 0.9), rng.u32())
                         .p(0.85, 0.012),
                 );
                 let q2 = b.a + d * (k + 1) as f32 / posts as f32;
                 for h in [0.42f32, 0.82] {
+                    // A rail has slipped here and there.
+                    let slip = if rng.chance(0.10) { -rng.range(0.15, h - 0.08) } else { 0.0 };
                     let (a3, b3) = (
                         v3(p.x, y + h + rng.signed() * 0.03, p.y),
-                        v3(q2.x, ground(q2) + h + rng.signed() * 0.03, q2.y),
+                        v3(q2.x, ground(q2) + h + slip + rng.signed() * 0.05, q2.y),
                     );
                     let o = v3(n.x, 0.0, n.y) * 0.06;
                     out.parts.push(
@@ -2088,7 +2091,7 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
                             mat::OLD_WOOD,
                             (a3 + b3) * 0.5 + o,
                             along(b3 - a3),
-                            v3(0.036, (b3 - a3).length() * 0.5 + 0.12, 0.030),
+                            v3(rng.range(0.028, 0.042), (b3 - a3).length() * 0.5 + rng.range(0.06, 0.18), rng.range(0.024, 0.034)),
                             rng.u32(),
                         )
                         .p(0.8, 0.02),

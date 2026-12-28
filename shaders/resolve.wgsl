@@ -137,7 +137,7 @@ fn ambient(n: vec3f) -> vec3f {
 fn fallen_leaf(sp: u32, r: vec4f, uv: vec2f, ng: vec3f, fpu: f32, moist: f32) -> Surf {
     var c = mix(W_GOLD[sp], W_RUST[sp], smoothstep(0.02, 0.35, r.x)) * (0.56 + 0.48 * r.w);
     c = mix(c, mix(W_RUST[sp], vec3f(0.150, 0.098, 0.060), 0.7), smoothstep(0.30, 0.70, r.y)); c = mix(c, vec3f(0.070, 0.048, 0.034), smoothstep(0.62, 1.0, r.z));
-    if (W_LEAF[sp].z == 6.0) { return Surf(mix(vec3f(0.19, 0.105, 0.045), vec3f(0.10, 0.06, 0.035), r.x), 0.8, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.03); }
+    if (W_LEAF[sp].z == 6.0) { return Surf(mix(vec3f(0.24, 0.135, 0.058), vec3f(0.12, 0.074, 0.042), r.x), 0.8, normalize(ng * sign(ng.y + 1e-4) + vec3f(0.0, 1.6, 0.0)), 0.0, vec3f(0.0), 0.15, 1.0, 0.03); }
     let near = 1.0 - smoothstep(0.03, 0.14, fpu); var n = ng;
     if (near > 0.0) {
         let ve = veins_n(uv.x, uv.y, fpu, vein_pairs(sp)); // In real proportions: a noise squeezed into a narrow leaf turns to brush strokes.
@@ -162,8 +162,8 @@ fn duff(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, amount: f32) {
         for (var k = 0u; k < 4u; k++) {
             let ce = id + vec2f(f32(k & 1u), f32(k >> 1u)) + floor(fract(q) - 0.5) ; let h = u01x4(hash2(vec2i(ce), 320u + i));
             let a = h.z * PI; let t = vec2f(cos(a), sin(a)); let w = q - ce - h.xy; let along = dot(w, t); let off = w.x * t.y - w.y * t.x + 0.25 * (h.w - 0.5) * along * along;
-            let wide = 0.0007 / sz * (0.7 + 1.3 * h.w); let hit = (1.0 - smoothstep(wide * 0.6, wide * 1.2 + fp / sz * 0.5, abs(off))) * step(abs(along), 0.30 + 0.35 * h.x);
-            if (hit > 0.0) { c = mix(c, mix(vec3f(0.225, 0.135, 0.070), vec3f(0.075, 0.048, 0.030), fract(h.w * 7.0)) * (0.8 + 0.4 * h.y), hit * v1); gr += vec2f(t.y, -t.x) * clamp(off / wide, -1.0, 1.0) * hit * 0.7; }
+            let wide = 0.00034 / sz * (0.6 + 1.8 * h.w * h.w); let hit = (1.0 - smoothstep(wide * 0.6, wide * 1.2 + fp / sz * 0.5, abs(off))) * step(abs(along), 0.30 + 0.35 * h.x);
+            if (hit > 0.0) { c = mix(c, mix(vec3f(0.165, 0.100, 0.054), vec3f(0.050, 0.034, 0.023), fract(h.w * 7.0)) * (0.8 + 0.4 * h.y), hit * v1); gr += vec2f(t.y, -t.x) * clamp(off / wide, -1.0, 1.0) * hit * 0.7; }
         }
     } }
     (*s).alb = mix((*s).alb, c * (1.0 - 0.35 * m.moist * g.damp), on * 0.9); (*s).rough = mix((*s).rough, 0.9, on);
@@ -279,7 +279,8 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     if (g.quality == 0u) { return soil_plain(wp, ng, m, fp, dist); }
     let p = wp.xz;
     let rl = ground_relief(p, m, fp * 1.5);
-    let nn = normalize(ng - vec3f(rl.y, 0.0, rl.z) * 0.9);
+    // Steep little faces crumble: slopes level off, or low sun fills the ground with black holes.
+    let sg = rl.yz * 0.9 / (1.0 + 1.6 * length(rl.yz)); let nn = normalize(ng - vec3f(sg.x, 0.0, sg.y));
     // Bare earth, darker where leaves rot into it.
     let tone = noise2(p * 0.6, 21u) * 0.5 + noise2(p * 5.0, 22u) * 0.3 * vis(5.0, fp);
     var c = mix(vec3f(0.112, 0.080, 0.052), vec3f(0.060, 0.043, 0.030), smoothstep(0.1, 0.6, m.canopy + 0.3 * tone));
@@ -335,7 +336,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
             gr = mix(gr, vec3f(k.gr.x, 0.0, k.gr.y) * 0.8, cover_);
         }
     }
-    s.n = bump(nn, gr);
+    s.n = bump(nn, gr * mix(0.62, 1.0, max(gravel, tilled)));
     if (m.rock > 0.02) {
         let rk = mat_rock(wp, normalize(mix(nn, ng, 0.3)), fp, m.moist);
         let k = smoothstep(0.25, 0.55, m.rock + 6.0 * rl.x * 0.2 + 0.25 * noise2(p * 2.7, 45u));
@@ -560,7 +561,7 @@ struct Out { @location(0) hdr: vec4f }
     let ng = normalize(textureLoad(t_n, px, 0).xyz * 2.0 - 1.0);
     let aux = textureLoad(t_aux, px, 0);
     // The low preset drops the finest octave of every material.
-    let fp = dist * g.pix / sqrt(max(abs(dot(ng, v)), 0.06)) * select(1.0, 1.7, g.quality == 0u);
+    let fp = dist * g.pix / sqrt(max(abs(dot(ng, v)), 0.06)) * select(1.0, 1.7, g.quality == 0u) * select(1.0, 0.45, g.sky_dir.w > 0.5); // stills add up jittered frames and can hold finer detail
     // Step off the surface first: both faces of a wall then land on their own side.
     let ip = wp + ng * 0.22; let iuv = world_uv(ip.xz);
     let roof = textureSampleLevel(t_indoor, s_lin, iuv, 0.0);
@@ -596,7 +597,7 @@ struct Out { @location(0) hdr: vec4f }
                 // Splashed soil, dust and humus stain whatever touches the ground.
                 let foot = exp(-max(wp.y - hg, 0.0) * 11.0) * (0.75 + 0.5 * noise2(wp.xz * 40.0 + wp.y * 31.0, 168u)); s.alb = mix(s.alb, vec3f(0.085, 0.062, 0.042), 0.70 * foot); s.occ *= 1.0 - 0.35 * foot;
                 // What lies on the ground catches leaves and crumbs like the ground does.
-                if ((low & 0x80000u) != 0u && ng.y > 0.45 && g.quality > 0u) { let m = ground_at(wp.xz); var o = s; o.alb = mix(s.alb, vec3f(0.070, 0.050, 0.035), 0.6); leaf_floor(&o, wp.xz * 1.13 + 7.0, m, fp, ng); let on = smoothstep(0.62, 0.92, ng.y + 0.35 * noise2(wp.xz * 5.0, 169u) + 0.2 * noise2(wp.xz * 19.0, 170u)); s.alb = mix(s.alb, o.alb, on * mix(0.55, 0.95, 1.0 - smoothstep(0.004, 0.02, fp))); s.n = normalize(mix(s.n, o.n, on)); s.rough = mix(s.rough, o.rough, on); }
+                if ((low & 0x80000u) != 0u && ng.y > 0.45 && g.quality > 0u) { let m = ground_at(wp.xz); var o = s; o.alb = mix(s.alb, vec3f(0.070, 0.050, 0.035), 0.6); leaf_floor(&o, wp.xz * 1.13 + 7.0, m, fp, ng); let on = smoothstep(0.76, 0.79, ng.y + 0.35 * noise2(wp.xz * 5.0, 169u) + 0.2 * noise2(wp.xz * 19.0, 170u)); s.alb = mix(s.alb, o.alb, on * mix(0.55, 0.95, 1.0 - smoothstep(0.004, 0.02, fp))); s.n = normalize(mix(s.n, o.n, on)); s.rough = mix(s.rough, o.rough, on); }
                 overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.34 * exp(-aux.w * 0.75) - 0.10, old, fp);
             } else if (tissue == 1u) { // broken or sawn wood: rings, rays, checks, rot from the middle
                 let q = aux.x; let a = fract(aux.y) * 2.0 * PI; let pp = vec3f(cos(a) * q, 0.0, sin(a) * q);
@@ -655,7 +656,7 @@ struct Out { @location(0) hdr: vec4f }
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); let sp = c0.kind >> 8u;
             s = fallen_leaf(sp, r, aux.xy, ng, fp / max(aux.w, 0.02), unpack4x8unorm(c0.tint).y); s.occ = 0.9;
             // The underside is paler and matt.
-            let back = step(0.5, abs(aux.z - step(0.6, r.x))); let l_ = dot(s.alb, vec3f(0.3, 0.6, 0.1)); s.alb = mix(s.alb, mix(s.alb, vec3f(1.12, 1.0, 0.80) * l_, 0.55) * 1.18, back); s.rough = mix(s.rough, 0.85, 0.7 * back);
+            let back = step(0.5, abs(aux.z - step(0.6, r.x))); let l_ = dot(s.alb, vec3f(0.3, 0.6, 0.1)); s.alb = mix(s.alb, mix(s.alb, vec3f(1.12, 1.0, 0.80) * l_, 0.55) * 1.18, back); s.rough = mix(s.rough, 0.92, 0.8 * back); s.spec = mix(0.022, 0.010, back);
         } }
         case K_PEBBLE: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u));

@@ -28,11 +28,11 @@ This file is the place to resume from. `[x]` steps are committed.
 - [x] 2. Terrain: geology, soils, moisture, springs, exposure, habitats
 - [x] 3. Light under the canopy: sky light through the crowns, transmission, sun flecks,
       morning mist, wet ground
-- [ ] 4. Pilot plot: 40 m x 40 m of chestnut wood with a sunken lane, a rill, a dry
+- [x] 4. Pilot plot: 40 m x 40 m of chestnut wood with a sunken lane, a rill, a dry
       stone wall and a fallen tree, taken to the final level
-- [ ] 5. Forest history, 150 years
-- [ ] 6. Trees: growth, bark, crowns, roots, autumn leaves, hollows, ivy, coppice
-- [ ] 7. Paths: whole network and the 2 km loop
+- [x] 5. Forest history, 150 years
+- [x] 6. Trees: growth, bark, crowns, roots, autumn leaves, hollows, ivy, coppice
+- [x] 7. Paths: whole network and the 2 km loop
 - [ ] 8. Floor and undergrowth: litter, plants, mosses, fungi, dead wood, rocks
 - [ ] 9. Water: river, rills, banks, current, wet pebbles, floating leaves
 - [ ] 10. Countryside: meadows, hedges, walls, orchards, hamlet, small heritage
@@ -54,7 +54,7 @@ This file is the place to resume from. `[x]` steps are committed.
 ## Acceptance
 
 - [ ] Targets above reached and counted by `onekm stats`
-- [ ] At least 6 km of paths, all leading somewhere (animal runs and the abandoned
+- [x] At least 6 km of paths, all leading somewhere (animal runs and the abandoned
       lane excepted)
 - [ ] 2 km loop, one image every 10 m: no repetition spotted, a find every 50 m or so
 - [ ] 40 new probes on 3 seeds: mean of 8 or more, none under 6

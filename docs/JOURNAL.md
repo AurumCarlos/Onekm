@@ -246,3 +246,29 @@ northern Spain", "Massif Central or similar", "central Europe". Causes fixed aft
 The first measure showed a 200 m silence in valley 1. The loop went out to a stop and came
 back beside itself. Legs now avoid each other, and valleys 1 to 8 give 56 to 66 finds, one every
 31 to 37 m, widest gap 53 to 69 m. A test keeps it under 120 m on valley 1.
+
+## Step 8. Ground, undergrowth, dead wood
+Sixth review, 10 new random positions (`--draw 113`, 10 frames):
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 6.2 | 7.2 | 6.0 | 6.8 | 5.0 | 5.2 | 6.2 | 6.0 | 5.6 | 6.5 | 6.1 |
+
+Below the fifth (6.6). Four positions were at 35 cm above the ground, which is where the picture
+was weakest: "blurry or smeared close-range surfaces" came first. Region: Cevennes, Causses,
+Jura, Vosges, "Massif Central or Appalachians"; season autumn 10 out of 10. Causes:
+1. Everything finer than two to four pixels was filtered out, as real time needs. A still adds up
+   jittered frames and can keep it, so it now does. This one constant blurred every close surface.
+2. Smooth bark had relief but hardly any colour of its own. Lichen crusts of three sizes with
+   crisp outlines, and algae as powder instead of a green wash.
+3. A disc floated beside a trunk: bracket fungi followed the theoretical axis of the tree, not
+   the trunk its mesh really has. They and the painted blazes now read the grown trunk.
+4. Conifer needles in the litter were black: their normals pointed at the ground.
+5. Soil under a low sun was full of black holes. Its small slopes now level off.
+6. Leaves on logs were see-through; meadow saffron was too big; burs had too few spines.
+
+Found by walking the loop: a bench floated in the hamlet square. `onekm stats` and a test now
+rebuild every object of the valley and check that each part is tied to the ground, directly or
+through its neighbours. The first count found 6 such objects in valley 1 and up to 9 in others (a
+roof 30 cm above the posts of the hunting tower, a second storey above its rabbit hutch).
+All eight test valleys now count zero.
