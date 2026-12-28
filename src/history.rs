@@ -513,6 +513,7 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
     // Neighbours of the same storey stop the crown half way; gaps let it out.
     let mut sides = [0.0f32; 8];
     let mut lean = Vec2::ZERO;
+    let mut free = 0u32;
     for (n, side) in sides.iter_mut().enumerate() {
         let a = n as f32 / 8.0 * TAU;
         let d = Vec2::new(cos(a), sin(a));
@@ -530,8 +531,16 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
                 reach = reach.min(lerp(q.crown * 1.45, l * share * 1.12, facing));
             }
         }
+        free |= ((reach > q.crown * 1.42) as u32) << n;
         *side = (reach / q.crown).clamp(0.30, 1.45) * rng.range(0.9, 1.1);
         lean += d * *side;
+    }
+    // Trees at the edge of a wood, lit from the side, keep their branches down to the grass.
+    let ring = free | free << 8;
+    let run = (0..8).map(|n| (0..8).take_while(|k| ring >> (n + k) & 1 == 1).count()).max().unwrap_or(0);
+    let low = if form == Form::Forest { lerp(1.0, 0.22, sat(run as f32 / 2.0)) } else { 1.0 };
+    if form == Form::Forest && run >= 2 && w.kind != Kind::Shrub {
+        form = Form::Open;
     }
     let i = t.h.index(q.p);
     let slope = t.h.gradient(q.p);
@@ -551,7 +560,7 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
         height,
         radius: q.crown.max(0.2),
         bole,
-        base: q.base,
+        base: q.base * low,
         sides,
         fine: true,
         seed: q.seed as u64,

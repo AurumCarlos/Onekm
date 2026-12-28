@@ -318,3 +318,15 @@ Causes fixed after the scores:
 target of 8 is not reached. Each pass removes the defects it names, and new positions bring up
 others. What stays, by the critics' own words: leaves read as stiff cards at 35 cm, trunks as
 cylinders, and small elements are spread too evenly.
+
+## Steps 9 and 10: water and countryside
+
+Looked at: river, gravel bar, rill, mill, bridge, hamlet, meadows, causse, whole valley.
+1. Woods ended in a curtain of bare trunks. Trees free on one side now keep their branches down
+   to the grass, and stand in the distance for open-grown trees.
+2. Candle and hearth light went through walls and turned the plants outside orange. Lights of a
+   room now stay in it. The rooms themselves render as before.
+3. The camera `land_meadow` stood inside a house wall. It keeps away from the hamlet.
+
+Low preset, HD 520, 1080p, standard flight, two runs: 16.8 and 16.6 fps, 1 % low 9.6 and 9.9.
+Internal resolution went from 844x475 to 787x442 to pay for the fuller edges.

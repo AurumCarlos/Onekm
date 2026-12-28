@@ -717,8 +717,8 @@ struct Out { @location(0) hdr: vec4f }
     for (var i = 0u; i < g.nlights; i++) {
         let l = g.lights[i]; let d = l.pos - rel; let d2 = dot(d, d);
         if (d2 > l.radius * l.radius) { continue; }
-        // Portals light the room they open into, nothing outside.
-        if (l.kind > 0.5 && inside < 0.5) { continue; }
+        // Portals, hearths and candles light their own room; walls keep it from the grass outside.
+        if (abs(l.kind) > 0.5 && inside < 0.5) { continue; }
         let ld = d / sqrt(d2); let fall = pow(sat(1.0 - pow(d2 / (l.radius * l.radius), 2.0)), 2.0) / (d2 + 0.25);
         if (l.kind > 0.5) {
             // Cosine emitter, plus what the room bounces around.

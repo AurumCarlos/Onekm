@@ -65,7 +65,7 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
                 cube = normalize(q4 * a) * p.p1 * 1.4;
             }
             // Cut by a few planes, like bedding and fractures.
-            var face = vec3f(0.0); let cuts = select(5u, 11u, p.p1 > 0.2);
+            var face = vec3f(0.0); let cuts = select(4u, 11u, p.p1 > 0.2 && g.quality > 0u);
             for (var i = 0u; i < cuts; i++) {
                 let r = u01x4(hash_u(p.seed + i * 7919u)) * 2.0 - 1.0;
                 let pn = normalize(r.xyz + vec3f(0.001));

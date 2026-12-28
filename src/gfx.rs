@@ -49,7 +49,7 @@ pub struct Quality {
 
 #[rustfmt::skip]
 pub const PRESETS: [Quality; 5] = [
-    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 3.0, cover_reach: 0.45, trees: 0.09, card: 120.0, leaf_px: 24.0, unique: 0.0, unique_max: 0, min_px: 4.0, terrain: 0.55, scale: 0.44, tiles: 1 },
+    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 3.0, cover_reach: 0.45, trees: 0.075, card: 140.0, leaf_px: 24.0, unique: 0.0, unique_max: 0, min_px: 4.0, terrain: 0.55, scale: 0.41, tiles: 1 },
     Quality { name: "medium", level: 1, shadow_res: 1536, cascades: 3, cover_step: 1.5, cover_reach: 0.8, trees: 0.45, card: 54.0, leaf_px: 9.0, unique: 10.0, unique_max: 8, min_px: 1.6, terrain: 0.8, scale: 0.85, tiles: 1 },
     Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.6, card: 48.0, leaf_px: 6.0, unique: 18.0, unique_max: 18, min_px: 1.1, terrain: 1.0, scale: 1.0, tiles: 1 },
     Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 3.0, card: 36.0, leaf_px: 4.5, unique: 26.0, unique_max: 36, min_px: 0.8, terrain: 1.4, scale: 1.0, tiles: 1 },
@@ -1071,7 +1071,7 @@ impl Renderer {
     ) -> (Vec<TreeDraw>, std::ops::Range<u32>) {
         // Below this height in pixels a tree is a single card; just above, both overlap.
         let low = self.q.level == 0;
-        let card = if ortho > 0.0 { if low { 170.0 } else { 46.0 } } else { self.q.card };
+        let card = if ortho > 0.0 { if low { 240.0 } else { 46.0 } } else { self.q.card };
         let gain = if low && ortho > 0.0 { gain * 0.35 } else { gain };
         let mut cards = vec![];
         let mut keyed: Vec<(u64, GpuTree)> = vec![];
@@ -1448,7 +1448,7 @@ impl Renderer {
                 l.col * fl * if l.night_only { night } else { 1.0 }
             };
             *slot =
-                GpuLight { pos: (l.pos - cam.pos).to_array(), radius: l.radius, col: col.to_array(), kind: l.portal };
+                GpuLight { pos: (l.pos - cam.pos).to_array(), radius: l.radius, col: col.to_array(), kind: if l.portal <= 0.5 && !l.night_only { -1.0 } else { l.portal } };
         }
         let mist = smooth(4.0, 5.8, env.hour) * (1.0 - smooth(6.6, 9.2, env.hour));
         let mut g = Globals {

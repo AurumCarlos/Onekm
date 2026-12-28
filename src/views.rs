@@ -134,6 +134,7 @@ pub fn find(
         let edge =
             maps.canopy.d[t.h.index(p + Vec2::new(22.0, 0.0))] + maps.canopy.d[t.h.index(p - Vec2::new(0.0, 22.0))];
         2.0 * (maps.parcel[i][0] == 1) as u8 as f32 + edge - 3.0 * maps.canopy.d[i] - 2.0 * t.h.slope(p)
+            - 4.0 * smooth(130.0, 60.0, p.distance(centre))
     });
     // Paths: the best shaded stretch of each kind, looking along it.
     let mut lane = |name: &'static str, pick: &dyn Fn(usize, &Path) -> f32| {

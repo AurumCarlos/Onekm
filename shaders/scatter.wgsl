@@ -23,7 +23,7 @@ fn band(x: f32, r: vec2f) -> f32 {
 // How welcome an entry of the table is at a place, 0 to 1.
 fn welcome(k: u32, h: Herb, p: vec2f, m: Ground) -> f32 {
     let here = select(select(2u, 4u, m.use_ == 5u), 1u, m.use_ == 0u);
-    if ((h.ground & here) == 0u || m.use_ == 2u || m.use_ == 3u) { return 0.0; }
+    if ((h.ground & here) == 0u || m.use_ == 2u || m.use_ == 3u || (m.use_ == 7u && h.host != 0u)) { return 0.0; }
     var f = band(1.0 - m.canopy, h.light) * band(m.moist, h.moist);
     if (f < 0.01) { return 0.0; }
     f *= select(1.0 + h.lime * m.lime, 1.0 - h.lime * (1.0 - m.lime), h.lime > 0.0);
