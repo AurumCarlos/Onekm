@@ -337,3 +337,56 @@ Portraits of the 13 animal poses. The squirrel's tail stood apart from its body,
 woodpecker's head was all red: both fixed. The jay often sits behind the log where it hides its
 acorns, which is where a jay would be. Falling leaves, insects and sounds by place were already
 in; a test checks that every sound scene is audible and never clips.
+
+## Step 12: defect hunt
+
+Before the last series:
+1. Bare roots on the footpaths were short fat cylinders with their cut ends showing, up to 25 cm
+   thick beside old chestnuts. They are now 4 to 7 cm thick and bend gently.
+2. A blind reader went through the whole loop, one image every 10 m (211 images). No copied
+   scene, object or wall; about forty things to find; "Quercy/Causses, about October". Its worst
+   defect was the camera inside the masonry of a bridge. The cause was real: two ways crossing at
+   the same spot shared one bridge, and the second one passed beside it. Ways are now brought
+   onto the axis of the bridge they use.
+3. Log steps lay at odd angles: they are now square to the general direction of the path.
+4. On broken ground a washing line and a horse rake had parts in the air (seed 2). A thing is no
+   longer set down where part of it would hang. `onekm stats` finds none on seeds 1 to 8.
+
+Seen by that reader and left as it is: the foot of a cliff that ends in a dark overhang (1300 m),
+a retaining wall whose courses bend on a tight corner (480 m), cows far simpler than the plants,
+and two stretches of about 200 m with only walls, steps and logs to look at. The counter in
+`stats` sees a find every 35 m because it also counts those small things.
+
+### Final series, code of commit f5812aa
+
+Nothing in the generator or the shaders changed after these renders. Every reviewer saw only
+the images, without file names that say what they show.
+
+**40 new probes** (`still`, draw 211, 1120x630, 8 frames):
+
+| Seed | Scores | Mean |
+|---|---|---|
+| 1 | 6.5 7.0 5.8 7.2 5.5 6.6 6.4 4.0 6.6 6.4 7.3 6.3 5.5 6.6 | 6.26 |
+| 2 | 6.3 5.9 6.0 5.8 6.4 5.2 6.3 6.6 7.0 6.2 5.4 7.1 7.2 | 6.26 |
+| 3 | 6.3 7.2 7.4 7.0 6.6 5.8 7.2 6.8 6.7 6.6 7.1 6.5 6.9 | 6.78 |
+
+Mean 6.43, lowest 4.0, nine images under 6. **The target (8, none under 6) is not met.** The 4.0
+is a limestone cliff that looks like cloth with boulders set in it at regular intervals. What the
+three reviewers name first, each in their own order: leaves close to the lens are flat, stiff and
+too large; bark is blurred, with moss like paint; shaded scenes have weak contact shadows; the
+crowns of the middle distance are confetti without twigs or masses. Sunlit images score best.
+
+**The loop**, 211 images at `high`: no whole scene duplicated and no exact copy asserted, but
+several trees suspected to be the same model: narrow columns of leaves (251, 271-290, 401, 1991,
+2020-2031 m, "85 % sure"), a fan-shaped tree (1341, 1401 m), round shrubs. About fifty things to
+find, very uneven: the plateau is rich, and 160-290 m and 1921-2041 m have nothing new.
+**Not met.** Region given: "the limestone edge of the Massif Central (Causses, Quercy, Aveyron or
+Lozère)", around mid-October.
+
+**Ten wide views**: six placed first in the Massif Central or Quercy, one only in "France,
+perhaps Limousin, Burgundy or inland Normandy", three in the Appalachians (forest canopy without
+any building, and the aerial view). All in late summer or autumn. Counted strictly, 6 of 10:
+**not met**, by one. Mean score 6.3 (6.5 6 5.5 5 6.5 7 7 6 6.5 7).
+
+**Last bench**, same code, HD 520, Mesa 26.3.3, 1080p, standard flight: `low` 16.2 and 16.5 fps,
+1 % low 9.4 and 9.8, drawn at 787x442; `high` 0.8 fps. `ultra` not measured.

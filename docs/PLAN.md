@@ -37,7 +37,7 @@ This file is the place to resume from. `[x]` steps are committed.
 - [x] 9. Water: river, rills, banks, current, wet pebbles, floating leaves
 - [x] 10. Countryside: meadows, hedges, walls, orchards, hamlet, small heritage
 - [x] 11. Life: animals, tracks, wind, falling leaves, sounds by place
-- [ ] 12. Defect hunt, docs, tests, README before/after, local tag v0.2.0
+- [x] 12. Defect hunt, docs, tests, README before/after, local tag v0.2.0
 
 ## Targets, counted by `onekm stats`
 
@@ -53,14 +53,16 @@ This file is the place to resume from. `[x]` steps are committed.
 
 ## Acceptance
 
-- [ ] Targets above reached and counted by `onekm stats`
+- [ ] Targets above reached and counted by `onekm stats`: every counted row is met; sharpness at
+      0.5 mm is not counted, and reviewers still find bark blurred up close
 - [x] At least 6 km of paths, all leading somewhere (animal runs and the abandoned
       lane excepted)
-- [ ] 2 km loop, one image every 10 m: no repetition spotted, a find every 50 m or so
-- [ ] 40 new probes on 3 seeds: mean of 8 or more, none under 6
-- [ ] Out of 10 wide views the critic recognises southern France in autumn 7 times
-- [ ] `low` at 15 fps or more in 1080p on the HD 520
-- [ ] Last probes and last bench run after the last change
+- [ ] 2 km loop, one image every 10 m: no repetition spotted, a find every 50 m or so:
+      some trees suspected to be the same model, two stretches of about 120 m without a find
+- [ ] 40 new probes on 3 seeds: mean of 8 or more, none under 6: 6.43, lowest 4.0
+- [ ] Out of 10 wide views the critic recognises southern France in autumn 7 times: 6
+- [x] `low` at 15 fps or more in 1080p on the HD 520: 16.2 and 16.5, drawn at 787x442 and scaled up
+- [x] Last probes and last bench run after the last change
 
 ## Quality loop
 
