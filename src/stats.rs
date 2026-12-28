@@ -57,7 +57,15 @@ pub fn print(w: &World) {
     println!("{:<34} {:>7.1} %", "meadows, orchards, gardens", share(&farm));
     println!("{:<34} {:>7.1} %", "hamlet, paths, water", share(&man));
 
-    println!("\nTrees standing: {}", w.trees.len());
+    let big = w.trees.iter().filter(|t| t.scale > 2.2).count();
+    println!("\nTrees standing: {}, of which {big} are drawn from a model less than half their size", w.trees.len());
+    if big > 0 {
+        let mut n = std::collections::BTreeMap::new();
+        for t in w.trees.iter().filter(|t| t.scale > 2.2) {
+            *n.entry((t.species, format!("{:?}", t.form))).or_insert(0) += 1;
+        }
+        println!("  {n:?}");
+    }
     for (k, s) in WOODS.iter().enumerate() {
         let of = |f: &dyn Fn(Form) -> bool| w.trees.iter().filter(|t| t.species as usize == k && f(t.form)).count();
         println!(

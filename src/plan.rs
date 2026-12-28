@@ -706,6 +706,8 @@ fn parcels(
         b: Vec2,
         kind: u8,
         row: u8,
+        effort: f32,
+        area: f32,
     }
     let mut leaves: Vec<Leaf> = vec![];
     let mut stack = vec![(Vec2::splat(-420.0), Vec2::splat(420.0))];
@@ -755,8 +757,9 @@ fn parcels(
         let d = c.length();
         let r = rng.f();
         // Crops went with the last horse: grass, hay and a few old orchards remain.
-        let farm = good > 0.62 && sl < 0.37 - 0.00026 * d && d < 470.0 - 90.0 * r;
-        let kind = if !farm {
+        // What is easiest to work and nearest to the houses stays open; see the ranking below.
+        let effort = if good > 0.45 && sl < 0.48 { 2.2 * sl + 0.0013 * d + 0.9 * (1.0 - good) + 0.30 * r } else { f32::MAX };
+        let kind = if effort == f32::MAX {
             land::WILD
         } else if d < 48.0 {
             if r < 0.45 { land::GARDEN } else { land::ORCHARD }
@@ -779,7 +782,18 @@ fn parcels(
         if a_ < 0.0 {
             a_ += PI;
         }
-        leaves.push(Leaf { a, b, kind, row: (a_ / PI * 256.0) as u32 as u8 });
+        let area = sz.x * sz.y * good;
+        leaves.push(Leaf { a, b, kind, row: (a_ / PI * 256.0) as u32 as u8, effort, area });
+    }
+    // A quarter of the square is farmed; the woods took back the rest.
+    let mut rank: Vec<usize> = (0..leaves.len()).filter(|&k| leaves[k].kind != land::WILD).collect();
+    rank.sort_by(|&x, &y| leaves[x].effort.total_cmp(&leaves[y].effort));
+    let mut open = 0.0;
+    for k in rank {
+        if open > 0.262e6 {
+            leaves[k].kind = land::WILD;
+        }
+        open += leaves[k].area;
     }
     for i in 0..t.h.d.len() {
         let w = t.h.pos(i);

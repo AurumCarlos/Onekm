@@ -119,3 +119,40 @@ Most damaging, in its words: foliage built from flat, hard, oversized pieces; th
 fern rosette repeated everywhere; unconvincing ground with a single tiled leaf shape;
 trunks like posts, with no root flare; small objects scattered evenly instead of in
 ecological patterns; simplified man-made surfaces.
+
+## Step 2. Terrain
+Geology (schist, gneiss, limestone), soil depth, moisture, exposure and springs are maps
+read by everything else. Summits were folded down later, in step 10: valleys cut into an
+even plateau, instead of the peaks that made the reviewer say "Savoy".
+
+## Step 3. Light under the canopy
+Stills add up one direction of the sky per frame through two sky shadow maps. Light that
+met the crowns loses most of its blue; before that, dead leaves in the shade were purple.
+Mist under the crowns only glows with the light that reaches it.
+
+## Steps 4 to 8, 10 and 11, first round
+Written together because they depend on each other: 150 years of forest history, trees,
+the path network, the undergrowth, a hundred kinds of objects, fields, animals, sounds.
+There was no separate pilot plot: the fixed cameras `lane_track`, `lane_sunken` and
+`wood_slope` played that part. The brief asked for the plot to be convincing before
+generalising; the general work was in fact started before the first review.
+
+First review, 10 new random positions of seed 1 (`--random 10 --draw 31`, 1120x630,
+5 frames), reviewer without context:
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4.4 | 5.9 | 6.0 | 5.4 | 7.1 | 6.4 | 5.5 | 5.5 | 7.0 | 6.9 | 6.0 |
+
+Region guessed: temperate western Europe, from "France or nearby" to "Vosges, Jura, Black
+Forest". Season: autumn, 10 times out of 10. What it named, and the cause found:
+1. Bark like contour lines. Furrows now have ragged edges and break into lengths that
+   weather each in its own way; Scots pine has scales instead of furrows.
+2. "Bare limbs carrying a few gigantic leaves". A real bug: dead alders, ashes and
+   willows had no model and borrowed a seedling scaled up twenty times. Every species
+   now has its own dead shapes.
+3. Moss like flat paint cut at one height. It now creeps in by crumbs and cushions.
+4. Turquoise water. It now has the brown tint of a wooded catchment.
+5. Dew drawn as dashes: drops were laid out in the wrong unit.
+The random positions no longer fall inside a shrub, since nobody stops with their face in
+the leaves. That makes the draw a little kinder than the first one.

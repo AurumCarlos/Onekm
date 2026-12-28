@@ -227,7 +227,11 @@ pub fn random(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> R
         let p = loop {
             let p = Vec2::new(rng.range(-HALF + 8.0, HALF - 8.0), rng.range(-HALF + 8.0, HALF - 8.0));
             let (t, i) = (&s.world.terrain, s.world.terrain.h.index(p));
-            let free = s.world.trees.iter().all(|t| Vec2::new(t.pos.x, t.pos.z).distance(p) > 0.9);
+            let free = s.world.trees.iter().all(|t| {
+                // Nobody stops with their face in a bush.
+                let d = Vec2::new(t.pos.x, t.pos.z).distance(p);
+                d > 0.9 && (t.base > 1.9 || d > 0.9 * t.radius + 0.3)
+            });
             let built = s.world.indoor(p)[0] > 0.3;
             if t.water_level.d[i] < t.h.d[i] - 0.05
                 && (s.world.maps.canopy.d[i] > 0.55) == wood
@@ -244,6 +248,7 @@ pub fn random(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> R
         let pitch = (0.7 * g.dot(Vec2::new(yaw.cos(), yaw.sin()))).atan() - if low { 0.30 } else { 0.10 };
         let h = if low { 0.35 } else { 1.62 };
         let cam = Camera { pos: Vec3::new(p.x, s.world.ground(p) + h, p.y), yaw, pitch, fov: 1.05 };
+        println!("{k:02}  --at {:.1},{h},{:.1},{:.1},{:.1}", p.x, p.y, yaw.to_degrees(), pitch.to_degrees());
         let t = Instant::now();
         s.still(&cam, frames, &out.join(format!("{k:02}.png")))?;
         log(&format!("{:.0} s", t.elapsed().as_secs_f32()));

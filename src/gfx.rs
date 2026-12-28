@@ -51,10 +51,10 @@ pub struct Quality {
 pub const PRESETS: [Quality; 5] = [
     Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 2.4, cover_reach: 0.50, trees: 0.16, card: 60.0, leaf_px: 14.0, unique: 0.0, unique_max: 0, min_px: 2.6, terrain: 0.55, scale: 0.5, tiles: 1 },
     Quality { name: "medium", level: 1, shadow_res: 1536, cascades: 3, cover_step: 1.5, cover_reach: 0.8, trees: 0.45, card: 54.0, leaf_px: 9.0, unique: 10.0, unique_max: 8, min_px: 1.6, terrain: 0.8, scale: 0.85, tiles: 1 },
-    Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.0, card: 48.0, leaf_px: 6.0, unique: 18.0, unique_max: 18, min_px: 1.1, terrain: 1.0, scale: 1.0, tiles: 1 },
-    Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 1.8, card: 36.0, leaf_px: 4.5, unique: 26.0, unique_max: 36, min_px: 0.8, terrain: 1.4, scale: 1.0, tiles: 1 },
+    Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.6, card: 48.0, leaf_px: 6.0, unique: 18.0, unique_max: 18, min_px: 1.1, terrain: 1.0, scale: 1.0, tiles: 1 },
+    Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 3.0, card: 36.0, leaf_px: 4.5, unique: 26.0, unique_max: 36, min_px: 0.8, terrain: 1.4, scale: 1.0, tiles: 1 },
     // Off-screen judge of detail, minutes per image. Never meant to run in a window.
-    Quality { name: "still", level: 4, shadow_res: 3072, cascades: 4, cover_step: 0.72, cover_reach: 1.8, trees: 4.0, card: 26.0, leaf_px: 3.0, unique: 30.0, unique_max: 48, min_px: 0.45, terrain: 1.8, scale: 1.0, tiles: 4 },
+    Quality { name: "still", level: 4, shadow_res: 3072, cascades: 4, cover_step: 0.72, cover_reach: 1.8, trees: 8.0, card: 26.0, leaf_px: 3.0, unique: 30.0, unique_max: 48, min_px: 0.45, terrain: 1.8, scale: 1.0, tiles: 4 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -1087,7 +1087,7 @@ impl Renderer {
             }
             let dist = mid.length() - reach * 0.7;
             let pix = if ortho > 0.0 { 1.0 / ortho } else { px / dist.max(0.4) };
-            let size = tall * pix;
+            let size = tall.max(1.3 * reach) * pix;
             let bare = v.leaf_count == 0;
             let mut gt = GpuTree {
                 pos: t.pos.to_array(),

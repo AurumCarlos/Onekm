@@ -177,7 +177,23 @@ pub fn find(
             let i = t.h.index(p);
             let s = up * (t.height(p) - t.height(goal)).min(60.0)
                 - 30.0 * maps.canopy.d[i]
-                - 2.0 * trunks.near(p, 9.0).count() as f32;
+                - 2.0 * trunks.near(p, 9.0).count() as f32
+                - {
+                    // Nothing may stand between the eye and what it came to see.
+                    let (a, b) = (at(p, 1.8), at(goal, 5.0));
+                    let far = p.distance(goal);
+                    (1..24)
+                        .map(|k| k as f32 / 24.0)
+                        .filter(|k| far * (1.0 - k) > 30.0)
+                        .map(|k| {
+                            let q = a.lerp(b, k);
+                            let c = Vec2::new(q.x, q.z);
+                            let g = t.height(c);
+                            let crown = maps.canopy.d[t.h.index(c)] * smooth(12.0, 3.0, q.y - g);
+                            9.0 * crown + 20.0 * smooth(1.0, -1.0, q.y - g)
+                        })
+                        .sum::<f32>()
+                };
             if s > b.0 {
                 b = (s, p);
             }

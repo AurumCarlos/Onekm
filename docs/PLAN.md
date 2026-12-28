@@ -24,9 +24,9 @@ This file is the place to resume from. `[x]` steps are committed.
 
 ## Steps
 
-- [ ] 1. Reference: `still`, 12 new cameras, captures before the work
-- [ ] 2. Terrain: geology, soils, moisture, springs, exposure, habitats
-- [ ] 3. Light under the canopy: sky light through the crowns, transmission, sun flecks,
+- [x] 1. Reference: `still`, 12 new cameras, captures before the work
+- [x] 2. Terrain: geology, soils, moisture, springs, exposure, habitats
+- [x] 3. Light under the canopy: sky light through the crowns, transmission, sun flecks,
       morning mist, wet ground
 - [ ] 4. Pilot plot: 40 m x 40 m of chestnut wood with a sunken lane, a rill, a dry
       stone wall and a fallen tree, taken to the final level

@@ -120,6 +120,8 @@ struct Chain {
     tissue: Tissue,
     /// Closed by a cap of bare wood.
     cap: bool,
+    /// Radius of the limb it springs from: wood swells there.
+    collar: f32,
 }
 #[derive(Default)]
 struct Grown {
@@ -367,6 +369,7 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
                 ],
                 tissue: Tissue::Bark,
                 cap: true,
+                collar: 0.0,
             });
         }
     }
@@ -435,7 +438,7 @@ fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
         }
         if c.len() > 1 {
             // The first chain is a stem: it carries the flare of the foot.
-            out.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: broken });
+            out.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: broken, collar: if from != usize::MAX { radius[from] } else { 0.0 } });
         }
         trunk = false;
     }
@@ -497,6 +500,7 @@ fn conifer(s: &Spec, rng: &mut Rng) -> Grown {
         pts: (0..=rows).map(|k| snap * pow(k as f32 / rows as f32, 1.2)).map(|y| (at(y), trunk_r(y))).collect(),
         tissue: Tissue::Bark,
         cap: dead,
+        collar: 0.0,
     });
     let crown = s.base;
     let mut y = crown * 0.55;
@@ -547,6 +551,7 @@ fn conifer(s: &Spec, rng: &mut Rng) -> Grown {
                             pts: vec![(p, 0.0042), (p + sd * sl * 0.5, 0.003), (p + sd * sl, 0.0016)],
                             tissue: Tissue::Bark,
                             cap: false,
+                            collar: 0.0,
                         });
                     }
                     let shoot = if pine { 0.15 } else { 0.14 };
@@ -570,7 +575,7 @@ fn conifer(s: &Spec, rng: &mut Rng) -> Grown {
                 let up = (Vec3::Y + 0.4 * unit(rng)).normalize();
                 out.leaves.push(Shoot { p, axis: d, n: (up - d * up.dot(d)).normalize_or(any_perp(d)), size: 0.16 });
             }
-            out.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: !alive });
+            out.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: !alive, collar: 0.0 });
         }
         y += gap * rng.range(0.75, 1.25) * if pine { 1.0 } else { lerp(1.0, 0.65, t.max(0.0)) };
     }
@@ -614,7 +619,7 @@ fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
                 p.y = r * 0.5 * exp(-t * len / (0.55 * r)) + rad * show.min(0.45) - 0.02 * t;
                 c.push((p, rad));
             }
-            g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: false });
+            g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: false, collar: 0.0 });
         }
         g.spurs.push((foot, spurs));
     }
@@ -651,7 +656,7 @@ fn topple(g: &mut Grown, s: &Spec, rng: &mut Rng) {
             p.y = p.y.max(-0.1);
             c.push((p, r * (1.15 - 0.17 * j as f32)));
         }
-        g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: true });
+        g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: true, collar: 0.0 });
     }
     // Earth caught between them: a lumpy disc, thick at the middle.
     g.chains.push(Chain {
@@ -665,6 +670,7 @@ fn topple(g: &mut Grown, s: &Spec, rng: &mut Rng) {
         ],
         tissue: Tissue::Soil,
         cap: false,
+        collar: 0.0,
     });
 }
 
@@ -676,6 +682,7 @@ fn stump(s: &Spec, rng: &mut Rng) -> Grown {
         pts: (0..=n).map(|k| k as f32 / n as f32).map(|t| ((Vec3::Y + l) * s.height * t, s.bole)).collect(),
         tissue: Tissue::Bark,
         cap: true,
+        collar: 0.0,
     });
     g
 }
@@ -737,6 +744,8 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
             if k > 0 {
                 along += p.distance(pts[k - 1].0);
             }
+            let swell = if c.collar > 0.012 && r > 0.004 { 1.0 + 0.75 * exp(-(along - 0.9 * c.collar).max(0.0) / (1.5 * r + 0.2 * c.collar)) } else { 1.0 };
+            let rad = &(rad * swell);
             top = top.max(p.y);
             wide = wide.max(Vec2::new(p.x, p.z).length());
             // Radius around the ring, then normals from its derivative.
@@ -926,7 +935,7 @@ fn stock(species: usize) -> &'static [Form] {
         flora::BIRCH => &[Forest, Forest, Forest, Sapling, Snag, Fallen],
         flora::PINE => &[Forest, Forest, Open, Sapling, Snag, Fallen],
         flora::DOUGLAS => &[Forest, Forest, Sapling, Stump],
-        flora::ALDER | flora::WILLOW => &[Forest, Coppice, Coppice, Sapling],
+        flora::ALDER | flora::WILLOW => &[Forest, Forest, Coppice, Coppice, Sapling],
         flora::ASH => &[Forest, Forest, Open, Sapling],
         flora::APPLE | flora::WALNUT => &[Open, Open],
         flora::MAPLE | flora::CHERRY => &[Forest, Coppice, Sapling],
@@ -942,6 +951,14 @@ pub fn grow_library() -> Library {
         lib.first.push(specs.len());
         for (k, f) in stock(sp).iter().enumerate() {
             specs.push(typical(sp, *f, &mut Rng::new(0x7ee5, (sp * 64 + k) as u64)));
+        }
+        // Dead wood needs shapes of its own in every species.
+        if WOODS[sp].kind != Kind::Shrub {
+            for (k, f) in [Form::Snag, Form::Fallen, Form::Stump].iter().enumerate() {
+                if !stock(sp).contains(f) {
+                    specs.push(typical(sp, *f, &mut Rng::new(0x7ee5, (sp * 64 + 50 + k) as u64)));
+                }
+            }
         }
         if stock(sp).contains(&Form::Forest) {
             for k in 0..3 {
@@ -977,6 +994,11 @@ impl Library {
         let short = |h: f32| h < 0.58 * WOODS[species].height;
         if form == Form::Forest && same.iter().any(|&i| short(self.variants[i].height) == short(height)) {
             same.retain(|&i| short(self.variants[i].height) == short(height));
+            if short(height) {
+                let gap = |i: usize| ln(self.variants[i].height / height).abs();
+                same.sort_by(|a, b| gap(*a).total_cmp(&gap(*b)));
+                same.truncate(1);
+            }
         }
         if !same.is_empty() {
             return same[pick as usize % same.len()];
@@ -985,7 +1007,7 @@ impl Library {
         let next: &[Form] = match form {
             Form::Veteran => &[Form::Open, Form::Forest, Form::Bush],
             Form::Coppice | Form::Open => &[Form::Forest, Form::Bush],
-            Form::Snag | Form::Fallen | Form::Stump => &[Form::Snag, Form::Fallen, Form::Sapling, Form::Bush],
+            Form::Snag | Form::Fallen | Form::Stump => &[Form::Snag, Form::Fallen, Form::Stump, Form::Bush],
             _ => &[Form::Forest, Form::Open, Form::Bush],
         };
         next.iter()

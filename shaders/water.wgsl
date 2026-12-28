@@ -62,8 +62,8 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     let scale = dist * zw; // reverse infinite depth: distance along this ray = scale / z
     let thick = clamp(scale / max(zs, 1e-6) - dist, 0.0, 12.0);
     var under = textureSampleLevel(t_scene, s_lin, ruv, 0.0).rgb;
-    under *= exp(-thick * vec3f(0.60, 0.34, 0.47)) * 0.92;
-    let inscatter = (g.sky_up * 0.6 + g.sun_col * 0.10 * sat(g.sun.y + 0.1)) * vec3f(0.016, 0.024, 0.017);
+    under *= exp(-thick * vec3f(0.50, 0.46, 0.86)) * 0.92;
+    let inscatter = (g.sky_up * 0.6 + g.sun_col * 0.10 * sat(g.sun.y + 0.1)) * vec3f(0.015, 0.016, 0.009);
     under += inscatter * (1.0 - exp(-thick * 1.3));
     // Reflection: march the depth buffer, fall back to the sky.
     let rd = reflect(vd, n); var refl = sky_full(normalize(vec3f(rd.x, max(rd.y, 0.01), rd.z)), 3u);
@@ -87,7 +87,9 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     }
     let cosv = sat(dot(-vd, n)); let fr = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
     var c = mix(under, refl, fr);
-    let sun_vis = cloud_shadow(v.rel + g.cam); let hv = normalize(g.sun - vd); let a2 = 0.0009 + fp * 0.004;
+    var hedge = 0.0; let sh = g.sun.xz / max(g.sun.y, 0.05);
+    for (var i = 1; i <= 4; i++) { let up = f32(i) * f32(i) * 1.4; let q = p + sh * up; hedge = max(hedge, map_at(q, 1u).z * smoothstep(-1.5, 2.5, terrain_hg(q).x + map_at(q, 4u).w * 40.0 - lv.x - up)); }
+    let sun_vis = cloud_shadow(v.rel + g.cam) * (1.0 - 0.93 * hedge); let hv = normalize(g.sun - vd); let a2 = 0.0009 + fp * 0.004;
     let nh = sat(dot(n, hv)); let dd = nh * nh * (a2 - 1.0) + 1.0;
     c += min(g.sun_col * sun_vis * a2 / (PI * dd * dd) * 0.25 * fr * 4.0 * sat(g.sun.y * 8.0), vec3f(40.0));
     // Foam rides steep reaches and gathers along the edges.

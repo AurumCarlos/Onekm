@@ -201,7 +201,7 @@ impl Kit<'_> {
         let highest = (0..=40).map(|k| top(len * k as f32 / 40.0)).fold(f32::MIN, f32::max);
         while y < highest {
             let big = if y < base + 0.75 { 1.25 } else { 1.0 };
-            let ch = self.rng.range(0.13, 0.25) * st.size * big;
+            let ch = self.rng.range(0.075, 0.19) * st.size * big;
             let yc = y + ch * 0.5;
             // Free intervals of this course.
             let q0 = if quoins { if course % 2 == 0 { 0.46 } else { 0.28 } } else { 0.0 };
@@ -239,7 +239,7 @@ impl Kit<'_> {
                         && ((s - (o.u + o.w * 0.5)).abs() < 0.02 || (e - (o.u - o.w * 0.5)).abs() < 0.02)
                 });
                 while x < e - 0.03 {
-                    let mut w = self.rng.range(0.16, 0.44) * st.size * big;
+                    let mut w = self.rng.range(0.14, 0.50) * st.size * big;
                     if e - (x + w) < 0.13 {
                         w = e - x;
                     }

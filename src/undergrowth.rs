@@ -1289,7 +1289,7 @@ use Class::*;
 #[rustfmt::skip]
 pub const HERBS: &[Herb] = &[
     // Ferns.
-    Herb { layer: TALL, stages: 3, light: [0.12, 1.0], moist: [0.15, 0.80], lime: -0.9, patch: 16.0, fill: 0.42, rate: 0.42, cols: [[0.070, 0.105, 0.020], [0.34, 0.165, 0.045], [0.3, 0.2, 0.05], [0.28, 0.17, 0.06]], turned: 0.55, ..h("Bracken", Fern, bracken) },
+    Herb { layer: TALL, stages: 3, light: [0.12, 1.0], moist: [0.15, 0.80], lime: -0.9, patch: 16.0, fill: 0.42, rate: 0.42, cols: [[0.070, 0.100, 0.024], [0.235, 0.128, 0.055], [0.3, 0.2, 0.05], [0.28, 0.17, 0.06]], turned: 0.55, ..h("Bracken", Fern, bracken) },
     Herb { layer: TALL, stages: 2, light: [0.0, 0.55], moist: [0.42, 1.0], patch: 5.0, fill: 0.30, rate: 0.09, cols: [[0.040, 0.082, 0.018], [0.22, 0.16, 0.04], [0.3, 0.2, 0.05], [0.19, 0.13, 0.05]], turned: 0.12, ..h("Male fern", Fern, male_fern) },
     Herb { layer: TALL, stages: 2, light: [0.0, 0.5], moist: [0.45, 1.0], lime: 0.2, patch: 6.0, fill: 0.20, rate: 0.07, cols: [[0.034, 0.075, 0.020], [0.18, 0.14, 0.04], [0.3, 0.2, 0.05], [0.17, 0.11, 0.05]], turned: 0.05, rock: 0.3, ..h("Soft shield fern", Fern, shield_fern) },
     Herb { stages: 2, light: [0.0, 0.5], moist: [0.55, 1.0], patch: 2.5, fill: 0.25, rate: 0.14, rock: 0.7, water: 9.0, cols: [[0.034, 0.090, 0.018], [0.16, 0.14, 0.03], [0.3, 0.2, 0.05], [0.12, 0.09, 0.04]], turned: 0.03, ..h("Hart's-tongue", Fern, hart_tongue) },

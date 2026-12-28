@@ -71,7 +71,9 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
     let north = sat(0.45 - 0.55 * ng.z);
     let n1 = fbm3(p, 2.3, 0.6, 5u, fp, 71u).w;
     let want = moist * 1.15 + 0.45 * north + 0.38 * sat(ng.y) - 0.62;
-    let k = smoothstep(0.16, 0.34, want * 0.55 + 0.38 * n1) * expo;
+    // It creeps in by crumbs and cushions, never along a line.
+    let crumb = fbm3(p, 13.0, 0.5, 5u, fp, 75u).w;
+    let k = smoothstep(0.12, 0.40, want * 0.55 + 0.38 * n1 + 0.42 * crumb) * expo;
     // Lichen rosettes, three species, a centimetre or two across.
     let pl = select(select(p.xy, p.zy, abs(ng.x) > abs(ng.z)), p.xz, abs(ng.y) > 0.6);
     let lv = vis(28.0, fp);
@@ -90,7 +92,7 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
     if (k > 0.0) {
         let f = crease3(TURN * p, 210.0, 0.0022, 4u, fp, 73u);
         let tuft = fbm3(p, 34.0, 0.006, 4u, fp, 74u);
-        let c = mix(vec3f(0.030, 0.045, 0.010), vec3f(0.095, 0.120, 0.024), sat(0.45 + 90.0 * tuft.w + 330.0 * f.w));
+        var c = mix(vec3f(0.024, 0.033, 0.009), vec3f(0.092, 0.107, 0.026), sat(0.42 + 70.0 * tuft.w + 330.0 * f.w)); c = mix(c, vec3f(0.115, 0.098, 0.040), 0.45 * sat(crumb * 1.6 - 0.2)) * (0.75 + 0.5 * smoothstep(-0.3, 0.4, crumb));
         (*s).alb = mix((*s).alb, c, k); (*s).rough = mix((*s).rough, 1.0, k); (*s).spec = mix((*s).spec, 0.02, k);
         (*s).n = normalize(mix((*s).n, bump(ng, tuft.xyz * 1.2 + f.xyz * TURN * 1.3), k));
         (*s).occ *= mix(1.0, 0.75 + 0.25 * sat(0.5 + 120.0 * tuft.w), k);
@@ -218,17 +220,22 @@ fn mat_cloth(lp: vec3f, n: vec3f, q: vec4f, base: vec3f, fp: f32) -> Surf {
 
 // Bark. `turn` runs once around the limb, `y` along it. Ridges are counted around the limb, so
 // they stay vertical, split and merge as the girth changes, and never close into loops.
-struct Ridges { h: f32, dt: f32, dy: f32 }
+struct Ridges { h: f32, dt: f32, dy: f32, tone: f32 }
 fn ridges(turn: f32, p: vec3f, y: f32, rad: f32, wide: f32, long_: f32, s: u32) -> Ridges {
     let c = 2.0 * PI * rad; let lv = max(log2(c / wide), 2.0); let l0 = floor(lv); let k = smoothstep(0.35, 0.65, lv - l0);
     let w1 = noise3d(vec3f(p.x / wide * 0.36, y / long_, p.z / wide * 0.36), s); let w2 = noise3d(vec3f(p.x / wide * 0.8, y / long_ * 2.7, p.z / wide * 0.8), s + 1u);
-    let warp = 0.95 * w1.w + 0.42 * w2.w; let wy = (0.95 * w1.y + 0.42 * 2.7 * w2.y) / long_;
-    var o = Ridges(0.0, 0.0, 0.0);
+    // Ragged edges: bark breaks, it does not flow.
+    let w3 = noise3d(vec3f(p.x / wide * 1.9, y / wide * 0.75, p.z / wide * 1.9), s + 2u).w + 0.6 * noise3d(vec3f(p.x / wide * 4.1, y / wide * 1.7, p.z / wide * 4.1), s + 3u).w;
+    let warp = 0.95 * w1.w + 0.42 * w2.w + 0.30 * w3; let wy = (0.95 * w1.y + 0.42 * 2.7 * w2.y) / long_;
+    var o = Ridges(0.0, 0.0, 0.0, 0.0);
     for (var i = 0; i < 2; i++) {
         let amt = select(1.0 - k, k, i == 1); if (amt < 0.01) { continue; }
         let n = exp2(l0 + f32(i)); let q = turn * n + warp; let f = fract(q) - 0.5;
         let tri = 1.0 - 2.0 * abs(f); let h = smoothstep(0.06, 0.62, tri); let dh = 6.0 * sat((tri - 0.06) / 0.56) * (1.0 - sat((tri - 0.06) / 0.56)) / 0.56 * -2.0 * sign(f);
-        o.h += amt * h; o.dt += amt * dh * n / c; o.dy += amt * dh * wy;
+        // Every ridge is broken into lengths that weathered each in its own way.
+        let col = floor(q); let seg = y / (long_ * 1.7) + 7.0 * u01(hash2(vec2i(i32(col), i), s)) + 0.25 * w3; o.tone += amt * (u01(hash2(vec2i(i32(col), i32(floor(seg))), s + 4u)) - 0.5);
+        let snap_ = smoothstep(0.0, 0.10, min(fract(seg), 1.0 - fract(seg)));
+        o.h += amt * h * mix(0.45, 1.0, snap_); o.dt += amt * dh * n / c; o.dy += amt * dh * wy;
     }
     return o;
 }
@@ -279,8 +286,8 @@ fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
         let fi = fbm3(vec3f(p.x, y * 0.22, p.z), 95.0, 0.0024, 5u, fp, 138u); let fl = crease3(vec3f(p.x, y * 0.4, p.z), 48.0, 0.0050, 6u, fp, 140u); let gt = grit(p, fp, 141u);
         // Too far to see the furrows, the bark keeps their mean darkness and their broad bands.
         let band_ = ridges(turn, p, y, rad, wide * 3.2, long_ * 3.0, 146u); let v2 = vis(0.45 / wide, fp);
-        let top = mix(0.62, 0.16 + 1.0 * smoothstep(0.05, 1.0, h), v1) * mix(1.0, 0.72 + 0.42 * band_.h, v2);
-        let top_ = mix(1.0, top, 0.35 + 0.65 * old);
+        let top = mix(0.62, 0.27 + 0.88 * smoothstep(0.05, 1.0, h), v1) * mix(1.0, 0.72 + 0.42 * band_.h, v2);
+        let top_ = mix(1.0, top * (1.0 + 0.55 * a.tone * v1), 0.35 + 0.65 * old);
         c *= top_ * (1.0 + 58.0 * fi.w) * (1.0 + 40.0 * fl.w) * (1.0 + 0.45 * gt.tone) * (1.0 + 0.28 * big);
         c = mix(c, vec3f(0.30, 0.285, 0.245), 0.42 * smoothstep(0.55, 0.95, h) * smoothstep(-0.1, 0.45, big) * old);
         if (sp == 16u) { c = mix(c, vec3f(0.42, 0.185, 0.075) * (0.8 + 0.5 * h), smoothstep(3.5, 9.0, aux.w) * 0.8); }

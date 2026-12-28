@@ -286,6 +286,18 @@ fn macro_terrain(seed: u64) -> Macro {
 
     // Bring the relief to the scale of a mid-altitude valley.
     h.d.iter_mut().for_each(|z| *z *= 0.62);
+    // An old, worn plateau: rivers have cut into it, and nothing rises much above it.
+    let mut sorted = h.d.clone();
+    sorted.sort_by(f32::total_cmp);
+    let level = sorted[sorted.len() * 60 / 100];
+    for i in 0..n * n {
+        let p = h.pos(i);
+        let top = level + 9.0 * fbm(s ^ 41, p.x / 1300.0, p.y / 1300.0, 3) + 14.0 * (inland(p) - 0.5);
+        let x = ((h.d[i] - top) / 13.0).clamp(-40.0, 40.0);
+        // Softly folds what stands above down to a sixth of its height.
+        let over = 13.0 * ln(1.0 + exp(x));
+        h.d[i] -= 0.84 * over;
+    }
 
     // Alluvial fill: flatten what lies just above the nearest river.
     let is_river = |i: usize| area[i] > 4.0e5;

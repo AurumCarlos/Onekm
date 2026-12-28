@@ -237,7 +237,8 @@ fn crown(uv: vec2f, sp: u32, el: f32, seed: f32, px: f32) -> vec3f {
     let hole = 0.6 * noise2(v.uv * 6.0 + v.dir.w, 153u) + 0.5 * noise2(v.uv * 15.0 + v.dir.w, 155u); if (hole > 0.24 + 0.55 * c.x && v.size.w > 9.0) { discard; }
     let d = v.dir.xyz; let right = normalize(cross(vec3f(0.0, 1.0, 0.0), d) + vec3f(1e-5, 0.0, 0.0)); let up = cross(d, right);
     let q = v.uv * 0.92; let n = normalize(right * (q.x - c.y) + up * (q.y - c.z) + d * sqrt(max(1.0 - dot(q, q), 0.05)) + vec3f(0.0, 0.25, 0.0));
-    let cell = hash2(vec2i(floor(v.uv * min(v.size.w * 0.5, 16.0))), v.id);
+    // Sprays of a few pixels, in real proportions and off any grid.
+    let sp_ = vec2f(v.uv.x * v.size.x / v.size.y, v.uv.y) * clamp(v.size.w * 0.6, 4.0, 60.0); let cell = hash2(vec2i(floor(sp_ + 1.3 * vec2f(noise2(sp_ * 0.7, 157u), noise2(sp_ * 0.7, 158u)))), v.id);
     return gout(n, vec4f(0.4, 0.5, sat(0.45 - 0.9 * hole + 0.35 * noise2(v.uv * 6.5 + v.dir.w * 1.7, 152u) + 0.35 * v.uv.y), 0.004), (v.id & 0xfff00000u) | leaf_seed(sp, f32((v.id >> 14u) & 63u) / 63.0, v.uv.y * 0.5 + 0.5, cell));
 }
 @fragment fn fs_card_shadow(v: CardOut) { if (crown(v.uv, (v.id >> 20u) & 0xffu, v.size.z, v.dir.w, v.size.w).x < 0.0) { discard; } }

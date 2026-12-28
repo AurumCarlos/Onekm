@@ -364,7 +364,7 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
     let expo = 1.0 - inside;
     var s: Surf;
     switch mat {
-        case 0u: { let own = mix(vec3f(0.285, 0.228, 0.158), vec3f(0.170, 0.150, 0.126), tint) * mix(vec3f(1.0), vec3f(1.22, 0.86, 0.58), 0.7 * step(0.80, r.w)); s = mat_stone(lp, ng, p.seed, mix(mix(vec3f(0.36, 0.33, 0.275), vec3f(0.27, 0.25, 0.225), tint), own, expo), fp); overgrow(&s, wp, ng, moist, expo, fp); }
+        case 0u: { let own = mix(vec3f(0.285, 0.228, 0.158), vec3f(0.170, 0.150, 0.126), tint) * mix(vec3f(1.0), vec3f(1.15, 0.92, 0.72), 0.6 * smoothstep(0.55, 1.0, r.w)); s = mat_stone(lp, ng, p.seed, mix(mix(vec3f(0.36, 0.33, 0.275), vec3f(0.27, 0.25, 0.225), tint), own, expo), fp); overgrow(&s, wp, ng, moist, expo, fp); }
         case 1u: { s = mat_rock(wp + r.xyz * 3.0, ng, fp, moist); overgrow(&s, wp, ng, moist + 0.12, 1.0, fp); }
         case 2u: { // mortar and render, patched and stained
             let a = fbm3(wp, 1.1, 0.5, 5u, fp, 101u); let b = fbm3(wp, 45.0, 0.0022, 5u, fp, 102u);
@@ -562,7 +562,9 @@ struct Out { @location(0) hdr: vec4f }
                 overgrow(&s, wp, ng, ma.z + 0.05, 1.0, fp);
             } else { // earth held by torn roots
                 let b = fbm3(wp, 14.0, 0.016, 8u, fp, 164u); let gt = grit(wp, fp, 165u);
-                s = Surf(vec3f(0.135, 0.092, 0.058) * (1.0 + 22.0 * b.w) * (1.0 + 0.6 * gt.tone), 0.96, bump(ng, b.xyz + gt.gr * 1.4), 0.0, vec3f(0.0), 0.0, sat(0.8 + 20.0 * b.w), 0.03);
+                let cr = crease3(wp * vec3f(1.0, 0.6, 1.0), 26.0, 0.010, 5u, fp, 166u); let st = cells(wp.zy * 9.0 + wp.x * 4.0, 167u, 1.0); let stone = smoothstep(0.24, 0.18, st.d1) * step(u01(st.h), 0.22);
+                var c = mix(vec3f(0.098, 0.068, 0.045), vec3f(0.150, 0.108, 0.070), sat(0.5 + 9.0 * b.w)) * (1.0 + 32.0 * cr.w) * (1.0 + 0.7 * gt.tone); c = mix(c, vec3f(0.20, 0.185, 0.16) * (0.8 + 0.4 * u01(st.h * 7u)), stone);
+                s = Surf(c, 0.96, bump(ng, b.xyz + gt.gr * 1.4 + cr.xyz), 0.0, vec3f(0.0), 0.0, sat(0.8 + 20.0 * b.w), 0.03);
             }
         } }
         case K_LEAF: { if (GROUP == 2u) {
@@ -580,7 +582,7 @@ struct Out { @location(0) hdr: vec4f }
                 if (sp == 11u || sp == 12u) { ro = 0.30; tr = 0.15; } else { ro = 0.46 + 0.25 * turn; }
             } else { c *= 0.75 + 0.5 * aux.y; ro = 0.55; tr = 0.30; }
             s = Surf(c, ro, n, 0.0, vec3f(0.0), tr, mix(0.62, 1.0, aux.z), 0.035);
-            droplets(&s, aux.xy * size, fp, max(g.wet, 0.35 * g.damp));
+            droplets(&s, vec2f(aux.x * form.y * 0.5, aux.y) * size, fp, max(g.wet, 0.12 * g.damp));
         } }
         case K_BLADE: { if (GROUP == 2u) {
             let c0 = cover[low]; let t = unpack4x8unorm(c0.tint); let r = u01x4(hash_u(c0.seed ^ 77u));
@@ -590,7 +592,7 @@ struct Out { @location(0) hdr: vec4f }
             let rib = abs(fract(aux.x * 3.0) - 0.5) * vis(900.0, fp); c *= 1.0 + 0.35 * rib;
             c = mix(c, c * vec3f(1.5, 1.1, 0.7), smoothstep(0.8, 1.0, aux.y) * r.z);
             s = Surf(c, 0.48, ng, 0.0, vec3f(0.0), 0.55, mix(0.30, 1.0, smoothstep(0.0, 0.7, aux.y)), 0.035);
-            droplets(&s, vec2f(aux.x * 0.004, aux.y * aux.z), fp, max(g.wet, g.fog * 260.0)); contact_len = 0.06;
+            droplets(&s, vec2f(aux.x * 0.004, aux.y * aux.z), fp, max(g.wet, g.fog * 150.0)); contact_len = 0.06;
         } }
         case K_PLANT: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); s = plant_surface(c0.kind >> 8u, r, unpack4x8unorm(c0.tint), aux, ng, wp, wp.y - c0.y, fp);
