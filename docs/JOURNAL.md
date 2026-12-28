@@ -89,3 +89,33 @@ A new draw (`probe --count 20 --draw 1`) gave 18 good views out of 20 on seed 1;
 rock again. Its grain, pits and crystals were strengthened, and both spots were redrawn: better, still
 the weakest. These counts are my own judgement of small captures (480x270).
 In the street at night a lit doorway can draw a hard edge on the ground. Not fixed.
+
+# v0.2.0
+
+## Step 1. Reference
+
+`still` renders off screen in 4 x 4 tiles, each its own submission, and accumulates
+jittered frames. 1280x720 takes about 5 s per frame on the HD 520, 772 MB of GPU memory.
+Twelve cameras are chosen by rule from the world (`src/views.rs`).
+
+Baseline, v0.1.0 world, 1280x720, 8 frames, reviewer without context. Only 9 of the 12
+views were ready when it looked (wood_old, wood_north and wood_slope are not scored).
+
+| View | Overall |
+|---|---|
+| wood_glade | 5.5 |
+| lane_lost | 6 |
+| lane_sunken | 5.5 |
+| lane_track | 5 |
+| lane_trail | 3.5 |
+| land_causse | 6 |
+| land_hamlet | 5 |
+| land_meadow | 5 |
+| land_stream | 4.5 |
+| mean | 5.1 |
+
+Region guessed: Jura, Savoy, Pre-Alps, 9 times out of 9. Season: spring or summer.
+Most damaging, in its words: foliage built from flat, hard, oversized pieces; the same
+fern rosette repeated everywhere; unconvincing ground with a single tiled leaf shape;
+trunks like posts, with no root flare; small objects scattered evenly instead of in
+ecological patterns; simplified man-made surfaces.

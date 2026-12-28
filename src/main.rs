@@ -39,13 +39,16 @@ pub struct ViewArgs {
     #[arg(long, global = true)]
     pub quality: Option<String>,
     /// Local solar time, 0 to 24
-    #[arg(long, default_value_t = 9.6, global = true)]
+    #[arg(long, default_value_t = 10.2, global = true)]
     pub hour: f32,
     /// Rain, 0 to 1
     #[arg(long, default_value_t = 0.0, global = true)]
     pub rain: f32,
+    /// Water left on the ground by the last days, 0 to 1
+    #[arg(long, default_value_t = 0.6, global = true)]
+    pub damp: f32,
     /// Wind, 0 to 1
-    #[arg(long, default_value_t = 0.45, global = true)]
+    #[arg(long, default_value_t = 0.35, global = true)]
     pub wind: f32,
     /// Output size of captures and bench, or window size
     #[arg(long, default_value = "1920x1080", global = true)]

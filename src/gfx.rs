@@ -13,6 +13,8 @@ use wgpu::util::DeviceExt;
 
 pub const NEAR: f32 = 0.05;
 const CASCADES: usize = 4;
+/// Maps of one direction of the sky, drawn anew for every frame of a still.
+const SKY_MAPS: usize = 2;
 const VIEW_STRIDE: u64 = 256;
 const COVER_BUCKETS: usize = 5 + PLANTS;
 const MAX_RINGS: usize = 16;
@@ -45,7 +47,7 @@ pub const PRESETS: [Quality; 5] = [
     Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.0, card: 48.0, min_px: 1.1, terrain: 1.0, scale: 1.0, tiles: 1 },
     Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 1.8, card: 36.0, min_px: 0.8, terrain: 1.4, scale: 1.0, tiles: 1 },
     // Off-screen judge of detail, minutes per image. Never meant to run in a window.
-    Quality { name: "still", level: 4, shadow_res: 4096, cascades: 4, cover_step: 0.72, cover_reach: 1.8, trees: 4.0, card: 26.0, min_px: 0.45, terrain: 1.8, scale: 1.0, tiles: 4 },
+    Quality { name: "still", level: 4, shadow_res: 3072, cascades: 4, cover_step: 0.72, cover_reach: 1.8, trees: 4.0, card: 26.0, min_px: 0.45, terrain: 1.8, scale: 1.0, tiles: 4 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -73,17 +75,19 @@ pub struct Env {
     pub wet: f32,
     pub wind: f32,
     pub time: f32,
+    /// Water left on the ground by the last days, 0 to 1. Rain adds to it.
+    pub damp: f32,
 }
 
 impl Default for Env {
     fn default() -> Self {
-        Env { hour: 9.6, wet: 0.0, wind: 0.5, time: 10.0 }
+        Env { hour: 10.2, wet: 0.0, wind: 0.35, time: 10.0, damp: 0.6 }
     }
 }
 
 fn sun_dir(hour: f32, decl: f32) -> Vec3 {
-    // Latitude 45 degrees. North is -z, east is +x.
-    let (lat, h) = (0.785f32, (hour - 12.0) / 24.0 * std::f32::consts::TAU);
+    // Western Aveyron, 44.3 degrees north. North is -z, east is +x.
+    let (lat, h) = (0.773f32, (hour - 12.0) / 24.0 * std::f32::consts::TAU);
     let up = lat.sin() * decl.sin() + lat.cos() * decl.cos() * h.cos();
     let east = -decl.cos() * h.sin();
     let north = decl.sin() * lat.cos() - decl.cos() * h.cos() * lat.sin();
@@ -122,6 +126,11 @@ struct Globals {
     nlights: u32,
     cascade: [[[f32; 4]; 4]; CASCADES],
     cascade_info: [[f32; 4]; CASCADES],
+    sky_map: [[[f32; 4]; 4]; SKY_MAPS],
+    /// texel size, unused
+    sky_info: [[f32; 4]; SKY_MAPS],
+    /// Direction, 1 when the maps are drawn.
+    sky_dir: [f32; 4],
     lights: [GpuLight; 16],
 }
 
@@ -581,26 +590,44 @@ impl Renderer {
         let nn = N as u32;
         use wgpu::TextureFormat as F;
         let height = tex("height", nn, nn, F::R32Float, bytemuck::cast_slice(&t.h.d));
-        let a: Vec<[u8; 4]> =
-            (0..N * N).map(|i| [b8(t.rock.d[i]), b8(t.scree.d[i]), b8(t.moisture.d[i]), b8(t.alluvium.d[i])]).collect();
-        let b: Vec<[u8; 4]> = (0..N * N)
-            .map(|i| {
+        let layers: [&(dyn Fn(usize) -> [u8; 4] + Sync); 5] = [
+            &|i| [b8(t.rock.d[i]), b8(t.scree.d[i]), b8(t.moisture.d[i]), b8(t.alluvium.d[i])],
+            &|i| {
                 [
                     b8((w.maps.path.d[i] + 2.0) / 10.0),
                     b8((t.water_dist.d[i] + 8.0) / 24.0),
                     b8(w.maps.canopy.d[i]),
                     b8(w.maps.wear.d[i]),
                 ]
-            })
-            .collect();
+            },
+            &|i| [b8(t.lime.d[i]), b8(t.gneiss.d[i]), b8(t.depth.d[i]), b8(t.warm.d[i])],
+            &|i| w.maps.way[i],
+            &|i| [b8(t.seep.d[i]), w.maps.way2[i][0], w.maps.way2[i][1], b8(w.maps.top.d[i] / 40.0)],
+        ];
+        let maps: Vec<u8> = layers.iter().flat_map(|f| (0..N * N).flat_map(f)).collect();
         let c: Vec<[u8; 4]> = (0..N * N)
             .map(|i| {
                 let p = w.maps.parcel[i];
                 [p[0], p[1], p[2], b8(w.maps.conifer.d[i])]
             })
             .collect();
-        let map_a = tex("map a", nn, nn, F::Rgba8Unorm, bytemuck::cast_slice(&a));
-        let map_b = tex("map b", nn, nn, F::Rgba8Unorm, bytemuck::cast_slice(&b));
+        let maps = d.create_texture_with_data(
+            &queue,
+            &wgpu::TextureDescriptor {
+                label: Some("maps"),
+                size: wgpu::Extent3d { width: nn, height: nn, depth_or_array_layers: layers.len() as u32 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: F::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &maps,
+        );
+        let litter = tex("litter", nn, nn, F::Rgba8Uint, w.maps.litter.as_flattened());
         let map_c = tex("parcels", nn, nn, F::Rgba8Uint, bytemuck::cast_slice(&c));
         let water = tex("water", nn, nn, F::R32Float, bytemuck::cast_slice(&t.water_level.d));
         let mac = tex("far relief", FAR_N as u32, FAR_N as u32, F::R32Float, bytemuck::cast_slice(&t.far));
@@ -619,7 +646,7 @@ impl Renderer {
             ..Default::default()
         });
         let globals = empty("globals", size_of::<Globals>() as u64, U::UNIFORM);
-        let views = empty("views", VIEW_STRIDE * (1 + CASCADES as u64), U::UNIFORM);
+        let views = empty("views", VIEW_STRIDE * (1 + CASCADES + SKY_MAPS) as u64, U::UNIFORM);
         let parts = buf("parts", bytemuck::cast_slice(&w.parts), U::STORAGE);
         let trees_buf = empty("trees", (w.trees.len() as u64 + 16) * 7 * size_of::<GpuTree>() as u64, U::STORAGE);
         let leaves = buf("leaves", bytemuck::cast_slice(&lib.leaves), U::STORAGE);
@@ -631,8 +658,14 @@ impl Renderer {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view(&height)) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view(&map_a)) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&view(&map_b)) },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&maps.create_view(&wgpu::TextureViewDescriptor {
+                        dimension: Some(wgpu::TextureViewDimension::D2Array),
+                        ..Default::default()
+                    })),
+                },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&view(&litter)) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&view(&map_c)) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&view(&water)) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&view(&mac)) },
@@ -732,7 +765,8 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: region.as_entire_binding() },
             ],
         });
-        let part_views: Vec<PartView> = (0..1 + q.cascades)
+        let sky_maps = if q.tiles > 1 { SKY_MAPS } else { 0 };
+        let part_views: Vec<PartView> = (0..1 + q.cascades + sky_maps)
             .map(|_| {
                 let groups = empty("groups", w.groups.len() as u64 * 8, U::STORAGE);
                 let args = empty("part args", (SHAPES * LODS * 20) as u64, U::STORAGE | U::INDIRECT);
@@ -784,7 +818,7 @@ impl Renderer {
             size: wgpu::Extent3d {
                 width: q.shadow_res,
                 height: q.shadow_res,
-                depth_or_array_layers: q.cascades as u32,
+                depth_or_array_layers: (q.cascades + sky_maps) as u32,
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -794,7 +828,7 @@ impl Renderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let shadow_layers = (0..q.cascades as u32)
+        let shadow_layers = (0..(q.cascades + sky_maps) as u32)
             .map(|i| {
                 shadow.create_view(&wgpu::TextureViewDescriptor {
                     dimension: Some(wgpu::TextureViewDimension::D2),
@@ -930,7 +964,8 @@ impl Renderer {
     }
 
     fn update_sky(&mut self, env: &Env) -> (Vec3, f32) {
-        let sun = sun_dir(env.hour, 0.24);
+        // Early October: the sun has just crossed the equator.
+        let sun = sun_dir(env.hour, -0.09);
         let moon = sun_dir(env.hour + 11.2, 0.05);
         let night = smooth(0.02, -0.14, sun.y);
         let by_moon = sun.y < -0.10;
@@ -1103,8 +1138,9 @@ impl Renderer {
         (land, water)
     }
 
-    fn cascades(&self, cam: &Camera, sun: Vec3) -> Vec<(Mat4, f32, f32)> {
+    fn cascades(&self, cam: &Camera, sun: Vec3, sky: bool) -> Vec<(Mat4, f32, f32)> {
         let radii: &[f32] = match self.q.cascades {
+            _ if sky => &[11.0, 75.0],
             2 => &[14.0, 90.0],
             3 => &[9.0, 42.0, 210.0],
             _ => &[6.0, 26.0, 105.0, 420.0],
@@ -1161,7 +1197,8 @@ impl Renderer {
     ) {
         let size = self.render_size(out_size);
         self.ensure_targets(size);
-        let (sun, night) = self.update_sky(env);
+        let (mut sun, night) = self.update_sky(env);
+        let still_n = self.frame.saturating_sub(WARM);
         let dev = self.device.clone();
 
         // Camera, relative to its own position.
@@ -1184,6 +1221,20 @@ impl Renderer {
             }
             r
         };
+        if self.still {
+            // The sun is half a degree wide: each frame looks at one point of its disc, and the
+            // sum has the penumbra of the real thing.
+            let (r, a) = (0.00465 * hal(self.frame + 1, 5).sqrt(), hal(self.frame + 1, 7) * std::f32::consts::TAU);
+            let u = sun.any_orthonormal_vector();
+            sun = (sun + (u * a.cos() + sun.cross(u) * a.sin()) * r).normalize();
+        }
+        // One direction of the sky per frame, even in solid angle.
+        let sky_dir = {
+            let up = 0.03 + 0.97 * hal(still_n + 1, 2);
+            let a = hal(still_n + 1, 3) * std::f32::consts::TAU;
+            let r = (1.0 - up * up).sqrt();
+            Vec3::new(r * a.cos(), up, r * a.sin())
+        };
         let k = self.frame % if self.still { 256 } else { 16 } + 1;
         let j = Vec2::new(hal(k, 2) - 0.5, hal(k, 3) - 0.5) * 2.0 / size.as_vec2();
         let vp = Mat4::from_cols_array(&std::array::from_fn(|i| {
@@ -1200,8 +1251,9 @@ impl Renderer {
         let pix = 2.0 * (cam.fov * 0.5).tan() / size.y as f32;
         // Wide cascades change slowly: they are redrawn in turn, or as soon as the view has
         // moved enough to need them. In between, the kept map is shifted to the new eye.
-        let mut casc = self.cascades(cam, sun);
-        let mut fresh = vec![true; casc.len()];
+        let mut casc = self.cascades(cam, sun, false);
+        let skies = if self.q.tiles > 1 { self.cascades(cam, sky_dir, true) } else { vec![] };
+        let mut fresh = vec![true; casc.len() + skies.len()];
         let lit = self.sky.sun.max_element() > 1e-5;
         for (i, c) in casc.iter_mut().enumerate() {
             let period = [1u32, 2, 4, 8][i];
@@ -1253,7 +1305,7 @@ impl Renderer {
             cam: cam.pos.extend(env.time).to_array(),
             prev_cam: prev_cam.extend(self.frame as f32).to_array(),
             sun: sun.extend(night).to_array(),
-            sun_col: self.sky.sun.extend(0.0).to_array(),
+            sun_col: self.sky.sun.extend(sat(env.damp + env.wet)).to_array(),
             sky_up: self.sky.up.extend(env.wet).to_array(),
             sky_side: self.sky.side.extend(env.wind).to_array(),
             sky_ground: self.sky.ground.extend(0.00035 + 0.0045 * mist + 0.0012 * env.wet).to_array(),
@@ -1266,12 +1318,21 @@ impl Renderer {
             nlights: nl as u32,
             cascade: [[[0.0; 4]; 4]; CASCADES],
             cascade_info: [[0.0; 4]; CASCADES],
+            sky_map: [[[0.0; 4]; 4]; SKY_MAPS],
+            sky_info: [[0.0; 4]; SKY_MAPS],
+            sky_dir: sky_dir.extend(!skies.is_empty() as u8 as f32).to_array(),
             lights,
         };
         for (i, (m, r, texel)) in casc.iter().enumerate() {
             g.cascade[i] = m.to_cols_array_2d();
             g.cascade_info[i] = [*r, *texel, 0.0, 1.0];
         }
+        for (i, (m, r, texel)) in skies.iter().enumerate() {
+            g.sky_map[i] = m.to_cols_array_2d();
+            g.sky_info[i] = [*r, *texel, 0.0, 1.0];
+        }
+        let suns = casc.len();
+        casc.extend(skies);
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
 
         // Views, part groups and trees for the camera and each cascade.
@@ -1279,7 +1340,7 @@ impl Renderer {
         let mut tree_data = vec![];
         let mut tree_draws = vec![];
         let main_planes = planes(clean);
-        for v in 0..1 + self.q.cascades {
+        for v in 0..1 + casc.len() {
             let (m, pl, px, ortho, min_px) = if v == 0 {
                 (vp, main_planes, 1.0 / pix, 0.0, self.q.min_px)
             } else {
@@ -1295,7 +1356,7 @@ impl Renderer {
                 ortho,
                 pad: [0.0; 20],
             });
-            if v > 0 && !(fresh[v - 1] && lit) {
+            if v > 0 && !(fresh[v - 1] && (lit || v > suns)) {
                 self.part_views[v].count = 0;
                 tree_draws.push((vec![], 0..0));
                 continue;
@@ -1317,7 +1378,7 @@ impl Renderer {
             }
             self.part_views[v].count = list.len() as u32;
             self.queue.write_buffer(&self.part_views[v].groups, 0, bytemuck::cast_slice(list.as_flattened()));
-            let gain = self.q.trees * [1.0, 0.55, 0.45, 0.30, 0.13][v];
+            let gain = self.q.trees * [1.0, 0.55, 0.45, 0.30, 0.13, 0.35, 0.25][v];
             tree_draws.push(self.select_trees(w, lib, cam.pos, &pl, px, ortho, gain, &mut tree_data));
         }
         self.queue.write_buffer(&self.views, 0, bytemuck::cast_slice(&view_data));
@@ -1457,11 +1518,11 @@ impl Renderer {
                 r.draw_indexed_indirect(&self.cover_args, (5 + k as u64) * 20);
             }
         };
-        for c in 0..self.q.cascades {
+        for c in 0..casc.len() {
             if !fresh[c] {
                 continue;
             }
-            let ts = stamp(&mut names, ["shadow 0", "shadow 1", "shadow 2", "shadow 3"][c]);
+            let ts = stamp(&mut names, ["shadow 0", "shadow 1", "shadow 2", "shadow 3", "sky 0", "sky 1"][c]);
             let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow"),
                 color_attachments: &[],
@@ -1473,7 +1534,7 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            if !lit {
+            if !lit && c < suns {
                 continue;
             }
             r.set_bind_group(0, &self.b0, &[]);
@@ -1484,6 +1545,10 @@ impl Renderer {
             r.draw(0..6, tree_draws[c + 1].1.clone());
             if c == 0 && self.q.level >= 2 && !tiled {
                 draw_plants(&mut r, &p.s_blade, &p.s_plant);
+            }
+            drop(r);
+            if tiled {
+                flush(&mut enc);
             }
         }
         // What a G-buffer pass draws.
@@ -1639,20 +1704,24 @@ impl Renderer {
                 }
                 [a, c, b - a, d - c]
             };
-            if lit {
+            {
                 // Plants of every tile cast shadows before any tile is shaded.
                 for k in 0..n * n {
                     sow_tile(&mut enc, k, 0);
-                    let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("shadow of plants"),
-                        color_attachments: &[],
-                        depth_stencil_attachment: Some(depth_att(&self.shadow_layers[0], wgpu::LoadOp::Load)),
-                        ..Default::default()
-                    });
-                    r.set_bind_group(0, &self.b0, &[]);
-                    r.set_bind_group(2, &self.b_view, &[VIEW_STRIDE as u32]);
-                    draw_plants(&mut r, &p.s_blade, &p.s_plant);
-                    drop(r);
+                    for c in [0, suns] {
+                        if c == 0 && !lit {
+                            continue;
+                        }
+                        let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("shadow of plants"),
+                            color_attachments: &[],
+                            depth_stencil_attachment: Some(depth_att(&self.shadow_layers[c], wgpu::LoadOp::Load)),
+                            ..Default::default()
+                        });
+                        r.set_bind_group(0, &self.b0, &[]);
+                        r.set_bind_group(2, &self.b_view, &[(c as u32 + 1) * VIEW_STRIDE as u32]);
+                        draw_plants(&mut r, &p.s_blade, &p.s_plant);
+                    }
                     flush(&mut enc);
                 }
             }
@@ -1832,8 +1901,8 @@ impl Layouts {
                 &[
                     (0, all, uni(false)),
                     (1, all, tex(uf)),
-                    (2, all, tex(fl)),
-                    (3, all, tex(fl)),
+                    (2, all, B::Texture { sample_type: fl, view_dimension: D::D2Array, multisampled: false }),
+                    (3, all, tex(ui)),
                     (4, all, tex(ui)),
                     (5, all, tex(uf)),
                     (6, all, tex(uf)),

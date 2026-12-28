@@ -55,7 +55,7 @@ pub fn run(args: ViewArgs) -> Result<()> {
     let cam = cams.iter().find(|c| c.0 == "street").or(cams.iter().find(|c| c.0 == "river")).unwrap().1;
     let el = EventLoop::new().context("no display to open a window on")?;
     el.set_control_flow(ControlFlow::Poll);
-    let env = Env { hour: args.hour, wet: args.rain, wind: args.wind, time: 0.0 };
+    let env = Env { hour: args.hour, wet: args.rain, wind: args.wind, time: 0.0, damp: args.damp };
     let mut app = App {
         args,
         lib,

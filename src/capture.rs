@@ -58,7 +58,7 @@ impl Studio {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let env = Env { hour: v.hour, wet: v.rain, wind: v.wind, time: 10.0 };
+        let env = Env { hour: v.hour, wet: v.rain, wind: v.wind, time: 10.0, damp: v.damp };
         Ok(Studio { gpu, world, lib, r, size, target, env })
     }
 
@@ -389,6 +389,8 @@ pub fn map(w: &World, out: &Path) -> Result<()> {
             _ => c3(0.40, 0.54, 0.28),
         };
         c = c
+            .lerp(c3(0.80, 0.78, 0.66), 0.45 * t.lime.d[i])
+            .lerp(c3(0.25, 0.45, 0.60), 0.6 * t.seep.d[i])
             .lerp(c3(0.6, 0.55, 0.5), t.rock.d[i])
             .lerp(c3(0.75, 0.68, 0.5), t.scree.d[i])
             .lerp(c3(0.7, 0.7, 0.6), t.alluvium.d[i]);

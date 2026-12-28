@@ -47,7 +47,73 @@ pub struct Terrain {
     /// Signed distance to the nearest water edge, clamped; negative in the water.
     pub water_dist: Grid,
     pub water_level: Grid,
+    /// The river, its tributaries, then the rills born at springs.
     pub streams: Vec<Stream>,
+    pub springs: Vec<Vec2>,
+    /// 0 on the crystalline rocks of the Ségala, 1 on the limestone of the causse.
+    pub lime: Grid,
+    /// Within the crystalline side: 0 schist, 1 gneiss.
+    pub gneiss: Grid,
+    /// Soil depth, 0 bare to 1 deep.
+    pub depth: Grid,
+    /// Exposure: 0 cold north slope, 1 hot south slope.
+    pub warm: Grid,
+    /// Water oozing out of the slope.
+    pub seep: Grid,
+}
+
+/// The fault that brings the limestone of the causse against the older rocks. It crosses the
+/// square on its highest side; the river keeps to the crystalline one.
+struct Fault {
+    dir: Vec2,
+    offset: f32,
+    /// Level of the edge of the plateau.
+    rim: f32,
+    seed: u32,
+}
+
+impl Fault {
+    fn find(g: &Grid, river: &[Vec2], seed: u32) -> Fault {
+        let cells: Vec<Vec2> =
+            (0..41 * 41).map(|i| Vec2::new((i % 41) as f32 - 20.0, (i / 41) as f32 - 20.0) * (HALF / 20.5)).collect();
+        let z: Vec<f32> = cells.iter().map(|p| g.cubic(*p)).collect();
+        let mut best = (f32::MIN, Vec2::X, 0.0, 0.0);
+        for k in 0..24 {
+            let a = k as f32 * TAU / 24.0;
+            let dir = Vec2::new(cos(a), sin(a));
+            let mut along: Vec<f32> = cells.iter().map(|p| p.dot(dir)).collect();
+            along.sort_by(f32::total_cmp);
+            let offset = along[along.len() * 77 / 100];
+            let mut top: Vec<f32> = cells.iter().zip(&z).filter(|(p, _)| p.dot(dir) > offset).map(|c| *c.1).collect();
+            top.sort_by(f32::total_cmp);
+            let wet = river.iter().filter(|p| p.abs().max_element() < HALF && p.dot(dir) > offset - 40.0).count();
+            let score = top.iter().sum::<f32>() / top.len() as f32 - 0.5 * wet as f32;
+            if score > best.0 {
+                best = (score, dir, offset, top[top.len() * 45 / 100]);
+            }
+        }
+        Fault { dir: best.1, offset: best.2, rim: best.3, seed }
+    }
+    fn lime(&self, p: Vec2) -> f32 {
+        let d = p.dot(self.dir) - self.offset + 60.0 * fbm(self.seed, p.x / 260.0, p.y / 260.0, 4);
+        smooth(-9.0, 9.0, d)
+    }
+    /// Limestone keeps a flat top above a low cliff; its beds make small steps below.
+    fn causse(&self, p: Vec2, z: f32) -> (f32, f32) {
+        let s = self.seed;
+        let rim = self.rim + 5.0 * noise(s ^ 7, p.x / 150.0, p.y / 150.0) + 1.6 * noise(s ^ 8, p.x / 19.0, p.y / 19.0);
+        let over = z - rim;
+        let tall = (8.5 * smooth(-0.35, 0.30, noise(s ^ 9, p.x / 95.0, p.y / 95.0))).max(1.2);
+        let cliff = smooth(-1.3, 0.5, over);
+        let flat = if over > 0.0 { over * 0.28 } else { over };
+        // Lower beds: broken ledges a man high.
+        let q = (z + 0.05 * p.x) / 7.5;
+        let t = q - q.floor();
+        let gate = smooth(0.0, 0.4, noise(s ^ 10, p.x / 38.0, p.y / 38.0 + q.floor() * 3.7)) * (1.0 - cliff);
+        let ledge = 7.5 * (lerp(t, smooth(0.36, 0.60, t), 0.42) - t) * gate;
+        let edge = (1.0 - smooth(0.0, 1.6, (over + 0.3).abs())) * smooth(2.0, 6.0, tall);
+        (rim + flat + tall * (cliff - 0.5) + ledge, edge.max(gate * (1.0 - smooth(0.10, 0.2, (t - 0.48).abs()))))
+    }
 }
 
 #[derive(PartialEq)]
@@ -290,22 +356,6 @@ fn choose_window(m: &Macro, seed: u64) -> (Vec2, usize) {
     (m.h.pos(best.1), best.1)
 }
 
-/// Remaps height so that hard beds stand out as cliffs and soft beds as ledges.
-fn strata(seed: u32, p: Vec2, h: f32) -> f32 {
-    let fold = 26.0 * noise(seed ^ 501, p.x / 520.0, p.y / 520.0) + 0.10 * p.x + 0.06 * p.y;
-    let z = h + fold;
-    let step = |z: f32, period: f32, sharp: f32, k: u32| {
-        let q = z / period;
-        let i = q.floor();
-        let hard = 0.25 + 0.75 * hash2f(seed ^ k, i as i32, 7);
-        let t = q - i;
-        let s = smooth(0.5 - sharp, 0.5 + sharp, t);
-        lerp(t, s, hard) - t
-    };
-    let gate = smooth(-0.15, 0.35, noise(seed ^ 504, p.x / 70.0, p.y / 70.0));
-    34.0 * step(z, 34.0, 0.16, 502) + gate * 8.3 * step(z, 8.3, 0.22, 503)
-}
-
 fn droplets(h: &mut Grid, hardness: &Grid, flow: &mut Grid, seed: u64, count: usize) {
     let n = h.n;
     let mut rng = Rng::new(seed, 3);
@@ -508,11 +558,18 @@ pub fn generate(seed: u64) -> Terrain {
         })
         .collect();
 
+    // Trunk river: macro drainage path, rounded, with meanders on the flat.
+    let raw = trunk(&mac, start, centre);
+    let smooth_path = resample(&raw, 6.0, 4);
+    let fault = Fault::find(&macro_h, &smooth_path, s ^ 0x4c1);
+
     // Fine relief.
     let mut h = Grid::new(N, -HALF, STEP, 0.0);
     let mut rock = h.like(0.0);
     let mut hard = h.like(0.0);
-    let fine: Vec<(f32, f32, f32)> = (0..N * N)
+    let mut lime = h.like(0.0);
+    let mut gneiss = h.like(0.0);
+    let fine: Vec<[f32; 5]> = (0..N * N)
         .into_par_iter()
         .map(|i| {
             let p = h.pos(i);
@@ -520,21 +577,30 @@ pub fn generate(seed: u64) -> Terrain {
             let sl = macro_h.slope(p);
             let edge = smooth(0.0, 60.0, HALF - p.x.abs().max(p.y.abs()));
             let steep = smooth(0.24, 0.60, sl);
-            let crag = smooth(-0.02, 0.26, fbm(s ^ 31, p.x / 210.0, p.y / 210.0, 4) + 0.5 * (sl - 0.5));
+            let li = fault.lime(p);
+            // Bands of gneiss cross the schist; they stand out as tors on the spurs.
+            let band = noise(s ^ 33, (p.x + 0.6 * p.y) / 120.0, (p.y - 0.6 * p.x) / 420.0);
+            let gn = smooth(-0.04, 0.10, band + 0.12 * noise(s ^ 34, p.x / 24.0, p.y / 24.0));
+            let tor =
+                smooth(0.26, 0.42, fbm(s ^ 31, p.x / 90.0, p.y / 90.0, 4) + 0.35 * (sl - 0.45)) * lerp(0.35, 1.0, gn);
             let warp = Vec2::new(noise(s ^ 41, p.x / 60.0, p.y / 60.0), noise(s ^ 42, p.x / 60.0, p.y / 60.0)) * 14.0;
             let q = p + warp;
             let mut z = b;
-            z += edge * steep * crag * strata(s, q, b) * 0.95;
-            z += edge * steep * 7.0 * (ridged(s ^ 51, q.x / 85.0, q.y / 85.0, 4) - 0.45);
-            z += edge * (0.25 + 1.2 * steep) * 1.6 * fbm(s ^ 61, p.x / 38.0, p.y / 38.0, 5);
-            let bed = noise(s ^ 71, p.x / 300.0, (b + 0.1 * p.x) / 9.0);
-            (z, steep * crag, sat(0.35 + 0.65 * steep * crag + 0.25 * bed))
+            z += edge * steep * 3.4 * (ridged(s ^ 51, q.x / 85.0, q.y / 85.0, 4) - 0.45);
+            z += edge * (0.3 + 0.7 * steep) * 1.4 * fbm(s ^ 61, p.x / 38.0, p.y / 38.0, 5);
+            z += edge * tor * 2.6 * smooth(-0.1, 0.3, noise(s ^ 62, q.x / 11.0, q.y / 11.0)) * (1.0 - li);
+            let (c, ledge) = fault.causse(p, z);
+            z = lerp(z, c, li * edge.max(0.3));
+            let bare = lerp(tor * steep, ledge, li);
+            [z, bare, sat(0.35 + 0.65 * bare), li, gn]
         })
         .collect();
-    for (i, (z, r, k)) in fine.into_iter().enumerate() {
+    for (i, [z, r, k, l, g]) in fine.into_iter().enumerate() {
         h.d[i] = z;
         rock.d[i] = r;
         hard.d[i] = k;
+        lime.d[i] = l;
+        gneiss.d[i] = g;
     }
     let mut flow = h.like(0.0);
     droplets(&mut h, &hard, &mut flow, seed, 120_000);
@@ -552,9 +618,6 @@ pub fn generate(seed: u64) -> Terrain {
     }
     thermal(&mut h, &stand, &mut debris, 40);
 
-    // Trunk river: macro drainage path, rounded, with meanders on the flat.
-    let raw = trunk(&mac, start, centre);
-    let smooth_path = resample(&raw, 6.0, 4);
     let mut pts = Vec::with_capacity(smooth_path.len());
     let mut rng = Rng::new(seed, 5);
     let (ph1, ph2) = (rng.range(0.0, TAU), rng.range(0.0, TAU));
@@ -640,6 +703,11 @@ pub fn generate(seed: u64) -> Terrain {
         streams.push(st);
     }
 
+    let springs = rills(&h, &recv, &area, &donors, &lime, &mut streams, s);
+    for st in &streams[streams.len() - springs.len()..] {
+        carve(&mut h, st, 0.10, 0.9, s ^ 3);
+    }
+
     let mut t = Terrain {
         far,
         rock,
@@ -650,6 +718,12 @@ pub fn generate(seed: u64) -> Terrain {
         water_dist: h.like(16.0),
         water_level: h.like(-1000.0),
         streams,
+        springs,
+        depth: h.like(0.0),
+        warm: h.like(0.0),
+        seep: h.like(0.0),
+        lime,
+        gneiss,
         h,
     };
     t.water_maps();
@@ -663,13 +737,102 @@ pub fn generate(seed: u64) -> Terrain {
     t
 }
 
+/// Springs come out at the foot of the limestone and at the heads of the small valleys. Each
+/// feeds a rill that runs down the drainage to the next stream. Returns the springs, in the
+/// order their rills were added.
+fn rills(
+    h: &Grid,
+    recv: &[u32],
+    area: &[f32],
+    donors: &[Vec<u32>],
+    lime: &Grid,
+    streams: &mut Vec<Stream>,
+    s: u32,
+) -> Vec<Vec2> {
+    let near = |streams: &[Stream], p: Vec2, r: f32| {
+        streams.iter().flat_map(|t| &t.pts).any(|q| q.distance_squared(p) < r * r)
+    };
+    // Heads: enough drainage to be fed all year, none of the donors having as much.
+    let mut heads: Vec<(f32, usize)> = (0..N * N)
+        .filter(|&i| {
+            let p = h.pos(i);
+            let want = 2_600.0 * (0.6 + 0.8 * hash2f(s ^ 77, (p.x / 60.0) as i32, (p.y / 60.0) as i32));
+            area[i] > want
+                && donors[i].iter().all(|j| area[*j as usize] <= want)
+                && p.abs().max_element() < HALF - 25.0
+                && lime.d[i] < 0.6
+        })
+        .map(|i| {
+            let p = h.pos(i);
+            let contact = 1.0 - (lime.sample(p) - 0.4).abs() * 2.0;
+            (contact + 0.5 * hash2f(s ^ 78, i as i32, 0) + 0.8 * h.slope(p).min(0.6), i)
+        })
+        .collect();
+    heads.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut springs: Vec<Vec2> = vec![];
+    for (_, head) in heads {
+        if springs.len() >= 11 {
+            break;
+        }
+        let p = h.pos(head);
+        if near(streams, p, 26.0) || springs.iter().any(|q| q.distance(p) < 85.0) {
+            continue;
+        }
+        let mut line = vec![p];
+        let mut i = head;
+        let mut joined = None;
+        for _ in 0..900 {
+            let j = recv[i] as usize;
+            if j == i {
+                break;
+            }
+            i = j;
+            let q = h.pos(i);
+            line.push(q);
+            let hit = streams
+                .iter()
+                .flat_map(|t| t.pts.iter().zip(&t.half))
+                .filter(|(a, w)| a.distance(q) < **w + 1.6)
+                .map(|(a, _)| *a)
+                .next();
+            if hit.is_some() {
+                joined = hit;
+                break;
+            }
+        }
+        if line.len() < 24 {
+            continue;
+        }
+        line.extend(joined);
+        let pts = resample(&line.iter().step_by(3).copied().chain([*line.last().unwrap()]).collect::<Vec<_>>(), 1.0, 3);
+        // Water wanders between the stones instead of following the grid.
+        let pts: Vec<Vec2> = pts
+            .iter()
+            .enumerate()
+            .map(|(k, q)| {
+                let ease = smooth(0.0, 6.0, k.min(pts.len() - 1 - k) as f32);
+                *q + Vec2::new(noise(s ^ 81, q.x / 3.1, q.y / 3.1), noise(s ^ 82, q.x / 3.1, q.y / 3.1)) * 0.9 * ease
+            })
+            .collect();
+        let mut level: Vec<f32> = pts.iter().map(|p| h.cubic(*p) - 0.07).collect();
+        for k in 1..level.len() {
+            level[k] = level[k].min(level[k - 1] - 0.002);
+        }
+        let half = (0..pts.len()).map(|k| 0.16 + 0.26 * smooth(0.0, 260.0, k as f32)).collect();
+        streams.push(Stream { pts, level, half });
+        springs.push(p);
+    }
+    springs
+}
+
 impl Terrain {
     fn water_maps(&mut self) {
         for (k, s) in self.streams.iter().enumerate() {
             let reach = if k == 0 { 40.0 } else { 14.0 };
+            let rill = k + self.springs.len() >= self.streams.len();
             for (i, d, level, half) in (Channel { stream: s, reach }).cells(&self.h) {
                 let e = d - half;
-                let wet = if k == 0 { true } else { e < 2.2 };
+                let wet = if k == 0 { true } else { e < if rill { 1.2 } else { 2.2 } };
                 if e < self.water_dist.d[i] {
                     self.water_dist.d[i] = e;
                 }
@@ -683,35 +846,60 @@ impl Terrain {
 
     fn surface_masks(&mut self, debris: &Grid, s: u32) {
         let h = &self.h;
-        let res: Vec<[f32; 4]> = (0..N * N)
+        let res: Vec<[f32; 7]> = (0..N * N)
             .into_par_iter()
             .map(|i| {
                 let p = h.pos(i);
                 let g = h.gradient(p);
                 let sl = g.length();
                 let n1 = fbm(s ^ 101, p.x / 9.0, p.y / 9.0, 3);
-                let rock = smooth(0.82, 1.25, sl + 0.35 * n1 + 0.15 * self.rock.d[i]);
-                let scree = smooth(0.25, 1.5, debris.d[i] + 0.5 * n1) * (1.0 - rock) * smooth(0.30, 0.52, sl);
+                let n2 = fbm(s ^ 102, p.x / 34.0, p.y / 34.0, 3);
+                let li = self.lime.d[i];
+                // Woods hold soil on slopes that would be bare elsewhere; limestone sheds it.
+                let start = lerp(0.98, 0.80, li);
+                let rock = smooth(start, start + 0.42, sl + 0.35 * n1 + lerp(0.30, 0.45, li) * self.rock.d[i]);
+                let scree =
+                    smooth(0.25, 1.5, debris.d[i] + 0.5 * n1 + 0.35 * li) * (1.0 - rock) * smooth(0.34, 0.60, sl);
                 let wd = self.water_dist.d[i];
                 let above = h.d[i] - self.water_level.d[i];
                 let all = if self.water_level.d[i] > -900.0 {
-                    (1.0 - smooth(0.25, 1.0, above + 0.5 * n1)) * (1.0 - smooth(4.0, 15.0, wd + 6.0 * n1))
+                    (1.0 - smooth(0.25, 1.0, above + 0.5 * n1)) * (1.0 - smooth(3.0, 11.0, wd + 6.0 * n1))
                 } else {
                     0.0
                 };
-                // North is -z: ground facing it stays damp.
-                let north = sat(0.5 + 0.8 * g.y / (0.4 + sl));
+                // North is -z: ground facing it stays damp and cool.
+                let warm = sat(0.5 - 0.95 * g.y / (0.35 + sl) * smooth(0.03, 0.4, sl));
                 let near = 1.0 - smooth(0.0, 16.0, wd);
-                let m = 0.18 + 0.30 * north * smooth(0.05, 0.5, sl) + 0.45 * near + 0.35 * self.flow.d[i] + 0.18 * n1
+                let spring = self.springs.iter().map(|q| q.distance_squared(p)).fold(f32::MAX, f32::min).sqrt();
+                let seep = sat(1.0 - spring / (5.0 + 4.0 * n1)).max(
+                    // Slopes ooze where drainage gathers over crystalline rock.
+                    smooth(0.55, 0.85, self.flow.d[i] + 0.35 * n2) * smooth(0.18, 0.45, sl) * (1.0 - li) * 0.8,
+                );
+                let depth = sat(0.92 - 0.75 * smooth(0.35, 0.95, sl) - 0.62 * li
+                    + 0.35 * self.flow.d[i]
+                    + 0.45 * n2
+                    + 0.35 * all)
+                    * (1.0 - rock);
+                let m = 0.20
+                    + 0.34 * (0.5 - warm)
+                    + 0.45 * near
+                    + 0.35 * self.flow.d[i]
+                    + 0.16 * n1
+                    + 0.12 * n2
+                    + 0.5 * seep
+                    - 0.20 * li
                     - 0.25 * rock;
-                [rock, scree, all, sat(m)]
+                [rock, scree, all, sat(m), depth, warm, sat(seep)]
             })
             .collect();
-        for (i, [a, b, c, d]) in res.into_iter().enumerate() {
+        for (i, [a, b, c, d, e, f, g]) in res.into_iter().enumerate() {
             self.rock.d[i] = a;
             self.scree.d[i] = b;
             self.alluvium.d[i] = c;
             self.moisture.d[i] = d;
+            self.depth.d[i] = e;
+            self.warm.d[i] = f;
+            self.seep.d[i] = g;
         }
     }
 

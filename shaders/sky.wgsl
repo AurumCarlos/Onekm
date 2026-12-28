@@ -53,7 +53,7 @@ fn sun_disc(d: vec3f) -> vec3f {
     return g.sun_col * 60.0 * smoothstep(0.99996, 0.999975, mu) * (1.0 - g.wet);
 }
 // Aerial perspective plus valley mist that lies low and thickens at dawn.
-fn apply_fog(c: vec3f, rel: vec3f) -> vec3f {
+fn apply_fog(c: vec3f, rel: vec3f, lit: f32) -> vec3f {
     let d = length(rel); let v = rel / max(d, 0.001);
     let y0 = g.cam.y; let y1 = g.cam.y + rel.y;
     let base = 0.000055 + 0.0009 * g.wet;
@@ -64,7 +64,7 @@ fn apply_fog(c: vec3f, rel: vec3f) -> vec3f {
     let k = 1.0 - exp(-tau);
     let mu = sat(dot(v, g.sun));
     let hz = sky_clear(normalize(vec3f(v.x, 0.06, v.z)));
-    let col = mix(hz, g.sky_side, 0.4) + g.sun_col * 0.05 * pow(mu, 7.0);
+    let col = mix(hz, g.sky_side, 0.4) + g.sun_col * lit * (0.012 + 0.07 * pow(mu, 5.0));
     let blue = 1.0 - exp(-d * vec3f(0.000022, 0.000048, 0.000105));
     return mix(c * (1.0 - blue), col, k) + hz * blue * (1.0 - k);
 }

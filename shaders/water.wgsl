@@ -93,5 +93,5 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     // Fade in over the first centimetre so the waterline is not a hard cut.
     let edge = smoothstep(0.0, 0.03, thick * max(-vd.y, 0.15));
     let bare = textureSampleLevel(t_scene, s_lin, uv, 0.0).rgb;
-    return vec4f(mix(bare, apply_fog(c, v.rel), edge), 1.0);
+    return vec4f(mix(bare, apply_fog(c, v.rel, 1.0), edge), 1.0);
 }

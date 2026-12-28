@@ -37,6 +37,36 @@ fn shadow_at(rel: vec3f, n: vec3f, px: vec2f) -> f32 {
     }
     return 1.0;
 }
+// Whether the direction of the sky drawn for this frame is open. Outside the maps it is.
+fn sky_open(rel: vec3f, n: vec3f, px: vec2f) -> f32 {
+    let h = hash2(vec2i(px), u32(g.frame) * 29u + 3u); let a = u01(h) * 6.2832;
+    for (var i = 0; i < 2; i++) {
+        let inf = g.sky_info[i];
+        let q = rel + n * inf.y * (1.2 + 1.6 * (1.0 - sat(dot(n, g.sky_dir.xyz))));
+        let c = g.sky_map[i] * vec4f(q, 1.0);
+        if (max(abs(c.x), abs(c.y)) > 0.985 - 0.06 * u01(hash_u(h)) || c.z < 0.0 || c.z > 1.0) { continue; }
+        let uv = c.xy * vec2f(0.5, -0.5) + 0.5; let ts = 1.0 / f32(textureDimensions(t_shadow).x); var s = 0.0;
+        for (var k = 0; k < 4; k++) {
+            let r = sqrt((f32(k) + 0.5) / 4.0) * 1.7; let b = a + f32(k) * 2.4;
+            s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2f(cos(b), sin(b)) * r * ts, 4 + i, c.z);
+        }
+        return s * 0.25;
+    }
+    return 1.0;
+}
+// Share of the sky left by the crowns, from maps: what real time uses under the trees.
+fn crowns_open(p: vec3f, n: vec3f, hg: f32) -> f32 {
+    let top = map_at(p.xz, 4u).w * 40.0; let above = 1.0 - smoothstep(0.30, 0.95, (p.y - hg) / max(top, 2.0));
+    let a = map_at(p.xz, 1u).z; let b = map_at(p.xz + n.xz * 8.0 + vec2f(3.0, -4.0), 1u).z; let c = map_at(p.xz + n.xz * 14.0 - vec2f(5.0, -2.0), 1u).z;
+    return 1.0 - 0.86 * above * smoothstep(0.05, 0.85, (a + b + c) / 3.0);
+}
+// Sun caught by mist between the trunks. Returns the lit share of the ray, up to 45 m.
+fn shafts(rel: vec3f, px: vec2f) -> f32 {
+    let n = select(6u, 14u, g.quality > 3u); let d = length(rel); let far_ = min(d, 45.0);
+    let j = u01(hash2(vec2i(px), u32(g.frame) * 17u + 9u)); var s = 0.0;
+    for (var i = 0u; i < n; i++) { s += shadow_at(rel / d * far_ * (f32(i) + j) / f32(n), vec3f(0.0), px + f32(i) * 3.0); }
+    return s / f32(n);
+}
 // Relief beyond the shadow maps: walk the heightfield toward the sun.
 fn relief_shadow(rel: vec3f) -> f32 {
     if (g.sun.y > 0.9) { return 1.0; }
@@ -351,14 +381,13 @@ struct Out { @location(0) hdr: vec4f }
     let ip = wp + ng * 0.22; let iuv = world_uv(ip.xz);
     let roof = textureSampleLevel(t_indoor, s_lin, iuv, 0.0);
     let inside = smoothstep(0.35, 0.65, roof.x) * step(ip.y, roof.y);
-    let ma = textureSampleLevel(t_map_a, s_lin, world_uv(wp.xz), 0.0);
+    let ma = map_at(wp.xz, 0u);
     let hg = terrain_h_fast(wp.xz);
     var s: Surf; var sky_vis = 1.0; var contact_len = 0.10;
     switch kind {
         case K_TERRAIN: { if (GROUP == 0u) {
             let m = ground_at(wp.xz);
             s = soil_surface(wp, ng, m, fp, dist);
-            sky_vis = 1.0 - 0.45 * smoothstep(0.2, 0.9, m.canopy);
         } }
         case K_FAR: { if (GROUP == 0u) {
             let sl = 1.0 - ng.y; let n1 = noise2(wp.xz * 0.011, 5u) + 0.5 * noise2(wp.xz * 0.03, 6u);
@@ -399,7 +428,6 @@ struct Out { @location(0) hdr: vec4f }
             c = mix(c, vec3f(0.115, 0.080, 0.050), young * 0.6);
             s = Surf(c, 0.92, bump(ng, gr), 0.0, vec3f(0.0), 0.0, occ, 0.03);
             overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.28 * exp(-aux.w * 0.55) - 0.08, 1.0 - young, fp);
-            sky_vis = 0.62;
         } }
         case K_LEAF: { if (GROUP == 2u) {
             let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu));
@@ -412,7 +440,7 @@ struct Out { @location(0) hdr: vec4f }
                 let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.30 * (1.0 - smoothstep(0.03, 0.2, fp / size)));
             } else { c *= 0.8 + 0.5 * aux.y; }
             s = Surf(c, select(0.48, 0.55, sp >= 6u), n, 0.0, vec3f(0.0), 0.62, 0.45 + 0.55 * aux.z, 0.035);
-            droplets(&s, aux.xy * size, fp, g.wet); sky_vis = 0.72;
+            droplets(&s, aux.xy * size, fp, g.wet);
         } }
         case K_BLADE: { if (GROUP == 2u) {
             let c0 = cover[low]; let t = unpack4x8unorm(c0.tint); let r = u01x4(hash_u(c0.seed ^ 77u));
@@ -459,7 +487,7 @@ struct Out { @location(0) hdr: vec4f }
             c *= 1.0 - 0.6 * smoothstep(0.42, 0.6, noise2(aux.xy * vec2f(22.0, 34.0) + r.yz * 70.0, 8u)) * vis(500.0, fp);
             if (sp == 6u || sp == 7u) { c = vec3f(0.19, 0.105, 0.045); }
             let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55)));
-            s = Surf(c * mix(1.0, 0.6, unpack4x8unorm(c0.tint).y), 0.68, normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.35), 0.0, vec3f(0.0), 0.25, 0.8, 0.035); sky_vis = 0.7;
+            s = Surf(c * mix(1.0, 0.6, unpack4x8unorm(c0.tint).y), 0.68, normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.35), 0.0, vec3f(0.0), 0.25, 0.8, 0.035);
         } }
         case K_PEBBLE: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u));
@@ -488,11 +516,26 @@ struct Out { @location(0) hdr: vec4f }
     if (leafy) { c += g.sun_col * sh * dif * vec3f(1.25, 1.35, 0.55) / PI * s.trans * sat(-nl * 0.8 + 0.2) * (1.0 + 2.0 * pow(sat(-dot(v, g.sun)), 5.0)); }
     // Coloured multi-bounce keeps occluded corners from going grey.
     let mb = max(vec3f(ao), pow(vec3f(ao), 1.0 / (1.0 + 1.6 * dif)));
-    c += dif * ambient(s.n) * sky_vis * mb;
-    if (leafy) { c += dif * ambient(-s.n) * s.trans * 0.5 * sky_vis * ao; }
+    let under = select(1.0, crowns_open(wp, s.n, hg), kind != K_FAR);
+    if (g.sky_dir.w > 0.5 && kind != K_FAR) {
+        // Stills add up one direction of the sky per frame. What the crowns let through and what
+        // the ground sends back is a soft fill tinted by leaves.
+        let d = g.sky_dir.xyz; let open = mix(sky_open(rel, ng * sign(dot(ng, v)), fc.xy), 1.0, inside);
+        let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0; let nd = dot(s.n, d);
+        let crease = mix(vec3f(1.0), mb, 0.55);
+        c += dif * sky * open * indoor * crease * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
+        let shade = 1.0 - under;
+        let fill = mix(ambient(s.n) * 0.16, (g.sky_up * 0.075 + g.sun_col * max(g.sun.y, 0.0) * 0.0075) * vec3f(1.05, 1.0, 0.55) * (0.75 + 0.35 * s.n.y), sat(shade * 1.1));
+        c += dif * fill * indoor * mb;
+    } else {
+        sky_vis *= under;
+        c += dif * ambient(s.n) * sky_vis * mb;
+        if (leafy) { c += dif * ambient(-s.n) * s.trans * 0.5 * sky_vis * ao; }
+        c += dif * (1.0 - under) * (g.sky_up * 0.07 + g.sun_col * max(g.sun.y, 0.0) * 0.008) * vec3f(1.05, 1.0, 0.55) * indoor * mb;
+    }
     let rd = reflect(-v, s.n); let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(1.0 - sat(dot(s.n, v)), 5.0);
     let env = mix(mix(sky_clear(normalize(rd + vec3f(0.0, 0.02, 0.0))), ambient(rd), smoothstep(0.1, 0.6, s.rough)), g.sky_ground, smoothstep(0.05, -0.15, rd.y));
-    c += env * fr * sky_vis * ao * (1.0 - 0.6 * s.rough);
+    c += env * fr * indoor * mix(0.25, 1.0, under) * ao * (1.0 - 0.6 * s.rough);
     for (var i = 0u; i < g.nlights; i++) {
         let l = g.lights[i]; let d = l.pos - rel; let d2 = dot(d, d);
         if (d2 > l.radius * l.radius) { continue; }
@@ -508,6 +551,8 @@ struct Out { @location(0) hdr: vec4f }
         }
         c += l.col * fall * ao * (dif / PI * sat(dot(s.n, ld)) + ggx(s.n, v, ld, max(s.rough, 0.2), f0));
     }
-    c = apply_fog(c, rel) + g.sky_side * 0.30 * rain(-v, dist);
+    let mist = g.quality > 2u && g.sun_col.x > 1e-3 && inside < 0.5 && kind != K_FAR;
+    var lit = 1.0; if (mist) { lit = shafts(rel, fc.xy); }
+    c = apply_fog(c, rel, lit) + g.sky_side * 0.30 * rain(-v, dist);
     return Out(vec4f(max(c, vec3f(0.0)), 1.0));
 }

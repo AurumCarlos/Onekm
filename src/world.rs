@@ -128,8 +128,16 @@ pub struct Maps {
     pub wear: Grid,
     pub canopy: Grid,
     pub conifer: Grid,
+    /// Height of the tree tops above the ground, metres.
+    pub top: Grid,
     /// use, id, row angle
     pub parcel: Vec<[u8; 3]>,
+    /// The two species that shed most here, and how much of each.
+    pub litter: Vec<[u8; 4]>,
+    /// Paths: offset from the axis (128 + 30 per metre), ruts, mud, stones.
+    pub way: Vec<[u8; 4]>,
+    /// Paths: grass between the wheels, depth of the sunken bed.
+    pub way2: Vec<[u8; 2]>,
     /// roofed, roof height
     pub indoor: Vec<[f32; 2]>,
 }
@@ -141,7 +149,11 @@ impl Maps {
             wear: g.like(0.0),
             canopy: g.like(0.0),
             conifer: g.like(0.0),
+            top: g.like(0.0),
             parcel: vec![[0; 3]; N * N],
+            litter: vec![[0; 4]; N * N],
+            way: vec![[128, 0, 0, 0]; N * N],
+            way2: vec![[0; 2]; N * N],
             indoor: vec![[0.0; 2]; INDOOR_N * INDOOR_N],
         }
     }
@@ -494,8 +506,11 @@ pub fn u01x4(h: u32) -> [f32; 4] {
 /// Splats crowns into the canopy map.
 fn shade(trees: &[Tree], maps: &mut Maps, lib: &Library) {
     let g = &mut maps.canopy;
+    let mut shed = vec![[(0u8, 0.0f32); 2]; g.d.len()];
     for t in trees {
-        let r = lib.variants[t.variant as usize].radius * t.scale * 1.15;
+        let var = &lib.variants[t.variant as usize];
+        let (sp, tall) = (var.species as u8, var.height * t.scale);
+        let r = var.radius * t.scale * 1.15;
         let p = Vec2::new(t.pos.x, t.pos.z);
         let c = (p - g.origin) / g.step;
         let k = (r / g.step).ceil() as i32;
@@ -507,10 +522,30 @@ fn shade(trees: &[Tree], maps: &mut Maps, lib: &Library) {
                 let i = y as usize * g.n + x as usize;
                 let d = g.pos(i).distance(p) / r;
                 g.d[i] = g.d[i].max(1.0 - smooth(0.55, 1.05, d));
+                if d < 1.0 {
+                    maps.top.d[i] = maps.top.d[i].max(tall * (1.0 - 0.3 * d));
+                }
+                // Leaves drift a little past the crown.
+                let fall = (1.0 - smooth(0.5, 1.15, d)) * (0.4 + 0.05 * tall);
+                let two = &mut shed[i];
+                if two[0].0 == sp || two[0].1 == 0.0 {
+                    two[0] = (sp, two[0].1 + fall);
+                } else if two[1].0 == sp || fall > two[1].1 {
+                    let old = if two[1].0 == sp { two[1].1 } else { 0.0 };
+                    two[1] = (sp, old + fall);
+                    if two[1].1 > two[0].1 {
+                        two.swap(0, 1);
+                    }
+                }
             }
         }
     }
     g.blur(1, 1);
+    maps.top.blur(2, 1);
+    for (o, two) in maps.litter.iter_mut().zip(&shed) {
+        let q = |x: f32| (sat(x / 1.5) * 255.0) as u8;
+        *o = [two[0].0, two[1].0, q(two[0].1), q(two[1].1)];
+    }
 }
 
 /// Boulders: talus under cliffs sorted by size, river blocks, and a few erratics.

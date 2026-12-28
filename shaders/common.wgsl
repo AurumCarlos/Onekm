@@ -10,7 +10,7 @@ struct Globals {
     cam: vec3f, time: f32,
     prev_cam: vec3f, frame: f32,
     sun: vec3f, night: f32,
-    sun_col: vec3f, exposure: f32,
+    sun_col: vec3f, damp: f32,
     sky_up: vec3f, wet: f32,
     sky_side: vec3f, wind: f32,
     sky_ground: vec3f, fog: f32,
@@ -20,6 +20,9 @@ struct Globals {
     pix: f32, seed: u32, quality: u32, nlights: u32,
     cascade: array<mat4x4f, 4>,
     cascade_info: array<vec4f, 4>, // radius, texel size, depth range, enabled
+    sky_map: array<mat4x4f, 2>,    // one direction of the sky, stills only
+    sky_info: array<vec4f, 2>,
+    sky_dir: vec4f,                // w: 1 when the maps are drawn
     lights: array<Light, 16>,
 }
 
@@ -42,8 +45,13 @@ struct Tree {
 
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var t_height: texture_2d<f32>;
-@group(0) @binding(2) var t_map_a: texture_2d<f32>;   // rock, scree, moisture, alluvium
-@group(0) @binding(3) var t_map_b: texture_2d<f32>;   // path distance, water distance, canopy, wear
+// 0 rock, scree, moisture, alluvium
+// 1 path distance, water distance, canopy, wear
+// 2 limestone, gneiss, soil depth, exposure
+// 3 path: offset from the axis, ruts, mud, stones
+// 4 seep, grass between the wheels, sunken bed, height of the tree tops
+@group(0) @binding(2) var t_maps: texture_2d_array<f32>;
+@group(0) @binding(3) var t_litter: texture_2d<u32>;  // two species, two amounts
 @group(0) @binding(4) var t_parcel: texture_2d<u32>;  // use, id, row angle, species mix
 @group(0) @binding(5) var t_water: texture_2d<f32>;
 @group(0) @binding(6) var t_macro: texture_2d<f32>;
@@ -196,18 +204,28 @@ struct Ground {
     water: f32,     // distance to the water edge in metres, negative in it
     canopy: f32, wear: f32,
     use_: u32, id: u32, row: f32, conifer: f32,
+    lime: f32, gneiss: f32, depth: f32, warm: f32,
+    lat: f32,       // metres from the axis of the path, signed
+    rut: f32, mud: f32, stony: f32,
+    seep: f32, crown: f32, hollow: f32, top: f32,
+    leaf: vec4u,    // two species, two amounts
 }
+fn map_at(p: vec2f, layer: u32) -> vec4f { return textureSampleLevel(t_maps, s_lin, world_uv(p), layer, 0.0); }
 fn ground_at(p: vec2f) -> Ground {
     let j = vec2f(noise2(p * 1.1, g.seed), noise2(p * 1.1, g.seed ^ 91u)) * 0.7
           + vec2f(noise2(p * 4.7, g.seed ^ 5u), noise2(p * 4.7, g.seed ^ 7u)) * 0.22;
     let uv = world_uv(p + j);
-    let a = textureSampleLevel(t_map_a, s_lin, uv, 0.0);
-    let b = textureSampleLevel(t_map_b, s_lin, world_uv(p + j * 0.35), 0.0);
+    let a = map_at(p + j, 0u);
+    let b = map_at(p + j * 0.35, 1u); let d = map_at(p + j, 2u); let e = map_at(p + j * 0.12, 3u); let f = map_at(p + j * 0.35, 4u);
     let c = textureLoad(t_parcel, clamp(vec2i(uv * TEXELS), vec2i(0), vec2i(1023)), 0);
     var r: Ground;
-    r.rock = a.x; r.scree = a.y; r.moist = sat(a.z + 0.1 * noise2(p * 2.3, g.seed ^ 13u) + g.wet * 0.3); r.alluv = a.w;
+    r.rock = a.x; r.scree = a.y; r.moist = sat(a.z + 0.1 * noise2(p * 2.3, g.seed ^ 13u) + (g.damp - 0.3) * 0.3); r.alluv = a.w;
     r.path = b.x * 10.0 - 2.0; r.water = b.y * 24.0 - 8.0; r.canopy = b.z; r.wear = b.w;
     r.use_ = c.x; r.id = c.y; r.row = f32(c.z) / 256.0 * PI; r.conifer = f32(c.w) / 255.0;
+    r.lime = d.x; r.gneiss = d.y; r.depth = d.z; r.warm = d.w;
+    r.lat = (e.x * 255.0 - 128.0) / 30.0; r.rut = e.y; r.mud = e.z; r.stony = e.w;
+    r.seep = f.x; r.crown = f.y; r.hollow = f.z; r.top = f.w * 40.0;
+    r.leaf = textureLoad(t_litter, clamp(vec2i((uv + j * 1.4 / 1001.0) * TEXELS), vec2i(0), vec2i(1023)), 0);
     return r;
 }
 
