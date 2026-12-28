@@ -23,8 +23,8 @@ fn leaf_sdf(sp: u32, u: f32, v: f32, r: f32) -> f32 {
         case 14u: { w = 0.92 * pow(sin(PI * pow(v, 0.95)), 0.8) + 0.03 * abs(fract(v * 15.0) - 0.5); }           // ash, walnut leaflet
         case 15u: { w = (0.30 + 0.70 * smoothstep(0.05, 0.40, v)) * sqrt(sat(1.0 - pow(v, 4.0))) * (0.66 + 0.34 * cos(v * 21.0 + 0.8)) * smoothstep(0.0, 0.06, v); } // hawthorn
         case 16u: { // ivy: a long middle lobe, two at the sides, two short ones at the base
-            let mid = 0.50 * pow(sat((1.0 - v) * 1.55), 0.85) * smoothstep(0.0, 0.10, v); let side = sat(1.0 - abs(v - 0.40 - 0.10 * x) * 5.0); let low = 0.70 * sat(1.0 - abs(v - 0.13) * 8.0);
-            w = max(mid, max(pow(side, 0.62) * 0.98, pow(low, 0.8))); }
+            let mid = 0.60 * pow(sat((1.0 - v) * 1.50), 0.75) * smoothstep(0.0, 0.10, v); let side = sat(1.0 - abs(v - 0.40 - 0.10 * x) * 3.6); let low = 0.66 * sat(1.0 - abs(v - 0.13) * 6.5);
+            w = max(mid, max(pow(side, 0.60) * 0.88, pow(low, 0.8))); }
         case 18u: { w = 1.05 * pow(v, 0.75) * sqrt(sat(1.0 - pow(v, 7.0))); if (v > 0.80 && x < (v - 0.80) * 1.7) { return 1.0; } } // notched leaflet
         case 19u: { w = 0.98 * pow(sat(1.0 - v), 0.62) * smoothstep(-0.02, 0.13, v) + 0.03 * abs(fract(v * 9.0) - 0.5); if (v < 0.10 && x < 0.16) { return 1.0; } } // heart
         case 20u: { w = smoothstep(0.0, 0.03, v) * (1.0 - 0.10 * v) * sqrt(sat((1.0 - v) * 5.0)); }              // strap
