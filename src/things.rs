@@ -36,6 +36,7 @@ pub struct Found {
     pub at: Vec2,
     pub front: Vec2,
     pub r: f32,
+    pub seed: u64,
 }
 
 #[rustfmt::skip]
@@ -151,7 +152,8 @@ pub const THINGS: &[Thing] = &[
 
 /// Height of the ground at a local point, relative to the origin of the kit.
 fn gy(k: &Kit, t: &Terrain, x: f32, z: f32) -> f32 {
-    t.height(k.flat(v3(x, 0.0, z))) - k.o.y
+    let w = k.o + k.r * v3(x, 0.0, z);
+    t.height(Vec2::new(w.x, w.z)) - w.y
 }
 fn any(k: &mut Kit, a: f32) -> Quat {
     Quat::from_euler(glam::EulerRot::XYZ, k.rng.signed() * a, k.rng.f() * TAU, k.rng.signed() * a)
@@ -595,7 +597,12 @@ fn water_tank(k: &mut Kit, t: &Terrain) {
     }
     tyre(k, v3(-0.1, g + 0.36, 0.72), 0.36);
     tyre(k, v3(-0.1, g + 0.36, -0.72), 0.36);
-    k.rod(mat::RUST, v3(1.85, g + 0.5, 0.0), v3(1.85, g - 0.02, 0.0), 0.025);
+    k.rod(mat::RUST, v3(1.85, g + 0.5, 0.0), v3(1.85, (g - 0.14).min(gy(k, t, 1.85, 0.0) - 0.04), 0.0), 0.025);
+    k.beam(mat::RUST, v3(1.85, g + 0.50, -0.20), v3(1.85, g + 0.50, 0.20), 0.07, 0.07);
+    k.rod(mat::RUST, v3(-0.1, g + 0.36, -0.75), v3(-0.1, g + 0.36, 0.75), 0.03);
+    for z in [-0.42f32, 0.42] {
+        k.beam(mat::RUST, v3(-0.1, g + 0.33, z), v3(-0.1, g + 0.60, z), 0.06, 0.06);
+    }
     k.solid(v3(-1.0, g, 0.0), v3(1.0, g, 0.0), 0.65, 1.8);
 }
 fn tyre(k: &mut Kit, c: Vec3, r: f32) {
@@ -784,9 +791,9 @@ fn timber_stack(k: &mut Kit, t: &Terrain) {
     for row in 0..rows {
         let n = 6 - row;
         for i in 0..n {
-            let r = k.rng.range(0.16, 0.235);
+            let r = k.rng.range(0.195, 0.235);
             let z = (i as f32 - (n - 1) as f32 * 0.5) * r0 * 1.92;
-            let y = base + 0.15 + r0 + row as f32 * r0 * 1.62;
+            let y = base + 0.145 + r + row as f32 * r0 * 1.62;
             let (e, f) = (k.rng.signed() * 0.35, k.rng.signed() * 0.35);
             log_(k, v3(-l + e, y, z), v3(l + f, y, z), r);
             // Grade marks sprayed on the butt.
@@ -1106,8 +1113,8 @@ fn high_seat(k: &mut Kit, t: &Terrain) {
     for i in 0..9 {
         k.bx(mat::OLD_WOOD, v3(-0.62 + 0.155 * i as f32, g + h, 0.0), v3(0.07, 0.014, 0.60)).p1 = 0.003;
     }
-    k.bx(mat::OLD_WOOD, v3(0.0, g + h + 0.45, -0.38), v3(0.50, 0.016, 0.14));
-    k.put(shape::BOX, mat::RUST, v3(0.0, g + h + 1.35, 0.0), Quat::from_rotation_x(0.12), v3(0.85, 0.004, 0.78));
+    k.bx(mat::OLD_WOOD, v3(0.0, g + h + 0.45, -0.40), v3(0.66, 0.016, 0.16));
+    k.put(shape::BOX, mat::RUST, v3(0.0, g + h + 1.09, 0.0), Quat::from_rotation_x(0.12), v3(0.85, 0.004, 0.78));
     for s in [-0.2f32, 0.2] {
         pole(k, v3(s, g - 0.1, 1.55), v3(s, g + h + 0.35, 0.62), 0.032);
     }
@@ -1279,7 +1286,7 @@ fn horse_rake(k: &mut Kit, t: &Terrain) {
     for i in 0..22 {
         let x = -1.05 + 0.1 * i as f32;
         for j in 0..7 {
-            let at = |u: f32| v3(x, g + 0.62 + 0.42 * sin(u * 3.4 + 0.3) - 0.36 * u, -0.05 - 0.62 * sin(u * 2.6));
+            let at = |u: f32| v3(x, g + 0.47 + 0.42 * sin(u * 3.4 + 0.3) - 0.30 * u, -0.02 - 0.62 * sin(u * 2.6));
             k.rod(mat::RUST, at(j as f32 / 7.0), at((j + 1) as f32 / 7.0), 0.0045);
         }
     }
@@ -1603,7 +1610,8 @@ fn washing_line(k: &mut Kit, t: &Terrain) {
     while x < 1.7 {
         let w = k.rng.range(0.16, 0.42);
         let h = k.rng.range(0.24, 0.50);
-        let c = v3(x + w, a.y - 0.15 - h, 0.0);
+        let u = (x + w + 2.4) / 4.8;
+        let c = v3(x + w, lerp(a.y, b.y, u) - 0.05 - 0.4 * u * (1.0 - u) - h, 0.0);
         let q = Quat::from_rotation_x(k.rng.signed() * 0.12);
         let tint = k.rng.f();
         let p = k.bxr(mat::CLOTH, c, q, v3(w, h, 0.004));
@@ -1645,7 +1653,7 @@ fn hen_house(k: &mut Kit, t: &Terrain) {
 fn hutch(k: &mut Kit, t: &Terrain) {
     let g = gy(k, t, 0.0, 0.0);
     for lv in 0..2 {
-        let y = g + 0.45 + 0.52 * lv as f32;
+        let y = g + 0.45 + 0.49 * lv as f32;
         k.bx(mat::OLD_WOOD, v3(0.0, y - 0.24, 0.0), v3(0.75, 0.012, 0.28));
         k.bx(mat::OLD_WOOD, v3(0.0, y, -0.27), v3(0.75, 0.24, 0.010));
         for x in [-0.74f32, 0.0, 0.74] {
@@ -1660,7 +1668,7 @@ fn hutch(k: &mut Kit, t: &Terrain) {
             k.straw(c, v3(cos(i as f32), 0.1, sin(i as f32)));
         }
     }
-    k.bxr(mat::RUST, v3(0.0, g + 1.27, 0.0), Quat::from_rotation_x(0.10), v3(0.85, 0.006, 0.38));
+    k.bxr(mat::RUST, v3(0.0, g + 1.20, 0.0), Quat::from_rotation_x(0.10), v3(0.85, 0.006, 0.38));
     for x in [-0.7f32, 0.7] {
         for z in [-0.22f32, 0.22] {
             k.beam(mat::OLD_WOOD, v3(x, g - 0.1, z), v3(x, g + 0.25, z), 0.05, 0.05);
@@ -1679,7 +1687,8 @@ fn kennel(k: &mut Kit, t: &Terrain) {
     k.pot(mat::METAL, 2.0, v3(0.55, g, 0.75), 0.11, 0.07).p1 = 0.6;
     for i in 0..22 {
         let u = i as f32 / 22.0;
-        let c = v3(0.3 + 0.5 * u, g + 0.02, 0.6 + 0.25 * sin(u * 7.0));
+        let (cx, cz) = (0.3 + 0.5 * u, 0.6 + 0.25 * sin(u * 7.0));
+        let c = v3(cx, gy(k, t, cx, cz) + 0.008, cz);
         let q = Quat::from_rotation_y(u * 9.0) * Quat::from_rotation_x(if i % 2 == 0 { FRAC_PI_2 } else { 0.0 });
         k.put(shape::RING, mat::RUST, c, q, v3(0.012, 0.0028, 0.0028));
     }
@@ -2087,7 +2096,8 @@ fn molehills(k: &mut Kit, t: &Terrain) {
         for _ in 0..70 {
             let a = k.rng.f() * TAU;
             let d = s * k.rng.range(0.4, 1.3);
-            let c = v3(x + cos(a) * d, y + 0.01 + (s * 0.5 * (1.0 - d / s / 1.3)).max(0.0), z + sin(a) * d);
+            let (cx, cz) = (x + cos(a) * d, z + sin(a) * d);
+            let c = v3(cx, gy(k, t, cx, cz) + 0.008 + (s * 0.5 * (1.0 - d / s / 1.3)).max(0.0), cz);
             let r = k.rng.range(0.006, 0.020);
             k.put(shape::ROCK, mat::EARTH, c, Quat::IDENTITY, v3(r, r * 0.8, r)).p0 = 0.6;
         }
@@ -2219,11 +2229,81 @@ impl Site<'_> {
     }
 }
 
+/// Things that are one rigid piece.
+const LAID: &[&str] =
+    &["water tank on wheels", "horse rake", "field roller", "rusty plough", "wooden rake", "shed antler", "kennel", "rabbit hutch", "broken sickle"];
+
 /// Puts one thing of the catalogue at a place, facing `front`.
 pub fn put(out: &mut Out, t: &Terrain, kind: usize, at: Vec2, front: Vec2, seed: u64) {
     let yaw = front.x.atan2(front.y);
-    let mut k = Kit { out, rng: Rng::new(seed, 1200 + kind as u64), o: v3(at.x, t.height(at), at.y), r: Quat::from_rotation_y(yaw) };
+    let mut o = v3(at.x, t.height(at), at.y);
+    let mut r = Quat::from_rotation_y(yaw);
+    if LAID.contains(&THINGS[kind].name) {
+        // Built in one piece, it leans with the ground and settles into it a little.
+        let e = 0.6;
+        let d = |u: Vec2| (t.height(at + u * e) - t.height(at - u * e)) / (2.0 * e);
+        let n = v3(-d(Vec2::X), 1.0, -d(Vec2::Y)).normalize();
+        r = Quat::from_rotation_arc(Vec3::Y, n) * r;
+        o.y -= 0.035;
+    }
+    let mut k = Kit { out, rng: Rng::new(seed, 1200 + kind as u64), o, r };
     (THINGS[kind].build)(&mut k, t);
+}
+
+/// Parts that hang in the air: tied to the ground neither directly nor through their neighbours.
+pub fn loose(parts: &[Part], t: &Terrain) -> Vec<usize> {
+    let boxes: Vec<(Vec3, Vec3)> = parts
+        .iter()
+        .map(|p| {
+            let m = glam::Mat3::from_quat(Quat::from_array(p.rot.map(|x| x as f32 / 32767.0)).normalize());
+            let e = (m.x_axis * p.half[0]).abs() + (m.y_axis * p.half[1]).abs() + (m.z_axis * p.half[2]).abs() + 0.012;
+            let c = Vec3::from_array(p.pos);
+            (c - e, c + e)
+        })
+        .collect();
+    let mut held: Vec<bool> = boxes
+        .iter()
+        .map(|(a, b)| {
+            let c = (*a + *b) * 0.5;
+            [(c.x, c.z), (a.x, a.z), (a.x, b.z), (b.x, a.z), (b.x, b.z)].iter().any(|q| a.y < t.height(Vec2::new(q.0, q.1)))
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by(|a, b| boxes[*a].0.x.total_cmp(&boxes[*b].0.x));
+    let mut ties = vec![vec![]; parts.len()];
+    for (n, &i) in order.iter().enumerate() {
+        for &j in &order[n + 1..] {
+            if boxes[j].0.x > boxes[i].1.x {
+                break;
+            }
+            if boxes[i].0.cmple(boxes[j].1).all() && boxes[j].0.cmple(boxes[i].1).all() {
+                ties[i].push(j);
+                ties[j].push(i);
+            }
+        }
+    }
+    let mut next: Vec<usize> = (0..parts.len()).filter(|&i| held[i]).collect();
+    while let Some(i) = next.pop() {
+        for &j in &ties[i] {
+            if !std::mem::replace(&mut held[j], true) {
+                next.push(j);
+            }
+        }
+    }
+    (0..parts.len()).filter(|&i| !held[i]).collect()
+}
+
+/// Every kind of thing set down in this valley that has loose parts, with their share.
+pub fn floating(found: &[Found], t: &Terrain) -> Vec<(&'static str, Vec2, usize, usize)> {
+    found
+        .iter()
+        .filter_map(|f| {
+            let mut out = Out::default();
+            put(&mut out, t, f.kind, f.at, f.front, f.seed);
+            let n = loose(&out.parts, t).len();
+            (n > 0).then(|| (THINGS[f.kind].name, f.at, n, out.parts.len()))
+        })
+        .collect()
 }
 
 /// Walks every path and sets down something worth stopping for, a new kind each time as
@@ -2241,7 +2321,7 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
         put(out, t, kind, at, front, seed);
         taken.push((at, THINGS[kind].r));
         used[kind] += 1;
-        found.push(Found { kind, at, front, r: THINGS[kind].r });
+        found.push(Found { kind, at, front, r: THINGS[kind].r, seed });
     };
     let pick = |rng: &mut Rng, used: &[u32], offers: u32| -> Option<usize> {
         let w: Vec<f32> = THINGS

@@ -77,6 +77,11 @@ pub fn print(w: &World) {
         gaps.iter().sum::<f32>() / (gaps.len() - 1).max(1) as f32,
         gaps.iter().copied().fold(0.0, f32::max)
     );
+    let loose = crate::build::things::floating(&w.found, &w.terrain);
+    println!("  {:<32} {:>7}", "objects with loose parts", loose.len());
+    for (name, at, n, all) in &loose {
+        println!("    {name} at {:.0} {:.0}: {n} of {all} parts", at.x, at.y);
+    }
     let n = w.maps.parcel.len();
     let share = |f: &dyn Fn(usize) -> bool| 100.0 * (0..n).filter(|&i| f(i)).count() as f32 / n as f32;
     use crate::world::land;

@@ -100,6 +100,9 @@ fn walls_stop_the_walker() {
     let lib = grow_library();
     let w = World::generate(1, &lib);
     assert!(!w.solids.is_empty());
+    // Nothing hangs in the air: every part is tied to the ground, if only through others.
+    let loose = crate::build::things::floating(&w.found, &w.terrain);
+    assert!(loose.is_empty(), "{loose:?}");
     // Walking a straight line through the village never ends inside a wall twice in a row.
     let mut p = Vec2::ZERO;
     for _ in 0..400 {

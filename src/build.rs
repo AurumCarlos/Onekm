@@ -14,6 +14,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI, TAU};
 #[path = "things.rs"]
 pub mod things;
 
+#[derive(Default)]
 pub struct Out {
     pub found: Vec<things::Found>,
     pub parts: Vec<Part>,
@@ -2125,7 +2126,13 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
     }
 }
 
-fn square(k: &mut Kit) {
+fn square(k: &mut Kit, t: &Terrain) {
+    // The square is not quite level: what stands around the basin follows the ground.
+    let (o, r) = (k.o, k.r);
+    let down = |p: Vec3| {
+        let q = o + r * p;
+        v3(p.x, t.height(Vec2::new(q.x, q.z)) - o.y, p.z)
+    };
     // Fountain: an octagonal basin fed by a pillar.
     let r = 1.5;
     for s in 0..8 {
@@ -2161,10 +2168,10 @@ fn square(k: &mut Kit) {
     }
     for s in 0..3 {
         let a = 0.6 + s as f32 * 2.1;
-        let mut b = k.sub(v3(cos(a) * 6.8, 0.0, sin(a) * 6.8), FRAC_PI_2 - a + PI);
+        let mut b = k.sub(down(v3(cos(a) * 6.8, 0.0, sin(a) * 6.8)), FRAC_PI_2 - a + PI);
         b.bench(1.7);
     }
-    k.sub(v3(1.95, 0.0, 0.6), 0.3).bucket();
+    k.sub(down(v3(1.95, 0.0, 0.6)), 0.3).bucket();
 }
 
 pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
@@ -2204,7 +2211,7 @@ pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
         o: v3(plan.centre.x, y, plan.centre.y),
         r: Quat::from_rotation_y(0.4),
         out: &mut out,
-    });
+    }, t);
     out.plants.push((plan.centre + Vec2::new(4.9, -4.4), flora::WALNUT, 0.72));
     // Cameras in the village.
     let at = |p: Vec2, h: f32| v3(p.x, t.height(p) + h, p.y);
