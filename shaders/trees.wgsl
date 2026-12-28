@@ -25,6 +25,12 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     q += vec3f(sin(q.y * 0.55 + r.z * 9.0), 0.0, sin(q.y * 0.47 + r.w * 9.0)) * 0.014 * e;
     q = rot_y(q, t.yaw);
     q += vec3f(t.lean.x, 0.0, t.lean.y) * max(q.y, 0.0) * (1.0 - t.lying);
+    // No trunk is straight: a slow sweep, and a foot that slid downhill before it stood up.
+    // `Tree::axis` in world.rs follows the same curve.
+    let y = max(q.y, 0.0) * (1.0 - t.lying); let a = f32(t.seed & 1023u) / 1023.0 * 6.2832; let b = f32((t.seed >> 10u) & 1023u) / 1023.0 * 6.2832;
+    let c = f32((t.seed >> 20u) & 1023u) / 1023.0; let k = 3.7 / max(t.tall, 1.0); let amp = 0.011 * t.tall * (0.4 + 2.2 * c * c);
+    let sweep = vec2f(sin(y * k + a) - sin(a), sin(y * k * 0.83 + b) - sin(b)) * amp - t.slope * (0.18 + 0.30 * c) * (1.0 - exp(-y / 0.7));
+    q += vec3f(sweep.x, 0.0, sweep.y);
     // Roots and the lowest twigs lie on the slope.
     q.y += dot(t.slope, q.xz) * mix(exp(-max(q.y, 0.0) / 0.45), 1.0, t.lying);
     return q;
@@ -35,6 +41,10 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     let t = trees[ii];
     let nn = oct_dec(n);
     let radius = uvrw.z;
+    if (sp.x >= 40u) { // an animal: the four numbers are its colour and its gloss
+        let q = vec3f(t.x, t.y, t.z) - g.cam + tree_point(t, p);
+        return VOut(view.vp * vec4f(q, 1.0), rot_y(nn, t.yaw), uvrw, (K_WOOD << 28u) | (sp.x << 20u) | (t.seed & 0xfffffu));
+    }
     let base = vec3f(t.x, t.y, t.z) - g.cam;
     // Twigs thinner than a fraction of a pixel fold onto their axis.
     let px = size_px(radius * t.wide, base + vec3f(0.0, p.y, 0.0));

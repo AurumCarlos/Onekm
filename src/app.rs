@@ -187,10 +187,18 @@ impl App {
         let feet = c.y - 1.68;
         let floor = if w.footing(p, feet) > w.ground(p) + 0.02 {
             if inside { 3 } else { 2 }
+        } else if w.maps.way[i][2] > 120 {
+            5
+        } else if w.maps.canopy.d[i] > 0.4 {
+            4
         } else if w.maps.path.d[i] < 0.0 || w.terrain.alluvium.d[i] > 0.5 {
             1
         } else {
             0
+        };
+        let herd = |lo: usize, hi: usize| {
+            let d = w.beasts.iter().filter(|b| b.kind >= lo && b.kind < hi).map(|b| b.pos.distance(c)).fold(f32::MAX, f32::min);
+            (-d / 45.0).exp()
         };
         let day = (self.env.hour - 6.0).min(20.0 - self.env.hour);
         Scene {
@@ -204,6 +212,9 @@ impl App {
             fire: if inside { smooth(9.0, 1.5, fire) } else { 0.0 },
             steps: if self.walk { (self.stride / 0.75) as u32 } else { 0 },
             floor,
+            sheep: herd(8, 11),
+            cows: herd(11, 13),
+            hamlet: (-w.places.get("church").map_or(400.0, |s| s.pos.distance(c)) / 260.0).exp(),
         }
     }
 

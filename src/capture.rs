@@ -256,6 +256,21 @@ pub fn things(v: &ViewArgs, names: &str, out: &Path, frames: u32) -> Result<()> 
     use crate::build::things::THINGS;
     let mut s = Studio::new(v, "still")?;
     let want: Vec<&str> = names.split(',').map(str::trim).collect();
+    for (k, name) in crate::beasts::NAMES.iter().enumerate() {
+        if !want.contains(name) && !want.contains(&"beasts") {
+            continue;
+        }
+        let Some(b) = s.world.beasts.iter().find(|b| b.kind == k).cloned() else {
+            println!("no {name} in this world");
+            continue;
+        };
+        let v = &s.lib.variants[s.lib.beasts + k];
+        let far = 0.35 + 2.0 * v.radius.max(v.height);
+        let d = Vec2::from_angle(b.yaw + 0.8);
+        let look = b.pos + Vec3::Y * v.height * 0.5;
+        let cam = Camera::look(look + Vec3::new(d.x * far, 0.35 * v.height + 0.05, d.y * far), look, 0.9);
+        s.still(&cam, frames, &out.join(format!("{}.png", name.replace([' ', ','], "_"))))?;
+    }
     for (k, x) in THINGS.iter().enumerate() {
         if !want.contains(&x.name) && names != "all" {
             continue;

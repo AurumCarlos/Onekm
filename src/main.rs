@@ -4,6 +4,7 @@ mod app;
 mod atmosphere;
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 mod audio;
+mod beasts;
 mod build;
 mod capture;
 mod gfx;

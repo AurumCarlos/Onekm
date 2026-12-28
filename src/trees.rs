@@ -94,6 +94,8 @@ pub struct Library {
     pub variants: Vec<Variant>,
     /// First variant of each species.
     pub first: Vec<usize>,
+    /// First variant that is an animal.
+    pub beasts: usize,
 }
 
 /// Leaves per shoot, as in `trees.wgsl`.
@@ -123,6 +125,8 @@ struct Chain {
 struct Grown {
     chains: Vec<Chain>,
     leaves: Vec<Shoot>,
+    /// For each stem, the directions of its main roots and their strength.
+    spurs: Vec<(Vec3, Vec<(f32, f32)>)>,
 }
 
 fn any_perp(d: Vec3) -> Vec3 {
@@ -192,7 +196,11 @@ fn side(s: &Spec, a: f32) -> f32 {
 
 /// 1 for a small tree held back under the canopy, 0 for one that has reached the light.
 fn waiting(s: &Spec) -> f32 {
-    if s.form == Form::Forest { 1.0 - smooth(0.25, 0.65, s.height / WOODS[s.species].height) } else { 0.0 }
+    match s.form {
+        Form::Forest => 1.0 - smooth(0.30, 0.68, s.height / WOODS[s.species].height),
+        Form::Sapling => 0.7,
+        _ => 0.0,
+    }
 }
 
 struct Nodes {
@@ -229,7 +237,10 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         };
         let d = Vec3::new(p2.x, (t - 0.5) * 1.6, p2.y).normalize_or_zero();
         let lob: f32 = 1.0 + lobes.iter().map(|(l, a)| a * d.dot(*l).max(0.0).powi(4)).sum::<f32>();
-        let rad = prof * lob * side(s, atan2(p2.y, p2.x));
+        // Shrubs have no outline to speak of: shoots run out wherever there was light.
+        let wild = if s.form == Form::Bush { 0.75 } else { lerp(0.22, 0.95, wait) };
+        let edge = 1.0 + wild * noise(puff.1 ^ 9, d.x * 1.9 + d.y * 1.3, d.z * 1.9 - d.y * 1.1);
+        let rad = prof * lob * edge * side(s, atan2(p2.y, p2.x));
         let q = p2.length();
         // Light keeps the shell denser than the core.
         if q > rad || rng.f() > 0.22 + 0.78 * (q / rad.max(0.01)).powi(2).max(t * t) {
@@ -580,28 +591,32 @@ fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
     for (foot, r) in feet {
         let n = 4 + rng.below(4);
         let turn = rng.f() * TAU;
+        let mut spurs = vec![];
         for k in 0..n {
-            let a = turn + (k as f32 + 0.45 * rng.signed()) / n as f32 * TAU;
-            let len = r * rng.range(3.0, 8.0) + 0.25;
-            let big = r * rng.range(0.26, 0.44);
+            let a = turn + (k as f32 + 0.6 * rng.signed()) / n as f32 * TAU;
+            let strong = rng.range(0.35, 1.0);
+            // The trunk swells toward each root, and the root leaves it at ground level.
+            spurs.push((a, strong));
+            let len = r * rng.range(3.5, 9.0) * (0.5 + 0.5 * strong) + 0.25;
+            let big = r * (0.16 + 0.24 * strong);
             let mut dir = flat(a);
-            let mut p = foot + dir * r * 0.30 + Vec3::Y * r * 1.15;
-            let m = 11;
-            let mut c = vec![(p, big)];
-            let sink = rng.range(0.7, 1.35);
+            let mut p = foot + dir * r * 0.75;
+            let m = 13;
+            let mut c = vec![(p + Vec3::Y * r * 0.25, big)];
+            let bump = (rng.range(3.0, 7.0), rng.f() * TAU);
             for j in 1..=m {
                 let t = j as f32 / m as f32;
-                dir = (dir + flat(rng.f() * TAU) * 0.22).normalize();
+                dir = (dir + flat(rng.f() * TAU) * 0.26).normalize();
                 p += dir * len / m as f32;
-                let rad = big * pow(1.0 - t, 0.75) + 0.004;
-                let out = (p - foot).length() / r;
-                // Buttress at the trunk, then half buried, then gone.
-                p.y = r * 1.5 * exp(-(out - 0.3).max(0.0) * 1.25) + rad * (0.35 - sink * smooth(0.35, 1.0, t) * 1.8)
-                    + 0.012 * sin(t * 13.0 + a * 5.0);
+                let rad = big * pow(1.0 - t, 0.7) + 0.004;
+                // Two thirds buried from the start; it dives, and sometimes shows its back again.
+                let show = 0.10 - 0.55 * smooth(0.15, 1.0, t) + 0.38 * sin(t * bump.0 + bump.1);
+                p.y = r * 0.5 * exp(-t * len / (0.55 * r)) + rad * show.min(0.45) - 0.02 * t;
                 c.push((p, rad));
             }
             g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: false });
         }
+        g.spurs.push((foot, spurs));
     }
 }
 
@@ -685,6 +700,11 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
             cuts.push((thr.next().unwrap(), idx.len() as u32));
         }
         let stem = c.tissue == Tissue::Bark && r > 0.045 && c.pts[0].0.y < 0.02 && c.pts.len() > 5 && !lying;
+        let spurs: &[(f32, f32)] = g
+            .spurs
+            .iter()
+            .find(|(f, _)| stem && f.distance_squared(c.pts[0].0) < 1e-6)
+            .map_or(&[], |(_, v)| v.as_slice());
         // Close trees get rows a hand apart, so that burrs, flutes and cavities have a shape.
         let mut pts: Vec<(Vec3, f32)> = vec![];
         for q in c.pts.windows(2) {
@@ -736,7 +756,18 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
                     + 0.022 * noise(s.seed as u32 ^ 3, an * 2.0, y * 2.2);
                 if stem {
                     let foot = exp(-y / (0.16 + 1.1 * s.bole));
-                    f += foot * (0.42 + 0.34 * sin(an * fl + ph[2]) + 0.12 * sin(an * (fl + 2.0) + ph[0]));
+                    if spurs.is_empty() {
+                        f += foot * (0.42 + 0.34 * sin(an * fl + ph[2]) + 0.12 * sin(an * (fl + 2.0) + ph[0]));
+                    } else {
+                        let dir = sd * cos(an) + bi * sin(an);
+                        let world = atan2(dir.z, dir.x);
+                        let low = 0.75 * exp(-y.max(0.0) / (0.05 + 0.42 * s.bole)) + 0.30 * foot;
+                        f += 0.16 * foot;
+                        for (a, strong) in spurs {
+                            let da = (world - a + 9.0 * TAU + TAU * 0.5).rem_euclid(TAU) - TAU * 0.5;
+                            f += low * strong * exp(-(da / 0.36).powi(2));
+                        }
+                    }
                     for (ba, by, bs) in &burrs {
                         let da = (an - ba + 9.0 * TAU + TAU * 0.5).rem_euclid(TAU) - TAU * 0.5;
                         let q = (da * rad).powi(2) + (y - by).powi(2);
@@ -899,7 +930,7 @@ fn stock(species: usize) -> &'static [Form] {
         flora::ASH => &[Forest, Forest, Open, Sapling],
         flora::APPLE | flora::WALNUT => &[Open, Open],
         flora::MAPLE | flora::CHERRY => &[Forest, Coppice, Sapling],
-        _ => &[Bush, Bush, Bush],
+        _ => &[Bush, Bush, Bush, Bush],
     }
 }
 
@@ -911,6 +942,14 @@ pub fn grow_library() -> Library {
         lib.first.push(specs.len());
         for (k, f) in stock(sp).iter().enumerate() {
             specs.push(typical(sp, *f, &mut Rng::new(0x7ee5, (sp * 64 + k) as u64)));
+        }
+        if stock(sp).contains(&Form::Forest) {
+            for k in 0..3 {
+                let mut s = typical(sp, Form::Forest, &mut Rng::new(0x7ee5, (sp * 64 + 40 + k) as u64));
+                let f = [0.30, 0.42, 0.52][k];
+                (s.height, s.radius, s.base, s.bole) = (s.height * f, s.radius * (f + 0.12), s.base * f, s.bole * f * 0.9);
+                specs.push(s);
+            }
         }
     }
     lib.first.push(specs.len());
@@ -925,14 +964,20 @@ pub fn grow_library() -> Library {
         lib.leaves.extend(m.leaves);
         lib.variants.push(var);
     }
+    crate::beasts::stock(&mut lib);
     lib
 }
 
 impl Library {
     /// The variant closest to a wanted form; `pick` chooses among equals.
-    pub fn choose(&self, species: usize, form: Form, pick: u32) -> usize {
+    pub fn choose(&self, species: usize, form: Form, height: f32, pick: u32) -> usize {
         let all = self.first[species]..self.first[species + 1];
-        let same: Vec<usize> = all.clone().filter(|&i| self.variants[i].form == form as u8).collect();
+        let mut same: Vec<usize> = all.clone().filter(|&i| self.variants[i].form == form as u8).collect();
+        // Trees held back in the shade are not small copies of the tall ones.
+        let short = |h: f32| h < 0.58 * WOODS[species].height;
+        if form == Form::Forest && same.iter().any(|&i| short(self.variants[i].height) == short(height)) {
+            same.retain(|&i| short(self.variants[i].height) == short(height));
+        }
         if !same.is_empty() {
             return same[pick as usize % same.len()];
         }

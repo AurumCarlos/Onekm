@@ -543,6 +543,11 @@ struct Out { @location(0) hdr: vec4f }
         } }
         case K_PART: { if (GROUP == 1u) { s = part_surface(parts[low], wp, ng, fp, ma.z + 0.35 * exp(-max(wp.y - hg, 0.0) * 1.4) - 0.1, inside, low); } }
         case K_WOOD: { if (GROUP == 2u) {
+            if (((low >> 20u) & 0xffu) >= 40u) { // coat: fine hair over the painted colour
+                let sp = ((low >> 20u) & 0xffu) - 40u; let curl = select(1.0, 0.0, sp >= 8u && sp <= 10u); let small = select(1.0, 3.0, sp >= 5u && sp <= 7u);
+                let h1 = fbm3(wp * vec3f(1.0, mix(1.0, 0.35, curl), 1.0), mix(38.0, 120.0, curl) * small, mix(0.0085, 0.0022, curl) / small, 6u, fp, 171u); let fur = smoothstep(0.35, 0.8, aux.w);
+                s = Surf(max(aux.xyz, vec3f(0.006)) * (1.0 + fur * mix(28.0, 110.0, curl) * small * h1.w), aux.w, bump(ng, h1.xyz * fur), 0.0, vec3f(0.0), 0.0, sat(1.0 + fur * 30.0 * h1.w), 0.04); break;
+            }
             let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu)); let tissue = u32(aux.y * 0.5 + 0.001);
             if (tissue == 0u) {
                 s = bark_surface(sp, r, aux, ng, fp);
@@ -628,7 +633,7 @@ struct Out { @location(0) hdr: vec4f }
         // the ground sends back is a soft fill tinted by leaves.
         let d = g.sky_dir.xyz; let open = mix(sky_open(rel, ng * sign(dot(ng, v)), fc.xy), 1.0, inside);
         // Under the crowns the light has met leaves on its way, and lost most of its blue.
-        let sieve = mix(vec3f(1.0), vec3f(0.98, 1.10, 0.56), sat((1.0 - under) * 1.25));
+        let sieve = mix(vec3f(1.0), vec3f(1.04, 1.07, 0.54), sat((1.0 - under) * 1.9));
         let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0 * sieve; let nd = dot(s.n, d);
         let crease = mix(vec3f(1.0), mb, 0.55);
         c += dif * sky * open * indoor * crease * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
@@ -637,15 +642,15 @@ struct Out { @location(0) hdr: vec4f }
         c += dif * fill * indoor * mb;
     } else {
         sky_vis *= under;
-        c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(0.98, 1.10, 0.56), sat((1.0 - under) * 1.25)) * sky_vis * mb;
+        c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.04, 1.07, 0.54), sat((1.0 - under) * 1.9)) * sky_vis * mb;
         if (leafy) { c += dif * ambient(-s.n) * s.trans * 0.5 * sky_vis * ao; }
         c += dif * (1.0 - under) * (g.sky_up * 0.07 + g.sun_col * max(g.sun.y, 0.0) * 0.008) * vec3f(1.05, 1.0, 0.55) * indoor * mb;
     }
     let rd = reflect(-v, s.n); let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(1.0 - sat(dot(s.n, v)), 5.0);
     let env = mix(mix(sky_clear(normalize(rd + vec3f(0.0, 0.02, 0.0))), ambient(rd), smoothstep(0.1, 0.6, s.rough)), g.sky_ground, smoothstep(0.05, -0.15, rd.y));
     // Rough and leafy things seen at a low angle mirror their neighbours, not the sky.
-    let veil = select(1.0, 0.30, kind == K_WOOD || kind == K_LEAF || kind == K_PLANT || kind == K_LITTER || kind == K_BLADE || kind == K_TERRAIN && s.rough > 0.2);
-    c += env * fr * veil * indoor * mix(0.15, 1.0, under) * ao * (1.0 - 0.6 * s.rough);
+    let veil = select(1.0, 0.24, kind == K_WOOD || kind == K_LEAF || kind == K_PLANT || kind == K_LITTER || kind == K_BLADE || kind == K_TERRAIN && s.rough > 0.2);
+    c += env * mix(vec3f(1.0), vec3f(1.0, 1.02, 0.60), sat((1.0 - under) * 1.6)) * fr * veil * indoor * mix(0.15, 1.0, under) * ao * (1.0 - 0.6 * s.rough);
     for (var i = 0u; i < g.nlights; i++) {
         let l = g.lights[i]; let d = l.pos - rel; let d2 = dot(d, d);
         if (d2 > l.radius * l.radius) { continue; }
@@ -663,6 +668,12 @@ struct Out { @location(0) hdr: vec4f }
     }
     let mist = g.quality > 2u && g.sun_col.x > 1e-3 && inside < 0.5 && kind != K_FAR;
     var lit = 1.0; if (mist) { lit = shafts(rel, fc.xy); }
-    c = apply_fog(c, rel, lit) + g.sky_side * 0.30 * rain(-v, dist);
+    // Mist under the crowns only glows with the light that reaches it.
+    var gloom = 0.0;
+    if (g.quality > 0u && inside < 0.5) {
+        for (var i = 0; i < 3; i++) { let q = wp - rel * (1.0 - min(1.0, 50.0 / dist) * (0.15 + 0.35 * f32(i))); let m1 = map_at(q.xz, 1u).z;
+            gloom += m1 * (1.0 - smoothstep(0.5, 1.1, (q.y - terrain_hg(q.xz).x) / max(map_at(q.xz, 4u).w * 40.0, 2.0))) / 3.0; }
+    }
+    let veil_ = apply_fog(vec3f(0.0), rel, lit * (1.0 - 0.5 * gloom)); c = apply_fog(c, rel, 0.0) - apply_fog(vec3f(0.0), rel, 0.0) + veil_ * (1.0 - 0.50 * gloom) + g.sky_side * 0.30 * rain(-v, dist);
     return Out(vec4f(max(c, vec3f(0.0)), 1.0));
 }

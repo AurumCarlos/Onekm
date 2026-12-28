@@ -478,7 +478,7 @@ const MODULES: [(&str, &[&str]); 12] = [
     ("cull", &["common", "view", "cull"]),
     ("scatter", &["common", "cover", "groundcover", "scatter"]),
     ("exposure", &["common", "exposure"]),
-    ("fauna", &["common", "view", "gout", "fauna"]),
+    ("fauna", &["common", "view", "gout", "leafshape", "fauna"]),
 ];
 
 /// One shader module, joined from its files.
@@ -675,7 +675,7 @@ impl Renderer {
         let globals = empty("globals", size_of::<Globals>() as u64, U::UNIFORM);
         let views = empty("views", VIEW_STRIDE * (1 + CASCADES + SKY_MAPS) as u64, U::UNIFORM);
         let parts = buf("parts", bytemuck::cast_slice(&w.parts), U::STORAGE);
-        let trees_buf = empty("trees", (w.trees.len() as u64 + 16) * 7 * size_of::<GpuTree>() as u64, U::STORAGE);
+        let trees_buf = empty("trees", (w.trees.len() + w.beasts.len() + 16) as u64 * 7 * size_of::<GpuTree>() as u64, U::STORAGE);
         // The library, then room for the trees grown one by one.
         let pool_start = [lib.verts.len() as u64, lib.idx.len() as u64, lib.leaves.len() as u64];
         let room = q.unique_max as u64;
@@ -1135,6 +1135,36 @@ impl Renderer {
             let id = if own.is_some() { 1 << 31 | k as u64 } else { t.variant as u64 };
             let key = id << 16 | (step.min(63) as u64) << 8 | (cut as u64) << 3 | detail as u64;
             keyed.push((key, gt));
+        }
+        // Animals travel with the trees: no leaves, one level of detail, laid along the slope.
+        for b in &w.beasts {
+            let id = lib.beasts + b.kind;
+            let v = &lib.variants[id];
+            let rel = b.pos - cam + Vec3::Y * v.height * 0.5 * b.size;
+            let r = (v.height + v.radius) * b.size;
+            let size = r * if ortho > 0.0 { 1.0 / ortho } else { px / rel.length().max(0.4) };
+            if !seen(pl, rel, r) || size < 1.5 {
+                continue;
+            }
+            let gt = GpuTree {
+                pos: b.pos.to_array(),
+                scale: b.size,
+                yaw: -b.yaw,
+                seed: b.kind as u32,
+                variant: 0,
+                lod: 0.0,
+                grow: 1.0,
+                species: v.species as f32,
+                height: v.height * b.size,
+                radius: v.radius * b.size,
+                wide: b.size,
+                phase: 0.0,
+                lean: [0.0; 2],
+                slope: b.slope.to_array(),
+                lying: 1.0,
+                bend: 0.0,
+            };
+            keyed.push(((id as u64) << 16, gt));
         }
         keyed.sort_by_key(|k| k.0);
         let mut out: Vec<TreeDraw> = vec![];
@@ -2079,8 +2109,8 @@ impl Layouts {
     }
 }
 
-/// Butterflies, bees, crawling insects and birds, in the order fauna.wgsl expects.
-const FAUNA: u32 = 1088 + 288;
+/// Butterflies, bees, crawling insects, birds and falling leaves, in the order fauna.wgsl expects.
+const FAUNA: u32 = 1088 + 288 + 576;
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl Pipes {

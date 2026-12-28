@@ -132,6 +132,7 @@ pub const THINGS: &[Thing] = &[
     Thing { name: "nest box", r: 0.4, site: WOOD, rate: 0.6, build: nest_box },
     Thing { name: "walking stick", r: 0.5, site: FOOT, rate: 0.4, build: walking_stick },
     Thing { name: "lost cap", r: 0.3, site: FOOT, rate: 0.3, build: lost_cap },
+    Thing { name: "spider's web", r: 0.6, site: 0, rate: 1.6, build: web },
     Thing { name: "ants' nest", r: 0.9, site: WOOD, rate: 1.0, build: ant_hill },
     Thing { name: "badger sett", r: 2.2, site: WOOD | FAR, rate: 0.9, build: sett },
     Thing { name: "boar wallow", r: 1.8, site: WOOD | WET, rate: 1.4, build: wallow },
@@ -1993,6 +1994,60 @@ fn feathers(k: &mut Kit, t: &Terrain) {
         signal(k, v3(x, y, z), q, v3(l, 0.0006, l * 0.24), c);
     }
 }
+/// An orb web between two dead stems, heavy with the morning mist.
+fn web(k: &mut Kit, t: &Terrain) {
+    let (a, b) = (gy(k, t, -0.33, 0.0), gy(k, t, 0.33, 0.0));
+    let c = v3(0.0, (a + b) * 0.5 + 0.82, 0.0);
+    for (x, g) in [(-0.33f32, a), (0.33, b)] {
+        let (l1, l2) = (k.rng.signed() * 0.05, k.rng.signed() * 0.07);
+        let mid = v3(x * 0.98, g + 0.65, l1);
+        k.rod(mat::OLD_WOOD, v3(x * 1.1, g - 0.1, 0.0), mid, 0.0055);
+        k.rod(mat::OLD_WOOD, mid, v3(x * 0.90, g + 1.28, l2), 0.0035);
+        for j in 0..5 {
+            let y = 0.35 + 0.18 * j as f32;
+            let s = if k.rng.chance(0.5) { 1.0 } else { -1.0 };
+            let e = v3(x * 1.0 + x.signum() * 0.10, g + y + 0.10, s * k.rng.range(0.05, 0.16));
+            k.rod(mat::OLD_WOOD, v3(x, g + y, l1 * 0.6), e, 0.0018);
+        }
+    }
+    let n = 17;
+    let spoke = |j: usize, r: f32| {
+        let an = j as f32 / n as f32 * TAU + 0.10 * sin(j as f32 * 7.0);
+        // Threads sag a little under the dew.
+        c + v3(cos(an) * r, sin(an) * r * 1.06 - 0.05 * r * r, 0.010 * sin(an * 2.0))
+    };
+    for j in 0..n {
+        let an = j as f32 / n as f32 * TAU;
+        let out = 0.31 / cos(an).abs().max(0.80);
+        k.rod(mat::BONE, c, spoke(j, out), 0.00035);
+    }
+    let rings = 15;
+    for q in 0..rings {
+        let r = 0.045 + 0.0145 * q as f32;
+        for j in 0..n {
+            let (p, e) = (spoke(j, r + 0.0145 * j as f32 / n as f32), spoke((j + 1) % n, r + 0.0145 * (j + 1) as f32 / n as f32));
+            let m = (p + e) * 0.5 - Vec3::Y * 0.0018;
+            k.rod(mat::BONE, p, m, 0.00028);
+            k.rod(mat::BONE, m, e, 0.00028);
+            if k.rng.chance(0.75) {
+                let d = p.lerp(e, k.rng.f());
+                let s = k.rng.range(0.0006, 0.0013);
+                k.put(shape::ROCK, mat::BOTTLE, d, Quat::IDENTITY, v3(s, s, s)).p0 = 0.0;
+            }
+        }
+    }
+    // The garden spider waits head down at the hub.
+    for (o, s) in [(v3(0.0, 0.006, 0.006), v3(0.0055, 0.0075, 0.0055)), (v3(0.0, -0.004, 0.005), v3(0.003, 0.0038, 0.003))] {
+        k.put(shape::ROCK, mat::RUST, c + o, Quat::IDENTITY, s).p0 = 0.1;
+    }
+    for j in 0..8 {
+        let s = if j < 4 { 1.0f32 } else { -1.0 };
+        let an = (j % 4) as f32 * 0.62 - 0.95;
+        let knee = c + v3(s * 0.009 * cos(an), 0.009 * sin(an), 0.011);
+        k.rod(mat::RUST, c + v3(0.0, -0.001, 0.005), knee, 0.0005);
+        k.rod(mat::RUST, knee, c + v3(s * 0.019 * cos(an), 0.019 * sin(an), 0.001), 0.0004);
+    }
+}
 fn antler(k: &mut Kit, t: &Terrain) {
     let g = gy(k, t, 0.0, 0.0) + 0.03;
     let mut a = v3(-0.12, g, 0.0);
@@ -2401,7 +2456,8 @@ pub fn blazes(seed: u64, paths: &[Path], trees: &[crate::world::Tree], out: &mut
                 continue;
             };
             let h = 1.45 + 0.2 * rng.signed();
-            let c = t.pos + Vec3::new(t.lean.x * h, h, t.lean.y * h);
+            let off = t.axis(h);
+            let c = t.pos + Vec3::new(off.x, h, off.y);
             let to = from - Vec2::new(c.x, c.z);
             let yaw = to.x.atan2(to.y);
             let r = t.bole * 0.99;

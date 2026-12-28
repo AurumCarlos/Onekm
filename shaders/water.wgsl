@@ -67,6 +67,11 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     under += inscatter * (1.0 - exp(-thick * 1.3));
     // Reflection: march the depth buffer, fall back to the sky.
     let rd = reflect(vd, n); var refl = sky_full(normalize(vec3f(rd.x, max(rd.y, 0.01), rd.z)), 3u);
+    // Trees out of the picture still stand between the water and the sky.
+    var wall = 0.0;
+    for (var i = 1; i <= 4; i++) { let s = f32(i * i) * 2.6; let q = p + rd.xz * s; let top = terrain_hg(q).x + map_at(q, 4u).w * 40.0;
+        wall = max(wall, map_at(q, 1u).z * smoothstep(-1.5, 3.0, top - (lv.x + rd.y * s))); }
+    refl = mix(refl, (g.sky_side * 0.30 + g.sun_col * 0.012) * vec3f(0.42, 0.50, 0.20), 0.88 * wall);
     refl *= mix(0.55, 1.0, smoothstep(0.0, 0.35, rd.y));
     var t = 0.25 + 0.4 * u01(hash2(vec2i(v.pos.xy), u32(g.frame)));
     let steps = select(12, 28, g.quality > 1u);
@@ -87,9 +92,11 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     c += min(g.sun_col * sun_vis * a2 / (PI * dd * dd) * 0.25 * fr * 4.0 * sat(g.sun.y * 8.0), vec3f(40.0));
     // Foam rides steep reaches and gathers along the edges.
     let fo = noise2((p - flow * fract(g.time * 0.25) * 4.0) * 3.0, 621u) + 0.5 * noise2((p - flow * fract(g.time * 0.25 + 0.5) * 4.0) * 9.0, 622u) + 0.35 * noise2(p * 40.0 - flow * g.time * 12.0, 623u) * vis(40.0, fp);
-    let want = smoothstep(0.035, 0.16, steep) + 0.55 * smoothstep(0.12, 0.01, depth0) * smoothstep(0.02, 0.05, steep);
+    let want = smoothstep(0.06, 0.30, min(steep, 0.22)) + 0.55 * smoothstep(0.12, 0.01, depth0) * smoothstep(0.02, 0.05, steep);
     let foam = smoothstep(0.35, 0.8, fo + want * 1.1 - 0.35) * sat(want * 1.6);
-    c = mix(c, (g.sun_col * sun_vis * sat(g.sun.y) / PI + g.sky_up) * 0.62, foam * 0.75);
+    // Under the alders the sun hardly reaches it.
+    let shade = 1.0 - 0.85 * smoothstep(0.1, 0.7, map_at(p, 1u).z);
+    c = mix(c, (g.sun_col * sun_vis * shade * sat(g.sun.y) / PI + g.sky_up * mix(0.35, 1.0, shade)) * 0.42, foam * 0.6);
     // Fade in over the first centimetre so the waterline is not a hard cut.
     let edge = smoothstep(0.0, 0.03, thick * max(-vd.y, 0.15));
     let bare = textureSampleLevel(t_scene, s_lin, uv, 0.0).rgb;

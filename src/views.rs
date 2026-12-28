@@ -106,7 +106,16 @@ pub fn find(
         taken.push(p);
         out.insert(name, Place { pos: at(p, 1.62), look: at(p + d * 11.0, 0.9) });
     };
-    let deep = |i: usize| smooth(0.55, 0.85, maps.canopy.d[i]) * 4.0 - 5.0 * t.scree.d[i] - 5.0 * t.rock.d[i] - if maps.path.d[i] < 4.0 { 3.0 } else { 0.0 };
+    // Deep in the wood: covered here and all around, far from water and houses.
+    let cover = |i: usize| {
+        let p = t.h.pos(i);
+        (0..8).fold(maps.canopy.d[i], |m, k| {
+            let a = k as f32 * 0.785;
+            m.min(maps.canopy.d[t.h.index(p + Vec2::new(cos(a), sin(a)) * 11.0)])
+        })
+    };
+    let deep = |i: usize| smooth(0.35, 0.75, cover(i)) * 5.0 + 2.0 * smooth(4.0, 14.0, t.water_dist.d[i])
+        + 3.0 * smooth(60.0, 130.0, t.h.pos(i).distance(centre)) - 5.0 * t.scree.d[i] - 5.0 * t.rock.d[i] - if maps.path.d[i] < 4.0 { 3.0 } else { 0.0 };
     let north = |p: Vec2| t.h.gradient(p).y;
     wood("wood_old", &|i, p| deep(i) - 4.0 * t.h.slope(p));
     wood("wood_north", &|i, p| deep(i) + 3.0 * north(p).clamp(-0.5, 0.5));

@@ -254,32 +254,47 @@ fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
         let scar = smoothstep(0.42, 0.55, noise3d(vec3f(p.x * 4.0, y * 5.5, p.z * 4.0), 138u).w); c = mix(c, vec3f(0.05, 0.045, 0.04), scar * old);
         c = mix(c, vec3f(0.075, 0.065, 0.055) * (0.6 + di.h), crag); gr = b.xyz * vec3f(1.0, 0.3, 1.0) + (tang * di.dt + up * di.dy) * 0.012 * crag;
         c *= 1.0 + 40.0 * b.w + 0.15 * big; c = mix(vec3f(0.20, 0.115, 0.075), c, smoothstep(0.012, 0.045, rad)); ro = 0.62; occ = 1.0 - 0.5 * crag * (1.0 - di.h);
-    } else { // furrowed: 2 lattice of ridges, 3 plates, 4 strips
+    } else if (look.w < 3.5 && look.w > 2.5) { // plates: long scales with dark seams, flaking in layers
+        let wide = clamp(0.010 + 0.20 * rad, 0.010, 0.050); let v1 = vis(1.2 / wide, fp); let fold = noise3d(vec3f(p.x, y * 0.5, p.z) / wide * 0.45, 139u);
+        let n_ = max(floor(2.0 * PI * rad / wide), 3.0); let fold2 = noise3d(vec3f(p.x, y * 0.6, p.z) / wide * 1.6, 142u); let q = cells(vec2f(turn * n_ + 0.8 * fold.w + 0.30 * fold2.w, y / (wide * mix(1.7, 3.6, sat(0.5 + big))) + 0.5 * fold.x + 0.30 * fold2.x * 0.5), 136u, 1.0); let r = u01x4(q.h);
+        let gap = (q.d2 - q.d1) * (0.8 + 0.5 * r.x); let h = smoothstep(0.0, 0.16 + 0.30 * r.w, gap + 0.10 * fold2.w); let deep = wide * 0.16 * old;
+        // Each scale is a stack of thin leaves with ragged edges.
+        let lay = noise3d(vec3f(p.x, y * 0.45, p.z) / wide * 1.7, 140u); let step_ = crease3(vec3f(p.x, y * 0.5, p.z), 55.0, 0.0040, 5u, fp, 141u); let fi = fbm3(vec3f(p.x, y * 0.5, p.z), 120.0, 0.0018, 4u, fp, 138u); let gt = grit(p, fp, 143u);
+        let tone = 0.78 + 0.44 * r.y + 0.22 * lay.w;
+        c *= mix(1.0, mix(0.70, mix(0.42, 1.10, h) * tone, v1), 0.35 + 0.65 * old) * (1.0 + 45.0 * step_.w) * (1.0 + 50.0 * fi.w) * (1.0 + 0.4 * gt.tone) * (1.0 + 0.25 * big);
+        c = mix(c, vec3f(0.26, 0.245, 0.215), 0.45 * h * smoothstep(0.35, 0.9, r.z + 0.5 * lay.w) * old);
+        if (sp == 16u) { c = mix(c, vec3f(0.40, 0.180, 0.078) * (0.55 + 0.55 * h) * tone, smoothstep(3.0, 9.0, aux.w) * 0.85); }
+        let slope = (1.0 - h) * smoothstep(0.0, 0.08, gap); let dir = normalize(q.dir + vec2f(1e-4, 0.0));
+        gr = -(tang * dir.x + up * dir.y * 0.5) * slope * deep / wide * 5.0 * v1 + (fi.xyz + step_.xyz * 1.2 + gt.gr) * mix(0.5, 1.0, old);
+        occ = mix(1.0, 0.40 + 0.60 * h, v1 * old);
+    } else { // furrowed: 2 lattice of ridges, 4 strips
         let plates = step(2.5, look.w) * step(look.w, 3.5); let strips = step(3.5, look.w);
         let wide = mix(clamp(0.012 + 0.16 * rad, 0.010, 0.055), 0.011, strips); let long_ = wide * mix(mix(5.2, 3.0, plates), 14.0, strips);
         let a = ridges(turn + select(0.0, y * 0.05, sp == 0u), p, y, rad, wide, long_, 136u); let v1 = vis(1.4 / wide, fp);
         // Cross cracks cut ridges into plates.
-        let q = noise3d(vec3f(p.x / wide * 0.7, y / wide * mix(0.42, 0.55, plates), p.z / wide * 0.7), 139u); let cut = (1.0 - smoothstep(0.03, 0.16, abs(q.w))) * mix(0.55, 0.95, plates) * (1.0 - strips);
+        let q = noise3d(vec3f(p.x / wide * 0.7, y / wide * mix(0.42, 0.55, plates), p.z / wide * 0.7), 139u); let cut = (1.0 - smoothstep(0.03, 0.16, abs(q.w))) * mix(0.16, 0.95, plates) * (1.0 - strips);
         // Furrows are deep in places, nearly healed in others.
-        let heal = smoothstep(-0.25, 0.45, noise3d(vec3f(p.x / wide * 0.23, y / wide * 0.10, p.z / wide * 0.23), 156u).w); let h = mix(a.h, 0.55 + 0.35 * a.h, 0.75 * heal) * (1.0 - cut * smoothstep(0.3, 0.8, a.h)); let deep = wide * mix(0.30, 0.18, plates) * old;
+        let heal = smoothstep(-0.25, 0.45, noise3d(vec3f(p.x / wide * 0.23, y / wide * 0.10, p.z / wide * 0.23), 156u).w); let sub = ridges(turn, p, y, rad, wide * 0.45, long_ * 0.38, 148u); let h = mix(mix(0.30, 1.0, a.h) * mix(0.70, 1.0, sub.h), 0.62 + 0.20 * a.h + 0.18 * sub.h, 0.80 * heal) * (1.0 - cut * smoothstep(0.3, 0.8, a.h)); let deep = wide * mix(0.30, 0.18, plates) * old;
         // Fibres, flakes and grit on the plates.
         let fi = fbm3(vec3f(p.x, y * 0.22, p.z), 95.0, 0.0024, 5u, fp, 138u); let fl = crease3(vec3f(p.x, y * 0.4, p.z), 48.0, 0.0050, 6u, fp, 140u); let gt = grit(p, fp, 141u);
         // Too far to see the furrows, the bark keeps their mean darkness and their broad bands.
         let band_ = ridges(turn, p, y, rad, wide * 3.2, long_ * 3.0, 146u); let v2 = vis(0.45 / wide, fp);
-        let top = mix(0.62, 0.22 + 0.92 * smoothstep(0.0, 0.85, h), v1) * mix(1.0, 0.72 + 0.42 * band_.h, v2);
+        let top = mix(0.62, 0.16 + 1.0 * smoothstep(0.05, 1.0, h), v1) * mix(1.0, 0.72 + 0.42 * band_.h, v2);
         let top_ = mix(1.0, top, 0.35 + 0.65 * old);
         c *= top_ * (1.0 + 58.0 * fi.w) * (1.0 + 40.0 * fl.w) * (1.0 + 0.45 * gt.tone) * (1.0 + 0.28 * big);
         c = mix(c, vec3f(0.30, 0.285, 0.245), 0.42 * smoothstep(0.55, 0.95, h) * smoothstep(-0.1, 0.45, big) * old);
         if (sp == 16u) { c = mix(c, vec3f(0.42, 0.185, 0.075) * (0.8 + 0.5 * h), smoothstep(3.5, 9.0, aux.w) * 0.8); }
-        gr = (tang * a.dt + up * a.dy) * deep * v1 + up * (q.y / wide * 0.42 * -sign(q.w)) * deep * 0.5 * cut * v1 + (fi.xyz + fl.xyz * 1.1 + gt.gr * 1.1) * mix(0.5, 1.0, old);
+        gr = (tang * (a.dt + 0.40 * sub.dt) + up * (a.dy + 0.40 * sub.dy)) * deep * (1.0 - 0.6 * heal) * v1 + up * (q.y / wide * 0.42 * -sign(q.w)) * deep * 0.5 * cut * v1 + (fi.xyz + fl.xyz * 1.1 + gt.gr * 1.1) * mix(0.5, 1.0, old);
         occ = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, h), v1 * old);
     }
+    // Even poles as thick as a wrist wear algae and crusts.
+    let worn = smoothstep(0.010, 0.045, rad);
     // Years of rain: dark runs below the forks, a green film on the damp side, pale crusts on the dry one.
     let run = smoothstep(0.02, 0.50, noise3d(vec3f(p.x * 7.0, y * 0.45, p.z * 7.0), 152u).w + 0.35 * big);
     let damp_side = sat(0.45 - 0.6 * ng.z + 0.25 * exp(-aux.w * 0.35)); let film = smoothstep(0.10, 0.60, 0.75 * damp_side + 0.7 * noise3d(vec3f(p.x * 1.9, y * 0.7, p.z * 1.9), 153u).w - 0.12);
     let crust = smoothstep(0.18, 0.42, noise3d(vec3f(p.x, y, p.z) * 5.3, 154u).w + 0.25 * noise3d(vec3f(p.x, y, p.z) * 17.0, 155u).w - 0.30 * damp_side);
-    c = mix(c, vec3f(0.30, 0.31, 0.275), crust * old * select(0.34, 0.10, sp == 4u));
-    c *= 1.0 - select(0.48, 0.30, sp == 4u) * run * old; c = mix(c, vec3f(0.092, 0.108, 0.048) * (0.7 + 0.6 * (big + 0.5)), film * old * select(0.62, 0.35, sp == 4u));
+    c = mix(c, vec3f(0.30, 0.31, 0.275), crust * worn * select(0.40, 0.10, sp == 4u));
+    c *= 1.0 - select(0.48, 0.30, sp == 4u) * run * worn; c = mix(c, vec3f(0.092, 0.108, 0.048) * (0.7 + 0.6 * (big + 0.5)), film * worn * select(0.62, 0.35, sp == 4u));
     // Young wood is thin-skinned and warm brown.
     let young = 1.0 - smoothstep(0.006, 0.03, rad);
     if (look.w > 1.5 || look.w < 0.5) { c = mix(c, vec3f(0.135, 0.098, 0.066) * (0.8 + 0.5 * seed.w), young * 0.7); }

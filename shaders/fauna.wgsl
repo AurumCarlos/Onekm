@@ -52,12 +52,33 @@ fn pose(kind: u32, i: u32, h0: u32, base: vec2f, m: Ground, dt: f32) -> Beast {
     return r;
 }
 
+// A leaf on its way down, in cells of two metres. Most cells are empty most of the time.
+fn falling(vi: u32, i: u32) -> VOut {
+    var o: VOut; o.pos = vec4f(0.0, 0.0, -1.0, 1.0); if (vi >= 6u) { return o; }
+    let cell = cell_of(i, 24u, 2.0); let h1 = u01x4(hash2(cell, g.seed ^ 4001u));
+    let turn = g.time / (9.0 + 7.0 * h1.x) + h1.y * 9.0; let run = floor(turn); let f = fract(turn);
+    let h0 = hash_u(hash2(cell, g.seed ^ 4002u) ^ (u32(run) * 7919u)); let h = u01x4(h0); let k = u01x4(hash_u(h0 ^ 9u));
+    let base = (vec2f(cell) + h.xy) * 2.0; if (max(abs(base.x), abs(base.y)) > 495.0) { return o; }
+    let m = ground_at(base); if (h.z > (0.10 + 0.14 * g.wind) * smoothstep(0.15, 0.6, m.canopy)) { return o; }
+    // Side-slipping swings, wider for the broad leaves.
+    let t = g.time; let sw = 2.0 + 1.4 * k.x; let top = 7.5; let y = top * (1.0 - f);
+    let c = vec3f(base.x + 0.22 * sin(t * sw + k.y * 6.0) + 0.9 * g.wind * f, terrain_h_fast(base) + y + 0.05 * sin(t * sw * 2.0) , base.y + 0.18 * cos(t * sw * 0.8 + k.z * 6.0) + 0.4 * g.wind * f);
+    var sp = array<u32, 4>(0u, 3u, 1u, 4u)[u32(k.w * 3.99)]; if (m.lime > 0.5) { sp = select(2u, 8u, k.w > 0.5); }
+    let form = W_LEAF[sp]; let l = form.x * (0.7 + 0.5 * k.x); let a = k.z * 6.283 + t * (0.8 + k.y); let tilt = 0.9 * sin(t * sw + k.y * 6.0 + 1.2);
+    let ax = normalize(vec3f(cos(a), 0.45 * cos(t * sw * 0.7), sin(a))); let sd = normalize(vec3f(-sin(a), tilt, cos(a)) - ax * dot(vec3f(-sin(a), tilt, cos(a)), ax)); let q = QUAD[vi];
+    let rel = c + ax * (q.y - 0.5) * l + sd * (q.x * 2.0 - 1.0) * l * form.y * 0.5 - g.cam;
+    o.pos = view.vp * vec4f(rel, 1.0); o.n = cross(ax, sd); o.uv = vec4f(q.x * 2.0 - 1.0, q.y, 0.5, l);
+    o.id = (K_LEAF << 28u) | (sp << 20u) | ((36u + (h0 & 27u)) << 14u) | (h0 & 0x3fffu);
+    return o;
+}
+
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
     var o: VOut; o.pos = vec4f(0.0, 0.0, -1.0, 1.0);
     var kind = BUTTERFLY; var i = ii; var cell: vec2i; var cs = 2.2;
     if (ii < 256u) { cell = cell_of(i, 16u, cs); }
     else if (ii < 512u) { kind = BEE; i = ii - 256u; cs = 1.3; cell = cell_of(i, 16u, cs); }
     else if (ii < 1088u) { kind = CRAWLER; i = ii - 512u; cs = 0.42; cell = cell_of(i, 24u, cs); }
+    else if (ii >= 1376u) { return falling(vi, ii - 1376u); }
     else { kind = BIRD; i = ii - 1088u; cs = 95.0; cell = cell_of(i / 8u, 6u, cs); }
     let h0 = hash2(cell, g.seed ^ (kind * 977u + 31u)); let h = u01x4(h0);
     let base = (vec2f(cell) + 0.2 + 0.6 * u01x2(hash_u(h0 ^ 5u))) * cs;
@@ -107,7 +128,8 @@ fn pose(kind: u32, i: u32, h0: u32, base: vec2f, m: Ground, dt: f32) -> Beast {
     return o;
 }
 @fragment fn fs(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
-    let kind = ((v.id >> 20u) & 0xffu) - 10u;
+    let sp = (v.id >> 20u) & 0xffu; let kind = sp - 64u;
+    if (sp < 64u) { if (leaf_sdf(u32(W_LEAF[sp].z), v.uv.x, v.uv.y, 0.0) > 0.0) { discard; } return gout(select(-v.n, v.n, ff), v.uv, v.id); }
     if (v.uv.z > 0.5 && v.uv.z < 1.5) {
         let x = v.uv.x; let y = v.uv.y; var hole = false;
         if (kind == BUTTERFLY) {

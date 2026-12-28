@@ -124,7 +124,7 @@ pub struct Tree {
 impl Tree {
     pub fn new(s: &Spec, pos: Vec3, lib: &Library) -> Tree {
         let seed = s.seed as u32;
-        let variant = lib.choose(s.species, s.form, seed >> 7);
+        let variant = lib.choose(s.species, s.form, s.height, seed >> 7);
         let v = &lib.variants[variant];
         let lying = s.form == Form::Fallen;
         let (scale, wide) = if lying {
@@ -166,6 +166,15 @@ impl Tree {
             fine: true,
             seed: self.seed as u64,
         }
+    }
+    /// Sideways drift of the trunk at height `y`, as drawn by `tree_point` in trees.wgsl.
+    pub fn axis(&self, y: f32) -> Vec2 {
+        let part = |s: u32| ((self.seed >> s) & 1023) as f32 / 1023.0;
+        let (a, b, c) = (part(0) * TAU, part(10) * TAU, part(20));
+        let k = 3.7 / self.height.max(1.0);
+        let amp = 0.011 * self.height * (0.4 + 2.2 * c * c);
+        self.lean * y + Vec2::new(sin(y * k + a) - sin(a), sin(y * k * 0.83 + b) - sin(b)) * amp
+            - self.slope * (0.18 + 0.30 * c) * (1.0 - exp(-y / 0.7))
     }
     pub fn alive(&self) -> bool {
         !matches!(self.form, Form::Snag | Form::Fallen | Form::Stump)
@@ -258,6 +267,7 @@ pub struct World {
     /// Walked and driven ways, and the things set down along them.
     pub paths: Vec<crate::ways::Path>,
     pub found: Vec<crate::build::things::Found>,
+    pub beasts: Vec<crate::beasts::Beast>,
     pub hash: String,
 }
 
@@ -317,6 +327,8 @@ impl World {
         lap("rocks");
         find_places(&terrain, &maps, &trees, &mut places);
         crate::views::find(&terrain, &maps, &trees, &plan.paths, plan.centre, &mut places);
+        let beasts = crate::beasts::settle(seed, &terrain, &maps, &trees, &plan.paths, &reserved);
+        log(&format!("{} large animals", beasts.len()));
         let groups = group(&mut parts);
         let mut w = World {
             seed,
@@ -332,6 +344,7 @@ impl World {
             places,
             paths: plan.paths,
             found: built.found,
+            beasts,
             hash: String::new(),
         };
         w.hash = w.digest();
@@ -351,6 +364,9 @@ impl World {
         for t in &self.trees {
             h.update(bytemuck::cast_slice(&[t.pos.x, t.pos.y, t.pos.z, t.scale, t.yaw]));
             h.update(bytemuck::cast_slice(&[t.seed, t.variant]));
+        }
+        for b in &self.beasts {
+            h.update(bytemuck::cast_slice(&[b.pos.x, b.pos.y, b.pos.z, b.yaw, b.kind as f32]));
         }
         h.finalize().to_hex()[..32].to_string()
     }
