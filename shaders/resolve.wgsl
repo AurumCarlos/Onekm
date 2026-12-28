@@ -135,7 +135,7 @@ fn ambient(n: vec3f) -> vec3f {
 // Skin of a leaf on the ground. Just fallen, some weeks old, or last year's: each species
 // browns its own way, rot spreads from the edges and leaves dark specks.
 fn fallen_leaf(sp: u32, r: vec4f, uv: vec2f, ng: vec3f, fpu: f32, moist: f32) -> Surf {
-    var c = mix(W_GOLD[sp], W_RUST[sp], smoothstep(0.02, 0.35, r.x)) * (0.70 + 0.5 * r.w);
+    var c = mix(W_GOLD[sp], W_RUST[sp], smoothstep(0.02, 0.35, r.x)) * (0.56 + 0.48 * r.w);
     c = mix(c, mix(W_RUST[sp], vec3f(0.150, 0.098, 0.060), 0.7), smoothstep(0.30, 0.70, r.y)); c = mix(c, vec3f(0.070, 0.048, 0.034), smoothstep(0.62, 1.0, r.z));
     if (W_LEAF[sp].z == 6.0) { return Surf(mix(vec3f(0.19, 0.105, 0.045), vec3f(0.10, 0.06, 0.035), r.x), 0.8, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.03); }
     let near = 1.0 - smoothstep(0.03, 0.14, fpu); var n = ng;
@@ -147,7 +147,7 @@ fn fallen_leaf(sp: u32, r: vec4f, uv: vec2f, ng: vec3f, fpu: f32, moist: f32) ->
         let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.60 * near);
     }
     let wet = sat(0.75 * g.damp * moist + 0.35 * g.damp * r.w + g.wet);
-    return Surf(c * (1.0 - 0.38 * wet), mix(0.72, 0.36, wet), n, 0.0, vec3f(0.0), 0.30, 1.0, 0.038);
+    return Surf(c * vec3f(1.0, 0.96, 0.88) * (0.88 - 0.36 * wet), mix(0.78, 0.50, wet), n, 0.0, vec3f(0.0), 0.30, 1.0, 0.030);
 }
 
 // The carpet: layers of whole leaves, each cut to its outline, turned and tilted on its own,
@@ -174,7 +174,7 @@ fn leaf_floor(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, ng: vec3f) -
     let total = f32(m.leaf.z + m.leaf.w) + 0.001; let sp0 = m.leaf.x; let sp1 = m.leaf.y; let share = f32(m.leaf.w) / total;
     let mean0 = mix(mix(W_GOLD[sp0], W_RUST[sp0], 0.62), vec3f(0.105, 0.070, 0.045), 0.52); let mean1 = mix(mix(W_GOLD[sp1], W_RUST[sp1], 0.62), vec3f(0.105, 0.070, 0.045), 0.52);
     let blot = noise2(p * 5.0, 71u) + 0.6 * noise2(p * 14.0, 72u) * vis(14.0, fp);
-    let mean = mix(mean0, mean1, share) * (0.80 + 0.30 * blot) * (1.0 - 0.30 * g.damp * m.moist);
+    let mean = mix(mean0, mean1, share) * (0.70 + 0.34 * blot + 0.42 * noise2(p * 33.0, 74u) * vis(33.0, fp)) * (1.0 - 0.30 * g.damp * m.moist);
     let fade = 1.0 - smoothstep(0.010, 0.030, fp); let lay = smoothstep(0.25, 0.75, cov * 1.25 + 0.30 * noise2(p * 7.0, 73u) - 0.05);
     if (fade <= 0.0 || g.quality == 0u) {
         (*s).alb = mix((*s).alb, mean, lay * 0.95); (*s).rough = mix((*s).rough, 0.8, lay); return lay;
@@ -200,7 +200,7 @@ fn leaf_floor(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, ng: vec3f) -
                     nn += vec3f(sd.x, 0.0, sd.y) * u * cu * 0.8 + vec3f(fw.x, 0.0, fw.y) * (along - 0.5) * (r2.w - 0.4) * 0.9;
                     hit = fallen_leaf(sp, u01x4(hash_u(h ^ 0x1234u)), vec2f(u, along), normalize(nn), fp / len, m.moist);
                 }
-            } else if (d < 0.35 && z > best) { shade = min(shade, mix(0.55, 1.0, d / 0.35)); }
+            } else if (d < 0.35 && z > best) { shade = min(shade, mix(0.36, 1.0, d / 0.35)); }
         } }
     }
     // Leaves above throw a soft contact shadow on those below.

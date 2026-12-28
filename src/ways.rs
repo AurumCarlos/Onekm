@@ -112,7 +112,7 @@ pub fn network(seed: u64, t: &Terrain, f: &mut Field, centre: Vec2, goals: &[(Ve
     rings.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut chosen: Option<(f32, Vec<Vec<Vec2>>, Vec<bool>)> = None;
     let (mut r, mut dir) = (255.0f32, rings[0].1);
-    for round in 0..12 {
+    for round in 0..16 {
         if round % 4 == 0 {
             (r, dir) = (255.0, rings[round / 4 * 2].1);
         }
@@ -137,18 +137,40 @@ pub fn network(seed: u64, t: &Terrain, f: &mut Field, centre: Vec2, goals: &[(Ve
         let used = f.used.clone();
         f.pull = 2.6;
         let mut legs = vec![];
+        let rough = f.rough.clone();
         for k in 0..8 {
             let goal = cell_of(stops[(k + 1) % 8]);
-            legs.push(route(f, stops[k], |i| i == goal));
+            let leg = route(f, stops[k], |i| i == goal);
+            // Nobody draws a walk that comes back beside itself.
+            for q in leg.iter().filter(|q| q.distance(stops[(k + 1) % 8]) > 14.0 && q.distance(centre) > 45.0) {
+                for (dx, dy) in (-4..=4).flat_map(|y| (-4..=4).map(move |x| (x, y))) {
+                    let j = cell_of(*q + Vec2::new(dx as f32, dy as f32) * 4.0);
+                    f.rough[j] = rough[j] + 14.0;
+                }
+            }
+            legs.push(leg);
         }
+        f.rough = rough;
         f.pull = 0.3;
+        // Metres walked within sight of another leg.
+        let twice: f32 = (0..8)
+            .flat_map(|a| (a + 1..8).map(move |b| (a, b)))
+            .map(|(a, b)| {
+                legs[a]
+                    .windows(2)
+                    .filter(|w| w[0].distance(centre) > 45.0 && stops.iter().all(|q| q.distance(w[0]) > 26.0) && legs[b].iter().any(|q| q.distance(w[0]) < 14.0))
+                    .map(|w| w[0].distance(w[1]))
+                    .sum::<f32>()
+            })
+            .sum();
         let after = std::mem::replace(&mut f.used, used);
         // Measured on the line people walk, not on the staircase of cells.
         let len: f32 = legs
             .iter()
             .map(|l| walked(l, Way::Trail, s).windows(2).map(|w| w[0].distance(w[1])).sum::<f32>())
             .sum();
-        let miss = (len - 2000.0).abs();
+        let off = (len - 2000.0).abs();
+        let miss = off + 2.0 * twice;
         if legs.iter().all(|l| l.len() > 2) && chosen.as_ref().is_none_or(|c| miss < c.0) {
             chosen = Some((miss, legs, after));
         }

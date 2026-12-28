@@ -224,3 +224,25 @@ Regions: temperate or Atlantic Europe, "Pyrenean", "Galicia, Massif Central, Wal
 7. Smooth bare slopes: needles, stalks and crumbled leaves now cover what fresh leaves miss.
 Added at the same time: bare roots across footpaths and lane banks, beds turned over by boar,
 windfalls across the abandoned way, dead wood without bark with beetle galleries.
+
+Fifth review, 10 new random positions (`--draw 97`, 10 frames):
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 6.9 | 6.2 | 6.8 | 6.5 | 6.2 | 7.2 | 7.3 | 7.3 | 6.1 | 5.1 | 6.6 |
+
+First clear progress since the first review, and the forest now does better than the open
+views. Autumn 10 out of 10 (08 "late summer to early autumn"); regions "Atlantic France,
+northern Spain", "Massif Central or similar", "central Europe". Causes fixed after it:
+1. Dead trunks ended in whips and had no limbs. They now break where they are still thick and
+   keep stubs of limbs.
+2. Crowns like bottle brushes: leaves sat on the limbs themselves. Side twigs carry them out.
+3. Sunlit litter burnt out: the meter now gives way to bright patches, outdoors only.
+4. Field walls of one height: breaches with fallen stones, missing copings.
+5. Seedlings and cones sprinkled evenly: rarer, in small groups.
+
+## Step 7. Paths
+`onekm stats` now measures the walk: finds along the loop and the widest gap without one.
+The first measure showed a 200 m silence in valley 1. The loop went out to a stop and came
+back beside itself. Legs now avoid each other, and valleys 1 to 8 give 56 to 66 finds, one every
+31 to 37 m, widest gap 53 to 69 m. A test keeps it under 120 m on valley 1.

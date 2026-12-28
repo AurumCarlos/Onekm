@@ -27,6 +27,28 @@ fn row(what: &str, n: usize, goal: usize) {
     println!("{what:<34} {n:>7}   goal {goal:>4}   {}", if n >= goal { "ok" } else { "MISSING" });
 }
 
+/// Distances along the loop between one discovery and the next: objects of the catalogue
+/// and the ruined tower, whose edge is less than thirteen metres from the path.
+pub fn loop_gaps(w: &World) -> Vec<f32> {
+    let pts: Vec<glam::Vec2> = w.paths.iter().filter(|p| p.looped).flat_map(|p| p.pts.iter().copied()).collect();
+    let mut sites: Vec<(glam::Vec2, f32)> = w.found.iter().map(|f| (f.at, f.r)).collect();
+    sites.extend(w.places.get("ruin").map(|p| (glam::Vec2::new(p.look.x, p.look.z), 8.0)));
+    let mut seen = vec![false; sites.len()];
+    let (mut gone, mut last, mut gaps) = (0.0, 0.0, vec![]);
+    for k in 1..pts.len() {
+        gone += pts[k].distance(pts[k - 1]);
+        for ((at, r), s) in sites.iter().zip(&mut seen) {
+            if !*s && at.distance(pts[k]) - r < 13.0 {
+                *s = true;
+                gaps.push(gone - last);
+                last = gone;
+            }
+        }
+    }
+    gaps.push(gone - last);
+    gaps
+}
+
 pub fn print(w: &World) {
     let count = |f: &dyn Fn(Class) -> bool| HERBS.iter().filter(|h| f(h.class)).count();
     println!("What the generator knows");
@@ -47,6 +69,14 @@ pub fn print(w: &World) {
         println!("  {:<32} {:>7.2} km", format!("{k:?}").to_lowercase(), km(&|p| p.kind == k));
     }
     println!("  {:<32} {:>7.2} km", "loop", km(&|p| p.looped));
+    let gaps = loop_gaps(w);
+    println!(
+        "  {:<32} {:>7}      one every {:.0} m, widest gap {:.0} m",
+        "finds along the loop",
+        gaps.len() - 1,
+        gaps.iter().sum::<f32>() / (gaps.len() - 1).max(1) as f32,
+        gaps.iter().copied().fold(0.0, f32::max)
+    );
     let n = w.maps.parcel.len();
     let share = |f: &dyn Fn(usize) -> bool| 100.0 * (0..n).filter(|&i| f(i)).count() as f32 / n as f32;
     use crate::world::land;

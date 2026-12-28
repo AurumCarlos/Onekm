@@ -278,7 +278,7 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         let mut d = (Vec3::Y + out * tilt).normalize();
         let (f1, f2) = (rng.range(0.5, 1.1), rng.range(1.3, 2.6));
         let ph = [rng.f() * TAU, rng.f() * TAU, rng.f() * TAU, rng.f() * TAU];
-        let bend = w.wiggle * if s.form == Form::Sapling { 0.7 } else { 1.0 };
+        let bend = w.wiggle * if dead { 0.45 } else if s.form == Form::Sapling { 0.7 } else { 1.0 };
         let mut par = usize::MAX;
         while p.y < top {
             g.p.push(p);
@@ -351,6 +351,30 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         }
     }
     let mut out = finish(g, s, rng);
+    if dead && !out.chains.is_empty() {
+        // What is left of the limbs: stubs of every length, thicker toward the top, broken off short.
+        let trunk = out.chains[0].pts.clone();
+        for _ in 0..(4.0 + 1.1 * h) as usize {
+            let k = (pow(rng.f(), 0.6) * (trunk.len() - 1) as f32) as usize;
+            let (p, tr) = trunk[k];
+            if p.y < 0.12 * h {
+                continue;
+            }
+            let d = (flat(rng.f() * TAU) + Vec3::Y * rng.range(-0.05, 0.75)).normalize();
+            let l = tr + 0.05 + 1.5 * rng.f().powi(3) * s.radius.min(1.6);
+            let br = tr * rng.range(0.14, 0.42);
+            out.chains.push(Chain {
+                pts: vec![
+                    (p, br * 1.25),
+                    (p + d * l * 0.5 + unit(rng) * 0.05 * l, br),
+                    (p + d * l + unit(rng) * 0.14 * l, br * rng.range(0.45, 0.8)),
+                ],
+                tissue: Tissue::Bark,
+                cap: true,
+                collar: tr * 0.6,
+            });
+        }
+    }
     if !dead && s.form != Form::Bush && s.form != Form::Sapling {
         // Limbs killed by the shade below the living crown.
         let trunk: Vec<(Vec3, f32)> = out.chains[0].pts.clone();
@@ -426,7 +450,7 @@ fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
         let mut i = k0;
         let mut broken = false;
         loop {
-            if radius[i] < keep || node[i].y > snap || (dead && !trunk && c.len() > 2 && rng.chance(0.10)) {
+            if radius[i] < keep || node[i].y > snap || (dead && trunk && radius[i] < 0.42 * s.bole) || (dead && !trunk && c.len() > 2 && rng.chance(0.10)) {
                 broken = true;
                 break;
             }
@@ -470,7 +494,14 @@ fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
         for _ in 0..m {
             let away = (node[i] - centre).normalize_or_zero();
             let d = (along * 0.8 + 0.85 * unit(rng) + 0.45 * away + Vec3::Y * (0.18 - 1.8 * w.droop)).normalize_or(along);
-            let p = node[from].lerp(node[i], rng.f()) + unit(rng) * 0.02;
+            // Side twigs carry the leaves away from the limb: a crown is a cloud, not a bottle brush.
+            let foot = node[from].lerp(node[i], rng.f()) + unit(rng) * 0.02;
+            let far = rng.f() * (0.10 + 0.045 * s.height).min(0.75);
+            let p = foot + (d + 0.5 * unit(rng) + Vec3::Y * 0.1) * far;
+            if s.fine && far > 0.12 {
+                let mid = foot.lerp(p, 0.5) + unit(rng) * 0.1 * far;
+                out.chains.push(Chain { pts: vec![(foot, 0.0028), (mid, 0.0022), (p, 0.0016)], tissue: Tissue::Bark, cap: false, collar: 0.0 });
+            }
             let up = (Vec3::Y * 1.2 + 0.45 * unit(rng) + 0.4 * away).normalize();
             let nn = (up - d * up.dot(d)).normalize_or(any_perp(d));
             out.leaves.push(Shoot { p, axis: d, n: nn, size: long * grow * rng.range(0.75, 1.25) });

@@ -90,6 +90,9 @@ fn generation_is_deterministic() {
     let b = pool.install(|| World::generate(1, &grow_library()));
     assert_eq!(a.hash, b.hash);
     assert_eq!(a.parts.len(), b.parts.len());
+    // The two-kilometre walk never goes silent for long.
+    let gaps = crate::stats::loop_gaps(&a);
+    assert!(gaps.len() > 35 && gaps.iter().all(|g| *g < 120.0), "finds along the loop: {gaps:.0?}");
 }
 
 #[test]

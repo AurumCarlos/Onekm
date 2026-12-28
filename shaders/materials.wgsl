@@ -317,7 +317,7 @@ fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
         // Each scale is a stack of thin leaves with ragged edges.
         let lay = noise3d(vec3f(l.x, l.y * 0.45, l.z) / wide * 1.7 + o3, 140u); let step_ = crease3(vec3f(p.x, y * 0.5, p.z), 55.0, 0.0040, 5u, fp, 141u); let fi = fbm3(vec3f(p.x, y * 0.5, p.z), 120.0, 0.0018, 4u, fp, 138u); let gt = grit(p, fp, 143u);
         let tone = 0.78 + 0.44 * r.y + 0.22 * lay.w;
-        c *= mix(1.0, mix(0.70, mix(0.52, 1.06, h) * tone, v1), 0.35 + 0.65 * old) * (1.0 + 45.0 * step_.w) * (1.0 + 50.0 * fi.w) * (1.0 + 0.4 * gt.tone) * (1.0 + 0.25 * big);
+        c *= mix(1.0, mix(0.70, mix(0.62, 1.04, h) * tone, v1), 0.35 + 0.65 * old) * (1.0 + 45.0 * step_.w) * (1.0 + 50.0 * fi.w) * (1.0 + 0.4 * gt.tone) * (1.0 + 0.25 * big);
         c = mix(c, vec3f(0.26, 0.245, 0.215), 0.45 * h * smoothstep(0.35, 0.9, r.z + 0.5 * lay.w) * old);
         if (sp == 16u) { c = mix(c, vec3f(0.40, 0.180, 0.078) * (0.55 + 0.55 * h) * tone, smoothstep(3.0, 9.0, aux.w) * 0.85); }
         let slope = (1.0 - h) * smoothstep(0.0, 0.08, gap); let dir = normalize(q.dir + vec2f(1e-4, 0.0));

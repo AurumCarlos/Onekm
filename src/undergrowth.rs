@@ -1383,9 +1383,9 @@ pub const HERBS: &[Herb] = &[
     Herb { light: [0.75, 1.0], moist: [0.0, 0.35], lime: 0.7, patch: 8.0, fill: 0.24, rate: 0.035, ground: 3, cols: [[0.080, 0.090, 0.050], [0.32, 0.25, 0.13], [0.60, 0.50, 0.28], [0.32, 0.20, 0.09]], turned: 0.50, ..h("Carline thistle", Herb, carline) },
     Herb { light: [0.4, 1.0], moist: [0.25, 0.85], lime: -0.9, patch: 3.0, fill: 0.24, rate: 0.15, ground: 3, cols: [[0.052, 0.088, 0.024], [0.32, 0.12, 0.04], [0.75, 0.55, 0.02], [0.6, 0.4, 0.03]], turned: 0.25, ..h("Tormentil", Herb, tormentil) },
     // Seedlings of the trees overhead.
-    Herb { light: [0.05, 0.8], patch: 5.0, fill: 0.34, rate: 0.07, host: OAKS, cols: [[0.058, 0.092, 0.020], [0.30, 0.17, 0.045], [0.2, 0.2, 0.1], [0.15, 0.10, 0.07]], turned: 0.30, ..h("Oak seedling", Herb, oak_seedling) },
-    Herb { light: [0.05, 0.8], patch: 6.0, fill: 0.30, rate: 0.06, host: on(&[CHESTNUT]), cols: [[0.072, 0.108, 0.020], [0.42, 0.28, 0.045], [0.2, 0.2, 0.1], [0.15, 0.10, 0.07]], turned: 0.42, ..h("Chestnut seedling", Herb, chestnut_seedling) },
-    Herb { light: [0.0, 0.6], patch: 5.0, fill: 0.30, rate: 0.08, host: on(&[BEECH]), cols: [[0.054, 0.094, 0.018], [0.44, 0.24, 0.04], [0.2, 0.2, 0.1], [0.15, 0.10, 0.07]], turned: 0.28, ..h("Beech seedling", Herb, beech_seedling) },
+    Herb { light: [0.05, 0.8], patch: 3.0, fill: 0.16, rate: 0.06, host: OAKS, cols: [[0.058, 0.092, 0.020], [0.30, 0.17, 0.045], [0.2, 0.2, 0.1], [0.15, 0.10, 0.07]], turned: 0.30, ..h("Oak seedling", Herb, oak_seedling) },
+    Herb { light: [0.05, 0.8], patch: 3.5, fill: 0.14, rate: 0.05, host: on(&[CHESTNUT]), cols: [[0.072, 0.108, 0.020], [0.30, 0.20, 0.045], [0.2, 0.2, 0.1], [0.15, 0.10, 0.07]], turned: 0.34, ..h("Chestnut seedling", Herb, chestnut_seedling) },
+    Herb { light: [0.0, 0.6], patch: 2.6, fill: 0.17, rate: 0.08, host: on(&[BEECH]), cols: [[0.054, 0.094, 0.018], [0.44, 0.24, 0.04], [0.2, 0.2, 0.1], [0.15, 0.10, 0.07]], turned: 0.28, ..h("Beech seedling", Herb, beech_seedling) },
     Herb { light: [0.0, 0.6], moist: [0.3, 0.8], lime: -0.3, patch: 8.0, fill: 0.26, rate: 0.045, cols: [[0.020, 0.048, 0.015], [0.08, 0.07, 0.03], [0.2, 0.2, 0.1], [0.05, 0.08, 0.03]], turned: 0.02, ..h("Holly seedling", Herb, holly_seedling) },
     // Kitchen gardens.
     Herb { layer: TALL, patch: 14.0, fill: 0.5, rate: 0.55, ground: 4, size: [0.8, 1.1], cols: [[0.080, 0.135, 0.070], [0.30, 0.26, 0.08], [0.2, 0.2, 0.1], [0.1, 0.1, 0.1]], turned: 0.05, ..h("Cabbage", Herb, cabbage) },
@@ -1425,7 +1425,7 @@ pub const HERBS: &[Herb] = &[
     Herb { layer: FEET, patch: 1.5, fill: 0.55, rate: 0.12, host: OAKS, light: [0.0, 0.9], cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.24, 0.17, 0.055], [0.22, 0.17, 0.11]], ..h("Acorn", Debris, acorns) },
     Herb { layer: FEET, patch: 1.5, fill: 0.55, rate: 0.16, host: on(&[BEECH]), light: [0.0, 0.8], cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.2, 0.1, 0.05], [0.20, 0.12, 0.065]], ..h("Beech mast", Debris, beech_mast) },
     Herb { layer: FEET, patch: 1.5, fill: 0.50, rate: 0.08, host: on(&[HAZEL]), cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.30, 0.18, 0.08], [0.20, 0.12, 0.065]], ..h("Hazelnut", Debris, hazel_nut) },
-    Herb { layer: FEET, stages: 2, patch: 2.0, fill: 0.55, rate: 0.09, host: on(&[PINE, DOUGLAS]), cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.2, 0.1, 0.05], [0.22, 0.14, 0.085]], ..h("Cone", Debris, cone) },
+    Herb { layer: FEET, stages: 2, patch: 1.3, fill: 0.20, rate: 0.10, host: on(&[PINE, DOUGLAS]), cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.2, 0.1, 0.05], [0.22, 0.14, 0.085]], ..h("Cone", Debris, cone) },
     Herb { stages: 3, light: [0.0, 0.7], patch: 2.0, fill: 0.60, rate: 0.26, cols: [[0.1; 3], [0.1; 3], [0.1; 3], [0.150, 0.120, 0.090]], ..h("Twig", Debris, twig) },
     Herb { layer: FEET, light: [0.0, 0.7], patch: 2.0, fill: 0.40, rate: 0.10, cols: [[0.1; 3], [0.1; 3], [0.1; 3], [0.160, 0.115, 0.080]], ..h("Bark flake", Debris, bark_flake) },
     Herb { layer: FEET, light: [0.0, 0.95], patch: 9.0, fill: 0.12, rate: 0.006, ground: 3, cols: [[0.1; 3], [0.1; 3], [0.30, 0.28, 0.26], [0.08, 0.10, 0.20]], ..h("Feather", Debris, feather) },

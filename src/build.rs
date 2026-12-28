@@ -1991,6 +1991,8 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
         Fence::DryWall => {
             let h = 0.95;
             let gap = noise(5, b.a.x * 0.1, b.a.y * 0.1);
+            // Frost, roots and cattle open breaches, and nobody has mended them all.
+            let breach = |p: Vec2| smooth(0.20, 0.46, noise(78, p.x / 8.0, p.y / 8.0) + 0.2 * noise(79, p.x / 1.7, p.y / 1.7));
             let mut y = -0.12;
             while y < h {
                 let ch = rng.range(0.07, 0.16);
@@ -2002,8 +2004,14 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
                         let p = b.a + u * (x + w * 0.5) + n * s * (batter - 0.09);
                         x += w;
                         // Here and there the top has come down.
-                        let worn = h * (0.92 + 0.25 * noise(77, p.x * 0.4, p.y * 0.4)) - 0.35 * smooth(0.25, 0.6, gap);
+                        let worn = h * (0.92 + 0.25 * noise(77, p.x * 0.4, p.y * 0.4)) - 0.35 * smooth(0.25, 0.6, gap) - 0.72 * breach(p);
                         if y > worn {
+                            if y < worn + 0.4 && breach(p) > 0.15 && rng.chance(0.45) {
+                                let o = p + n * s * rng.range(0.12, 0.95);
+                                let tumble = Quat::from_euler(glam::EulerRot::XYZ, rng.range(-0.5, 0.5), rng.f() * TAU, rng.range(-0.5, 0.5));
+                                let half = v3(w * 0.5, ch * 0.5, 0.11);
+                                out.parts.push(Part::new(shape::BOX, mat::STONE, v3(o.x, ground(o) + 0.03, o.y), tumble, half, rng.u32()).p(0.03, 0.024).tint(rng.f()));
+                            }
                             continue;
                         }
                         let (g, tilt) = bed(p);
@@ -2034,6 +2042,9 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
                     let w = rng.range(0.06, 0.13);
                     let p = b.a + u * (x + w * 0.5);
                     x += w;
+                    if breach(p) > 0.02 || rng.chance(0.06) {
+                        continue;
+                    }
                     let (g, tilt) = bed(p);
                     let r = q * tilt * Quat::from_rotation_z(rng.range(-0.05, 0.22));
                     out.parts.push(

@@ -2194,10 +2194,12 @@ impl Site<'_> {
     }
     /// Room for a disc of radius `r` off the path, on ground that can hold it.
     fn room(&self, p: Vec2, r: f32, taken: &[(Vec2, f32)], gap: f32) -> bool {
+        self.room_on(p, r, taken, gap, 0.62 - 0.05 * r)
+    }
+    fn room_on(&self, p: Vec2, r: f32, taken: &[(Vec2, f32)], gap: f32, steep: f32) -> bool {
         if p.abs().max_element() > crate::terrain::HALF - 12.0 {
             return false;
         }
-        let steep = 0.62 - 0.05 * r;
         let ok = |q: Vec2| {
             let i = self.t.h.index(q);
             self.maps.path.d[i] > 0.05
@@ -2286,6 +2288,7 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
             _ => (70.0, 130.0),
         };
         let mut left = rng.range(8.0, 25.0);
+        let mut tried = 0;
         for k in 1..path.pts.len().saturating_sub(2) {
             left -= path.pts[k].distance(path.pts[k - 1]);
             if left > 0.0 {
@@ -2303,14 +2306,17 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
                 let near = p + side * (path.half + 1.5);
                 let Some(kind) = pick(&mut rng, &used, site.offers(near, Some(path.kind))) else { continue };
                 let r = THINGS[kind].r;
+                // On a steep flank only small things stand, but the walk must not go silent.
+                let flank = path.looped && tried > 1 && r < 0.8;
                 let away = path.half + r + 0.25 + rng.range(0.0, 1.4) + if r > 2.0 { rng.range(0.0, 2.5) } else { 0.0 };
                 let at = p + side * away;
-                if site.room(at, r, &taken, 0.6) {
+                if site.room(at, r, &taken, 0.6) || flank && site.room_on(at, r, &taken, 0.4, 1.1) {
                     drop(out, &mut taken, &mut used, kind, at, -side, rng.u32() as u64);
                     done = true;
                     break;
                 }
             }
+            tried = if done { 0 } else { tried + 1 };
             left = if done { rng.range(gap.0, gap.1) } else { 4.0 };
         }
     }

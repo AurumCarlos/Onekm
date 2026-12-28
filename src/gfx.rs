@@ -1558,10 +1558,11 @@ impl Renderer {
             0,
             bytemuck::cast_slice(&[blend, (!self.still) as u8 as f32, 0.0, self.frame as f32]),
         );
+        let outside = 1.0 - w.indoor(Vec2::new(cam.pos.x, cam.pos.z))[0];
         self.queue.write_buffer(
             &self.expo_u,
             0,
-            bytemuck::cast_slice(&[if self.still { 0.35f32 } else { 0.04 }, 0.0, 0.0, 0.0]),
+            bytemuck::cast_slice(&[if self.still { 0.35f32 } else { 0.04 }, outside, 0.0, 0.0]),
         );
 
         // Plants are locked to the world, so they are sown again only when the view has moved.
