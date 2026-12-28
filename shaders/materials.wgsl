@@ -73,12 +73,12 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
         (*s).alb = mix((*s).alb, vec3f(0.060, 0.072, 0.018) * (1.0 + n), k); (*s).rough = mix((*s).rough, 1.0, k); return;
     }
     let north = sat(0.45 - 0.55 * ng.z);
-    let n1 = fbm3(p, 2.3, 0.6, 5u, fp, 71u).w;
+    let n1_ = fbm3(p, 2.3, 0.6, 5u, fp, 71u); let n1 = n1_.w;
     let want = moist * 1.15 + 0.45 * north + 0.38 * sat(ng.y) - 0.62;
     // It creeps in by crumbs and cushions, never along a line.
-    let crumb = fbm3(p, 13.0, 0.5, 5u, fp, 75u).w;
-    let rag_ = fbm3(p, 48.0, 0.5, 4u, fp, 76u).w;
-    let k = smoothstep(0.17, 0.31, want * 0.55 + 0.38 * n1 + 0.42 * crumb + 0.30 * rag_) * expo;
+    let cr_ = fbm3(p, 13.0, 0.5, 5u, fp, 75u); let crumb = cr_.w;
+    let rg_ = fbm3(p, 48.0, 0.5, 4u, fp, 76u); let rag_ = rg_.w;
+    let k = smoothstep(0.23, 0.37, want * 0.55 + 0.38 * n1 + 0.42 * crumb + 0.30 * rag_) * expo;
     // Lichen rosettes, three species, a centimetre or two across.
     let pl = select(select(p.xy, p.zy, abs(ng.x) > abs(ng.z)), p.xz, abs(ng.y) > 0.6);
     let lv = vis(28.0, fp);
@@ -99,9 +99,11 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
     if (k > 0.0) {
         let f = crease3(TURN * p, 210.0, 0.0022, 4u, fp, 73u);
         let tuft = fbm3(p, 24.0, 0.011, 5u, fp, 74u);
-        var c = mix(vec3f(0.024, 0.033, 0.009), vec3f(0.092, 0.107, 0.026), sat(0.40 + 62.0 * tuft.w + 330.0 * f.w)); c = mix(c, vec3f(0.115, 0.098, 0.040), 0.45 * sat(crumb * 1.6 - 0.2)) * (0.75 + 0.5 * smoothstep(-0.3, 0.4, crumb));
+        var c = mix(vec3f(0.024, 0.033, 0.009), vec3f(0.076, 0.083, 0.026), sat(0.40 + 62.0 * tuft.w + 330.0 * f.w)); c = mix(c, vec3f(0.115, 0.098, 0.040), 0.45 * sat(crumb * 1.6 - 0.2)) * (0.75 + 0.5 * smoothstep(-0.3, 0.4, crumb));
         (*s).alb = mix((*s).alb, c, k); (*s).rough = mix((*s).rough, 1.0, k); (*s).spec = mix((*s).spec, 0.02, k);
-        (*s).n = normalize(mix((*s).n, bump(ng, tuft.xyz * 1.2 + f.xyz * TURN * 1.3), k));
+        // Cushions stand proud of the bark: their rims turn away and shade the crack around them.
+        let rim = 4.0 * k * (1.0 - k); let gk = 0.38 * n1_.xyz + 0.42 * cr_.xyz + 0.30 * rg_.xyz;
+        (*s).n = normalize(mix((*s).n, bump(ng, tuft.xyz * 1.2 + f.xyz * TURN * 1.3 + 0.012 * gk * (0.35 + rim)), max(k, rim))); (*s).occ *= 1.0 - 0.45 * smoothstep(0.0, 0.25, k) * smoothstep(0.55, 0.25, k);
         (*s).occ *= mix(1.0, 0.75 + 0.25 * sat(0.5 + 80.0 * tuft.w), k);
     }
 }
@@ -246,6 +248,34 @@ fn ridges(turn: f32, p: vec3f, y: f32, rad: f32, wide: f32, long_: f32, s: u32) 
     }
     return o;
 }
+// Bark drops off dead trunks in sheets. Under it the wood is grey and split along the grain,
+// engraved by bark beetles and drilled by whatever grew up inside.
+fn peeled(s: ptr<function, Surf>, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) {
+    let rad = max(aux.z, 0.003); let ph = fract(aux.y) * 2.0 * PI; let y = aux.x; let p = vec3f(cos(ph) * rad, y, sin(ph) * rad) + seed.xyz * 13.0;
+    let edge = noise3d(vec3f(p.x * 2.4, y * 0.7, p.z * 2.4), 181u).w + 0.32 * noise3d(p * vec3f(9.0, 4.0, 9.0), 182u).w + 0.12 * noise3d(p * 38.0, 183u).w + 1.15 * (seed.w - 0.52);
+    let k = smoothstep(0.0, 0.025 + fp * 3.0, edge); if (k <= 0.0) { return; }
+    let gr = fbm3(vec3f(p.x, y * 0.07, p.z), 85.0, 0.0022, 5u, fp, 184u); let tone = noise3d(vec3f(p.x * 5.0, y * 0.9, p.z * 5.0), 185u).w;
+    var c = mix(vec3f(0.215, 0.180, 0.138), vec3f(0.155, 0.148, 0.136), sat(0.5 + tone + 0.5 * (seed.x - 0.5))) * clamp(1.0 + 75.0 * gr.w, 0.45, 1.5); var occ = 1.0; var n = gr.xyz * vec3f(1.0, 0.15, 1.0) * 1.2;
+    // Drying cracks.
+    let ck = noise3d(vec3f(p.x * 21.0, y * 1.3, p.z * 21.0), 186u).w; let crack = (1.0 - smoothstep(0.0, 0.055, abs(ck))) * smoothstep(0.0, 0.3, noise3d(p * 1.7, 187u).w) * smoothstep(0.03, 0.09, rad); c *= 1.0 - 0.65 * crack; occ -= 0.5 * crack;
+    let v1 = vis(300.0, fp);
+    if (v1 > 0.0 && rad > 0.03) {
+        let uv = vec2f(ph * rad, y) + 0.006 * vec2f(noise2(vec2f(ph * rad, y) * 45.0, 188u), noise2(vec2f(ph * rad, y) * 45.0, 189u));
+        // One brood: a mother gallery along the grain, larvae leaving it left and right.
+        let qh = hash2(vec2i(floor(uv * vec2f(8.5, 5.5))), 190u); let h = u01x4(qh);
+        if (h.x < 0.45) {
+            let w = fract(uv * vec2f(8.5, 5.5)) - 0.5; let d = w / vec2f(8.5, 5.5); let long = 0.030 + 0.045 * h.y;
+            let mother = (1.0 - smoothstep(0.0012, 0.0019, abs(d.x))) * step(abs(d.y), long);
+            let fan = (d.y - sign(d.y) * d.x * d.x * 5.0) / 0.0042; let id = floor(fan); let run = (0.012 + 0.030 * u01(hash2(vec2i(i32(id), i32(qh & 0xffffu)), 191u))) * sqrt(sat(1.0 - abs(d.y) / long));
+            let larva = (1.0 - smoothstep(0.16, 0.30, abs(fract(fan) - 0.5) / (0.45 + 18.0 * abs(d.x)))) * step(abs(d.x), run);
+            let on = max(mother, larva * 0.8) * v1; c = mix(c, vec3f(0.088, 0.060, 0.038), 0.8 * on); occ -= 0.35 * on;
+        }
+        let ho = cells(uv * 33.0, 192u, 1.0); let hole = (1.0 - smoothstep(0.035, 0.055, ho.d1)) * step(u01(ho.h), 0.16) * v1; c = mix(c, vec3f(0.018, 0.013, 0.010), hole); occ -= 0.5 * hole;
+    }
+    // A dark rim where the bark still lifts.
+    let rim = 1.0 - smoothstep(0.0, 0.06, edge); c *= 1.0 - 0.45 * rim;
+    (*s).alb = mix((*s).alb, c, k); (*s).rough = mix((*s).rough, 0.86, k); (*s).occ = mix((*s).occ, occ, k); (*s).n = normalize(mix((*s).n, bump(ng, n), k));
+}
 fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
     let look = W_BARK[sp]; let rad = max(aux.z, 0.003); let y = aux.x + seed.x * 9.0; let turn = fract(aux.y); let ph = turn * 2.0 * PI;
     let p = vec3f(cos(ph) * rad, y, sin(ph) * rad) + vec3f(seed.y, 0.0, seed.z) * 11.0;
@@ -269,15 +299,15 @@ fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
         let sc = cells(vec2f(turn * max(floor(6.28 * rad / 0.22), 1.0), y * 1.7), u32(seed.w * 255.0), 0.9); let eye = smoothstep(0.17, 0.05, abs(sc.d1 - 0.20) + 0.06 * big) * step(u01(hash_u(sc.h)), 0.35) * old; c *= 1.0 - 0.38 * eye;
         c = mix(c, vec3f(0.33, 0.335, 0.30), 0.38 * smoothstep(0.05, 0.45, noise3d(vec3f(p.x, y, p.z) * 3.7, 134u).w + 0.3 * big) * old); // grey crusts
         let wr1 = crease3(vec3f(p.x, y * 1.9, p.z), 24.0, 0.0034, 6u, fp, 131u); c *= 1.0 + 34.0 * wr1.w * old; gr += wr1.xyz * vec3f(1.0, 1.4, 1.0) * old; let gn = fbm3(p, 130.0, 0.0020, 4u, fp, 163u); c *= 1.0 + 55.0 * gn.w; gr += gn.xyz * 1.2;
-        let cloud = noise3d(vec3f(p.x, y * 0.8, p.z) * 9.0, 157u).w + 0.5 * noise3d(vec3f(p.x, y, p.z) * 31.0, 158u).w * vis(31.0, fp) + 0.3 * noise3d(p * 95.0, 159u).w * vis(95.0, fp);
+        let cloud = noise3d(vec3f(p.x, y * 0.8, p.z) * 9.0, 157u).w + 0.85 * noise3d(vec3f(p.x, y * 0.7, p.z) * 31.0, 158u).w * vis(31.0, fp) + 0.65 * noise3d(vec3f(p.x, y * 0.6, p.z) * 95.0, 159u).w * vis(95.0, fp);
         c = mix(c, c * vec3f(0.62, 0.62, 0.56), smoothstep(0.05, 0.35, cloud) * old * 0.8); c = mix(c, c * 1.22 + vec3f(0.012, 0.014, 0.010), smoothstep(0.05, 0.50, -cloud) * old * 0.6);
         ro = 0.78;
     } else if (look.w < 1.5) { // birch
-        let b = fbm3(vec3f(p.x, y * 6.0, p.z), 8.0, 0.0016, 6u, fp, 135u); let dash = noise3d(vec3f(p.x * 9.0, y * 85.0, p.z * 9.0), 133u);
+        let b = fbm3(vec3f(p.x, y * 6.0, p.z), 8.0, 0.0016, 6u, fp, 135u); let dash = noise3d(vec3f(p.x * 24.0, y * 85.0, p.z * 24.0), 133u);
         let foot = smoothstep(1.6, 0.0, aux.w) * old; let di = ridges(turn, l, aux.x, rad, 0.06, 0.16, 136u + salt); let crag = foot * smoothstep(0.25, 0.65, 0.5 + 0.6 * big + 0.5 * foot - 0.2);
         let peel = smoothstep(0.30, 0.55, noise3d(vec3f(p.x * 5.0, y * 16.0, p.z * 5.0), 137u).w) * vis(16.0, fp);
         c = mix(c, vec3f(0.44, 0.27, 0.17), peel * 0.45); c = mix(c, vec3f(0.06, 0.05, 0.045), smoothstep(0.44, 0.62, dash.w) * vis(85.0, fp) * 0.85);
-        let ragged = noise3d(vec3f(p.x * 30.0, y * 70.0, p.z * 30.0), 162u).w; let scar = smoothstep(0.50, 0.62, noise3d(vec3f(p.x * 7.0, y * 15.0, p.z * 7.0), 138u).w + 0.20 * ragged); c = mix(c, vec3f(0.07, 0.062, 0.055), scar * old * 0.9);
+        let ragged = noise3d(vec3f(p.x * 30.0, y * 70.0, p.z * 30.0), 162u).w; let scar = smoothstep(0.50, 0.62, noise3d(vec3f(p.x * 15.0, y * 19.0, p.z * 15.0), 138u).w + 0.24 * ragged + 0.12 * big); c = mix(c, vec3f(0.07, 0.062, 0.055), scar * old * 0.9);
         c = mix(c, vec3f(0.075, 0.065, 0.055) * (0.6 + di.h), crag); gr = b.xyz * vec3f(1.0, 0.3, 1.0) + (tang * di.dt + up * di.dy) * 0.012 * crag;
         c *= 1.0 + 40.0 * b.w + 0.15 * big; c = mix(vec3f(0.20, 0.115, 0.075), c, smoothstep(0.012, 0.045, rad)); ro = 0.62; occ = 1.0 - 0.5 * crag * (1.0 - di.h);
     } else if (look.w < 3.5 && look.w > 2.5) { // plates: long scales with dark seams, flaking in layers
@@ -305,13 +335,13 @@ fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
         let fi = fbm3(vec3f(p.x, y * 0.22, p.z), 95.0, 0.0024, 5u, fp, 138u); let fl = crease3(vec3f(p.x, y * 0.4, p.z), 48.0, 0.0050, 6u, fp, 140u); let gt = grit(p, fp, 141u);
         // Too far to see the furrows, the bark keeps their mean darkness and their broad bands.
         let band_ = ridges(turn, l, aux.x, rad, wide * 3.2, long_ * 3.0, 146u + salt); let v2 = vis(0.45 / wide, fp);
-        let top = mix(0.62, 0.27 + 0.88 * smoothstep(0.05, 1.0, h), v1) * mix(1.0, 0.72 + 0.42 * band_.h, v2);
+        let top = mix(0.62, 0.40 + 0.72 * smoothstep(0.05, 1.0, h), v1) * mix(1.0, 0.72 + 0.42 * band_.h, v2);
         let top_ = mix(1.0, top * (1.0 + 0.55 * a.tone * v1), 0.35 + 0.65 * old);
         c *= top_ * (1.0 + 58.0 * fi.w) * (1.0 + 40.0 * fl.w) * (1.0 + 0.45 * gt.tone) * (1.0 + 0.28 * big);
         c = mix(c, vec3f(0.30, 0.285, 0.245), 0.42 * smoothstep(0.55, 0.95, h) * smoothstep(-0.1, 0.45, big) * old);
         if (sp == 16u) { c = mix(c, vec3f(0.42, 0.185, 0.075) * (0.8 + 0.5 * h), smoothstep(3.5, 9.0, aux.w) * 0.8); }
         gr = (tang * (a.dt + 0.40 * sub.dt) + up * (a.dy + 0.40 * sub.dy)) * deep * (1.0 - 0.6 * heal) * v1 + up * (q.y / wide * 0.42 * -sign(q.w)) * deep * 0.5 * cut * v1 + (fi.xyz + fl.xyz * 1.1 + gt.gr * 1.1) * mix(0.5, 1.0, old);
-        occ = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, h), v1 * old);
+        occ = mix(1.0, 0.50 + 0.50 * smoothstep(0.0, 0.7, h), v1 * old);
     }
     // Even poles as thick as a wrist wear algae and crusts.
     let worn = smoothstep(0.010, 0.045, rad);

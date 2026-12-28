@@ -8,6 +8,7 @@ use crate::util::*;
 use crate::ways::Path;
 use crate::world::{Maps, Tree, land};
 use glam::{Vec2, Vec3};
+use std::f32::consts::TAU;
 use rayon::prelude::*;
 
 /// Species number of the first animal in the wood pipeline.
@@ -454,7 +455,6 @@ pub fn stock(lib: &mut Library) {
             form: Form::Bush as u8,
             height: reach(&|v| v.p[1]),
             radius: reach(&|v| Vec2::new(v.p[0], v.p[2]).length()),
-            bole: 0.0,
             base_vertex: lib.verts.len() as i32,
             first_index: lib.idx.len() as u32,
             cuts: vec![(0.0, idx.len() as u32)],
@@ -503,7 +503,7 @@ pub fn settle(seed: u64, t: &Terrain, maps: &Maps, trees: &[Tree], paths: &[Path
     let near = |rng: &mut Rng, lo: f32, hi: f32, ok: &dyn Fn(usize) -> bool| -> Option<(Vec2, Vec2)> {
         for _ in 0..4000 {
             let q = along[rng.below(along.len())];
-            let p = q + Vec2::from_angle(rng.f() * std::f32::consts::TAU) * rng.range(lo, hi);
+            let p = q + Vec2::from_angle(rng.f() * TAU) * rng.range(lo, hi);
             if p.abs().max_element() < HALF - 15.0 && ok(t.h.index(p)) && t.h.slope(p) < 0.55 {
                 return Some((p, q));
             }
@@ -520,13 +520,13 @@ pub fn settle(seed: u64, t: &Terrain, maps: &Maps, trees: &[Tree], paths: &[Path
     for _ in 0..3 {
         if let Some((p, q)) = near(&mut rng, 14.0, 26.0, &|i| maps.canopy.d[i] > 0.15 && maps.canopy.d[i] < 0.75 && maps.path.d[i] > 6.0) {
             stand(&mut out, 0, p, face(p, q) + 0.5 * rng.signed(), rng.range(0.95, 1.05), 0.7);
-            let b = p + Vec2::from_angle(rng.f() * 6.28) * rng.range(2.5, 5.0);
-            stand(&mut out, 1, b, rng.f() * 6.28, rng.range(0.85, 0.98), 0.7);
+            let b = p + Vec2::from_angle(rng.f() * TAU) * rng.range(2.5, 5.0);
+            stand(&mut out, 1, b, rng.f() * TAU, rng.range(0.85, 0.98), 0.7);
         }
     }
     for _ in 0..2 {
         if let Some((p, _)) = near(&mut rng, 13.0, 24.0, &wood) {
-            let way = rng.f() * 6.28;
+            let way = rng.f() * TAU;
             for k in 0..3 + rng.below(4) {
                 let b = p + Vec2::new(rng.signed(), rng.signed()) * 4.0;
                 let size = if k == 0 { 1.08 } else { rng.range(0.45, 0.95) };
@@ -541,10 +541,10 @@ pub fn settle(seed: u64, t: &Terrain, maps: &Maps, trees: &[Tree], paths: &[Path
     }
     for _ in 0..9 {
         if let Some((p, _)) = near(&mut rng, 3.0, 9.0, &|i| maps.canopy.d[i] > 0.5) {
-            stand(&mut out, 5, p, rng.f() * 6.28, rng.range(0.95, 1.08), 0.15);
+            stand(&mut out, 5, p, rng.f() * TAU, rng.range(0.95, 1.08), 0.15);
         }
         if let Some((p, _)) = near(&mut rng, 4.0, 12.0, &|i| maps.canopy.d[i] > 0.35) {
-            stand(&mut out, 6, p, rng.f() * 6.28, 1.0, 0.15);
+            stand(&mut out, 6, p, rng.f() * TAU, 1.0, 0.15);
         }
     }
     // Woodpeckers want an old or a dead trunk.
@@ -571,7 +571,7 @@ pub fn settle(seed: u64, t: &Terrain, maps: &Maps, trees: &[Tree], paths: &[Path
             if !grass(i) || out.iter().any(|b| b.kind >= 8 && Vec2::new(b.pos.x, b.pos.z).distance(p) < 90.0) {
                 continue;
             }
-            let ring = (0..12).filter(|k| grass(t.h.index(p + Vec2::from_angle(*k as f32 * 0.5236) * room))).count() as f32;
+            let ring = (0..12).filter(|k| grass(t.h.index(p + Vec2::from_angle(*k as f32 * (TAU / 12.0)) * room))).count() as f32;
             let seen = along.iter().step_by(5).map(|q| q.distance(p)).fold(f32::MAX, f32::min);
             let s = ring - 0.05 * (seen - 25.0).abs();
             if s > best.0 {
@@ -581,7 +581,7 @@ pub fn settle(seed: u64, t: &Terrain, maps: &Maps, trees: &[Tree], paths: &[Path
         if best.0 == f32::MIN {
             continue;
         }
-        let way = rng.f() * 6.28;
+        let way = rng.f() * TAU;
         let field = maps.parcel[t.h.index(best.1)];
         let mut n = 0;
         for _ in 0..count * 12 {

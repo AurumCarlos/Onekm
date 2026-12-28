@@ -50,11 +50,21 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     let px = size_px(radius * t.wide, base + vec3f(0.0, p.y, 0.0));
     let keep = select(1.0, smoothstep(0.10, 0.22, px), radius < 0.05);
     let fat = max(1.0, 0.35 / max(px, 0.02)) ;
-    var q = tree_point(t, p + nn * radius * (keep * min(fat, 2.5) - 1.0));
+    // No trunk is turned on a lathe: swellings, hollows and a foot that spreads, different on each tree.
+    var lump = 0.0; var ln = nn;
+    if (radius > 0.03 && uvrw.y < 2.0 && t.lying < 0.5 || radius > 0.05 && uvrw.y < 2.0) {
+        let o = p * vec3f(1.0, 0.42, 1.0) / (0.10 + radius) + vec3f(f32(t.seed & 1023u), 0.0, f32((t.seed >> 10u) & 1023u)) * 0.37;
+        let a = noise3d(o * 0.55, 211u); let b = noise3d(o * 1.5, 212u);
+        let foot = select(0.0, exp(-max(p.y, 0.0) / (0.10 + 1.3 * radius)), t.lying < 0.5);
+        lump = 0.12 * a.w + 0.06 * b.w - 0.015 + foot * (0.16 + 0.42 * max(a.w, 0.0));
+        let gd = (a.xyz * 0.55 * 0.12 + b.xyz * 1.5 * 0.06) * vec3f(1.0, 0.42, 1.0) / (0.10 + radius) * radius; ln = normalize(nn - (gd - nn * dot(gd, nn)));
+    }
+    var q = tree_point(t, p + nn * radius * (keep * min(fat, 2.5) - 1.0 + lump));
     q += sway(vec3f(t.x, t.y, t.z) + q, q.y, f32(t.seed & 255u) / 255.0, uvrw.w) * (1.0 - t.lying);
     let rel = base + q;
-    let id = (K_WOOD << 28u) | (sp.x << 20u) | (t.seed & 0xfffffu);
-    return VOut(view.vp * vec4f(rel, 1.0), rot_y(nn, t.yaw), vec4f(uvrw.xy, radius * t.wide, p.y * t.scale), id);
+    // The top bit of the seed tells dead trees from living ones.
+    let id = (K_WOOD << 28u) | (sp.x << 20u) | (t.seed & 0x7ffffu) | select(0u, 0x80000u, t.lod < 0.5);
+    return VOut(view.vp * vec4f(rel, 1.0), rot_y(ln, t.yaw), vec4f(uvrw.xy, radius * t.wide, p.y * t.scale), id);
 }
 @fragment fn fs_wood(v: VOut) -> GOut { return gout(v.n, v.uv, v.id); }
 

@@ -152,6 +152,23 @@ fn fallen_leaf(sp: u32, r: vec4f, uv: vec2f, ng: vec3f, fpu: f32, moist: f32) ->
 
 // The carpet: layers of whole leaves, each cut to its outline, turned and tilted on its own,
 // with the shadow of those above. Far away it melts into its mean colour.
+// What years of litter leave behind where no fresh leaf lies: needles, stalks, crumbled leaves.
+fn duff(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, amount: f32) {
+    let on = amount * smoothstep(-0.45, 0.10, noise2(p * 1.9, 311u) + 0.5 * noise2(p * 7.0, 312u)); if (on < 0.02) { return; }
+    var c = mix(vec3f(0.112, 0.074, 0.045), vec3f(0.052, 0.037, 0.026), sat(0.5 + 0.6 * noise2(p * 3.3, 313u) + 0.5 * noise2(p * 23.0, 314u) * vis(23.0, fp)));
+    var gr = vec2f(0.0); let v1 = vis(90.0, fp);
+    if (v1 > 0.0) { for (var i = 0u; i < 5u; i++) {
+        let sz = 0.030 - 0.004 * f32(i); let q = (p + f32(i) * vec2f(3.71, 1.93)) / sz; let id = floor(q);
+        for (var k = 0u; k < 4u; k++) {
+            let ce = id + vec2f(f32(k & 1u), f32(k >> 1u)) + floor(fract(q) - 0.5) ; let h = u01x4(hash2(vec2i(ce), 320u + i));
+            let a = h.z * PI; let t = vec2f(cos(a), sin(a)); let w = q - ce - h.xy; let along = dot(w, t); let off = w.x * t.y - w.y * t.x + 0.25 * (h.w - 0.5) * along * along;
+            let wide = 0.0007 / sz * (0.7 + 1.3 * h.w); let hit = (1.0 - smoothstep(wide * 0.6, wide * 1.2 + fp / sz * 0.5, abs(off))) * step(abs(along), 0.30 + 0.35 * h.x);
+            if (hit > 0.0) { c = mix(c, mix(vec3f(0.225, 0.135, 0.070), vec3f(0.075, 0.048, 0.030), fract(h.w * 7.0)) * (0.8 + 0.4 * h.y), hit * v1); gr += vec2f(t.y, -t.x) * clamp(off / wide, -1.0, 1.0) * hit * 0.7; }
+        }
+    } }
+    (*s).alb = mix((*s).alb, c * (1.0 - 0.35 * m.moist * g.damp), on * 0.9); (*s).rough = mix((*s).rough, 0.9, on);
+    (*s).n = normalize((*s).n - vec3f(gr.x, 0.0, gr.y) * on * v1 * 0.5);
+}
 fn leaf_floor(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, ng: vec3f) -> f32 {
     let cov = leaf_cover(p, m); if (cov < 0.02) { return 0.0; }
     let total = f32(m.leaf.z + m.leaf.w) + 0.001; let sp0 = m.leaf.x; let sp1 = m.leaf.y; let share = f32(m.leaf.w) / total;
@@ -265,7 +282,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     let nn = normalize(ng - vec3f(rl.y, 0.0, rl.z) * 0.9);
     // Bare earth, darker where leaves rot into it.
     let tone = noise2(p * 0.6, 21u) * 0.5 + noise2(p * 5.0, 22u) * 0.3 * vis(5.0, fp);
-    var c = mix(vec3f(0.150, 0.105, 0.066), vec3f(0.066, 0.046, 0.031), smoothstep(0.2, 0.8, m.canopy + 0.3 * tone));
+    var c = mix(vec3f(0.112, 0.080, 0.052), vec3f(0.060, 0.043, 0.030), smoothstep(0.1, 0.6, m.canopy + 0.3 * tone));
     if (m.use_ == 3u) { c = vec3f(0.110, 0.074, 0.046); }
     c *= 1.0 + 0.35 * tone;
     var gr = vec3f(0.0);
@@ -275,7 +292,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     let sand = grit(wp, fp, 26u); gr += sand.gr * 1.6;
     let on_path = 1.0 - smoothstep(-0.3, 0.7, m.path + 0.35 * noise2(p * 1.7, g.seed ^ 203u));
     // Trodden ground takes the colour of the bedrock: grey-brown over schist, pale over limestone.
-    let bed = mix(vec3f(0.128, 0.098, 0.070), vec3f(0.255, 0.215, 0.155), smoothstep(0.2, 0.7, m.lime)) * mix(vec3f(1.0), vec3f(1.35, 1.32, 1.25), 0.7 * m.stony);
+    let bed = mix(vec3f(0.108, 0.084, 0.062), vec3f(0.225, 0.192, 0.142), smoothstep(0.2, 0.7, m.lime)) * mix(vec3f(1.0), vec3f(1.35, 1.32, 1.25), 0.7 * m.stony);
     c = mix(c, bed * (1.0 + 0.3 * tone) * mix(1.0, 0.72, m.mud), on_path * 0.88);
     // Sand, crumbs of humus and specks of quartz.
     c *= 1.0 + 0.75 * sand.tone; c = mix(c, vec3f(0.040, 0.028, 0.020), sat(-sand.inc) * 0.75); c = mix(c, vec3f(0.44, 0.39, 0.31), sat(sand.inc) * mix(0.25, 0.60, on_path));
@@ -347,6 +364,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     s.trans = 0.25 * gd * far;
     s.n = normalize(mix(s.n, ng, 0.75 * far * gd));
     overgrow(&s, wp, ng, m.moist - 0.25, sat(0.25 + m.rock + 0.5 * m.canopy - on_path), fp);
+    duff(&s, p, m, fp, sat((1.0 - on_path) * (1.0 - tilled) * (1.0 - 0.85 * gravel) * (1.0 - 0.8 * gd) * (1.0 - m.rock)));
     leaf_floor(&s, p, m, fp, ng);
     return s;
 }
@@ -417,8 +435,8 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
         }
         case 7u: { // slate
             let b = fbm3(vec3f(lp.x, lp.y * 9.0, lp.z), 16.0, 0.0034, 6u, fp, 109u);
-            let c = mix(mix(vec3f(0.115, 0.120, 0.128), vec3f(0.205, 0.195, 0.180), r.x), mix(vec3f(0.150, 0.140, 0.125), vec3f(0.235, 0.205, 0.165), r.x), expo) * (0.70 + 0.5 * r.y) * (1.0 + 40.0 * b.w);
-            s = Surf(c, 0.62, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.045); overgrow(&s, wp, ng, moist + 0.04, 1.0, fp);
+            let c = mix(mix(vec3f(0.070, 0.072, 0.076), vec3f(0.125, 0.118, 0.108), r.x), mix(vec3f(0.086, 0.081, 0.074), vec3f(0.148, 0.128, 0.104), r.x), expo) * (0.70 + 0.5 * r.y) * (1.0 + 40.0 * b.w);
+            s = Surf(c, 0.80, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.035); overgrow(&s, wp, ng, moist + 0.04, 1.0, fp);
         }
         case 8u: { s = mat_metal(lp + r.xyz, ng, vec3f(0.20, 0.19, 0.18), 0.30 + 0.35 * expo * r.x, fp); }
         case 9u: { // old window glass
@@ -573,9 +591,12 @@ struct Out { @location(0) hdr: vec4f }
             let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu)); let tissue = u32(aux.y * 0.5 + 0.001);
             if (tissue == 0u) {
                 s = bark_surface(sp, r, aux, ng, fp);
+                if ((low & 0x80000u) != 0u && g.quality > 0u) { peeled(&s, r, aux, ng, fp); }
                 let old = smoothstep(0.012, 0.07, aux.z);
                 // Splashed soil, dust and humus stain whatever touches the ground.
                 let foot = exp(-max(wp.y - hg, 0.0) * 11.0) * (0.75 + 0.5 * noise2(wp.xz * 40.0 + wp.y * 31.0, 168u)); s.alb = mix(s.alb, vec3f(0.085, 0.062, 0.042), 0.70 * foot); s.occ *= 1.0 - 0.35 * foot;
+                // What lies on the ground catches leaves and crumbs like the ground does.
+                if ((low & 0x80000u) != 0u && ng.y > 0.45 && g.quality > 0u) { let m = ground_at(wp.xz); var o = s; o.alb = mix(s.alb, vec3f(0.070, 0.050, 0.035), 0.6); leaf_floor(&o, wp.xz * 1.13 + 7.0, m, fp, ng); let on = smoothstep(0.62, 0.92, ng.y + 0.35 * noise2(wp.xz * 5.0, 169u) + 0.2 * noise2(wp.xz * 19.0, 170u)); s.alb = mix(s.alb, o.alb, on * mix(0.55, 0.95, 1.0 - smoothstep(0.004, 0.02, fp))); s.n = normalize(mix(s.n, o.n, on)); s.rough = mix(s.rough, o.rough, on); }
                 overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.34 * exp(-aux.w * 0.75) - 0.10, old, fp);
             } else if (tissue == 1u) { // broken or sawn wood: rings, rays, checks, rot from the middle
                 let q = aux.x; let a = fract(aux.y) * 2.0 * PI; let pp = vec3f(cos(a) * q, 0.0, sin(a) * q);
@@ -596,12 +617,14 @@ struct Out { @location(0) hdr: vec4f }
             if (sp >= 64u) { s = fauna_surface(sp - 64u, low & 0xfffffu, ng, aux); break; }
             var c = foliage_colour(sp, low, r); var n = ng; let size = max(aux.w, 0.004); let form = W_LEAF[sp]; let turn = f32((low >> 14u) & 63u) / 63.0; var occ = 1.0; var ro = 0.50; var tr = 0.62;
             if (form.z != 6.0) {
-                let near = 1.0 - smoothstep(0.02, 0.10, fp / size); let ve = veins_n(aux.x, aux.y, fp / size, vein_pairs(sp)); let blotch = noise2(aux.xy * vec2f(4.0, 8.0) + r.xy * 30.0, 141u);
+                let near = 1.0 - smoothstep(0.035, 0.16, fp / size); let ve = veins_n(aux.x, aux.y, fp / size, vein_pairs(sp)); let blotch = noise2(aux.xy * vec2f(4.0, 8.0) + r.xy * 30.0, 141u);
                 c = mix(c, c * 1.55 + vec3f(0.015, 0.02, 0.004), ve.x * 0.45 * near) * (1.0 + 0.20 * blotch * near);
                 // Autumn starts at the edge and between the veins; green lasts along them.
                 let edge = smoothstep(0.35, 0.95, abs(aux.x) + 0.35 * aux.y) + 0.5 * blotch - 0.6 * ve.x; let going = smoothstep(0.15, 0.5, turn) * smoothstep(0.95, 0.6, turn);
                 c = mix(c, mix(W_GOLD[sp], W_RUST[sp], smoothstep(0.6, 1.0, edge)), going * smoothstep(0.35, 0.9, edge) * 0.75 * near);
                 let spot = smoothstep(0.50, 0.60, noise2(aux.xy * vec2f(9.0, 17.0) + r.zw * 90.0, 142u) + 0.12 * turn) * step(0.45, r.w); c = mix(c, vec3f(0.085, 0.045, 0.020), spot * 0.75 * near);
+                // No two leaves alike, no leaf of one tone: paler along the rib, duller at the foot, one half in the shade of the other.
+                c *= (0.72 + 0.56 * r.x) * (0.80 + 0.30 * aux.y) * (1.0 + 0.16 * sign(aux.x) * (r.y - 0.5) * 2.0) * (1.0 + 0.25 * (1.0 - smoothstep(0.0, 0.16, abs(aux.x))));
                 let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.30 * near);
                 if (sp == 11u || sp == 12u) { ro = 0.42; tr = 0.15; } else { ro = 0.46 + 0.25 * turn; }
             } else { c *= 0.75 + 0.5 * aux.y; ro = 0.55; tr = 0.30; }

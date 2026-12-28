@@ -116,6 +116,8 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
     let c = o.c - g.cam;
     let sz = size_px(max(p.hx, max(p.hy, p.hz)), c);
     lp *= smoothstep(view.min_px, view.min_px * 1.8, sz);
+    // Wires stay a third of a pixel wide instead of breaking up.
+    if (p.hx < 0.004 && p.hy > 0.3) { lp *= vec3f(1.0, 0.0, 1.0) * clamp(0.33 / max(size_px(p.hx, c), 0.03), 1.0, 9.0) + vec3f(0.0, 1.0, 0.0); }
     let rel = c + quat_rot(q, lp);
     return VOut(view.vp * vec4f(rel, 1.0), quat_rot(q, ln), (K_PART << 28u) | idx);
 }
@@ -132,10 +134,10 @@ struct PebOut {
     let c = cover[ii];
     let r = u01x4(hash_u(c.seed));
     let s = unpack2x16float(c.yaw_scale);
-    let ext = vec3f(1.0, 0.45 + 0.4 * r.x, 0.65 + 0.3 * r.y) * s.y;
+    let ext = vec3f(1.0, 0.30 + 0.32 * r.x, 0.58 + 0.36 * r.y) * s.y;
     var d = 1.0; var gr = vec3f(0.0);
     let w = noise3d(a * 1.3 + r.xyz * 20.0, 3u);
-    d += 0.28 * w.w; gr = 0.28 * w.xyz * 1.3;
+    let w2 = noise3d(a * 3.1 + r.wyz * 20.0, 4u); d += 0.34 * w.w + 0.10 * abs(w2.w); gr = 0.34 * w.xyz * 1.3 + 0.10 * sign(w2.w) * w2.xyz * 3.1;
     let lp = a * ext * d;
     let ln = normalize((a * d - (gr - a * dot(gr, a))) / (ext / s.y));
     let rel = vec3f(c.x, c.y, c.z) - g.cam + rot_y(lp, s.x);

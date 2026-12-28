@@ -29,7 +29,9 @@ pub mod mat {
     pub const OLD_PAINT: u32 = 28; pub const BOTTLE: u32 = 29; pub const CHESTNUT: u32 = 30; pub const SAND: u32 = 31;
     pub const MUD: u32 = 32; pub const BONE: u32 = 33;
 }
+/// Codes shared with the shaders, crops of other seasons included.
 #[rustfmt::skip]
+#[allow(dead_code)]
 pub mod land {
     pub const WILD: u8 = 0; pub const PASTURE: u8 = 1; pub const WHEAT: u8 = 2; pub const PLOUGHED: u8 = 3;
     pub const ORCHARD: u8 = 4; pub const GARDEN: u8 = 5; pub const HAY: u8 = 6; pub const VILLAGE: u8 = 7;
@@ -311,6 +313,7 @@ impl World {
         let forest = crate::history::run(seed, &terrain, &maps, &reserved, lib);
         let mut trees = forest.trees;
         maps.stand = forest.stand;
+        bar_lost_ways(&terrain, &plan.paths, &mut trees);
         lap("history");
         let mut rng = Rng::new(seed, 60);
         let orchard = plan.orchard.iter().map(|p| (*p, flora::APPLE, 0.95));
@@ -322,7 +325,9 @@ impl World {
         lap("trees");
         let marks = build::things::blazes(seed, &plan.paths, &trees, &mut parts);
         build::things::brackets(seed, &trees, &mut parts);
-        log(&format!("{marks} blazes on trees, {} objects", built.found.len()));
+        build::things::bare_roots(seed, &terrain, &plan.paths, &trees, &mut parts);
+        let turned = build::things::rootings(seed, &terrain, &maps, &plan.paths, &mut parts);
+        log(&format!("{marks} blazes on trees, {turned} beds turned by boar, {} objects", built.found.len()));
         scatter_rocks(seed, &terrain, &maps, &mut parts);
         dead_wood(seed, &terrain, &maps, &mut parts);
         lap("rocks");
@@ -424,6 +429,36 @@ impl World {
             }
         }
         p
+    }
+}
+
+/// Nobody clears the old way any more: the nearest big windfalls lie across it.
+fn bar_lost_ways(t: &Terrain, paths: &[crate::ways::Path], trees: &mut [Tree]) {
+    for path in paths.iter().filter(|p| p.kind == crate::ways::Way::Lost) {
+        let n = path.pts.len();
+        for share in [0.3, 0.62] {
+            let k = ((n as f32 * share) as usize).clamp(1, n - 2);
+            let (p, d) = (path.pts[k], (path.pts[k + 1] - path.pts[k - 1]).normalize_or(Vec2::X));
+            let far = |t: &Tree| Vec2::new(t.pos.x, t.pos.z).distance(p);
+            let Some(x) = trees
+                .iter_mut()
+                .filter(|t| t.form == Form::Fallen && t.bole > 0.12 && t.height > 7.0 && far(t) < 90.0)
+                .min_by(|a, b| far(a).total_cmp(&far(b)))
+            else {
+                continue;
+            };
+            // It came from uphill and lies askew, crown on the lower side.
+            let g = t.h.gradient(p);
+            let side = d.perp() * if d.perp().dot(g) > 0.0 { 1.0 } else { -1.0 };
+            let fell = (-side + 0.35 * d).normalize();
+            let foot = p - fell * (path.half + 0.22 * x.height);
+            let end = foot + fell * x.height * 0.55;
+            let slope = t.h.gradient(foot);
+            let along = (t.height(end).max(t.height(p) + 0.15) - t.height(foot)) / (x.height * 0.55);
+            x.pos = Vec3::new(foot.x, t.height(foot) - 0.03, foot.y);
+            x.yaw = -fell.to_angle();
+            x.slope = slope + fell * (along - slope.dot(fell));
+        }
     }
 }
 

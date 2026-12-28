@@ -203,3 +203,24 @@ The same day the `low` preset was measured again, for the first time since the f
 bark with a handful of noises, renders at 0.44 scale instead of 0.5, skips twigs under a
 third of a pixel and keeps shadow maps longer: 15.2 fps, 1% low 9.3. The bench also prints
 pass times averaged over the whole flight.
+
+Fourth review, 10 new random positions (`--draw 79`, 8 frames, still 1120x630):
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 5.2 | 4.6 | 5.8 | 6.0 | 5.0 | 5.7 | 4.8 | 5.6 | 6.6 | 6.7 | 5.6 |
+
+Regions: temperate or Atlantic Europe, "Pyrenean", "Galicia, Massif Central, Wales", but also
+"eastern North America" for the birches of 01. Causes found and fixed:
+1. Trunks like turned poles: there was no butt flare outside the nearest trees and no swelling.
+   Both now come from noise in the vertex shader, different on each tree.
+2. Leaves of one flat colour: paler rib, duller foot, halves lit differently, own brightness.
+3. Moss like paint: cushions now have raised rims and shade the crack around them.
+4. Things not seated: fallen trunks sink by a share of their girth and carry the litter of the
+   ground they lie on.
+5. "Out of scale leaves" at wood edges: thinned trees kept thirty shoots drawn ten times too
+   large. Never fewer than a sixth of the crown now, except in `low`.
+6. White film on rills: the mirror showed open sky under a closed canopy.
+7. Smooth bare slopes: needles, stalks and crumbled leaves now cover what fresh leaves miss.
+Added at the same time: bare roots across footpaths and lane banks, beds turned over by boar,
+windfalls across the abandoned way, dead wood without bark with beetle galleries.

@@ -100,6 +100,9 @@ enum Cmd {
         /// Changes the draw of random positions
         #[arg(long, default_value_t = 0)]
         draw: u64,
+        /// Take an interrupted random series up again at this image
+        #[arg(long, default_value_t = 0)]
+        from: u32,
         /// Look at objects of the catalogue, by name or `all`, instead of cameras
         #[arg(long)]
         thing: Option<String>,
@@ -176,7 +179,7 @@ fn main() -> Result<()> {
             let v = ViewArgs { quality: v.quality.or(Some("still".into())), ..v };
             capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, false)
         }
-        Cmd::Still { random: Some(n), draw, out, frames, .. } => capture::random(&v, n, &out, frames, draw),
+        Cmd::Still { random: Some(n), draw, from, out, frames, .. } => capture::random(&v, n, from, &out, frames, draw),
         Cmd::Probe { count, out, frames, draw } => capture::probe(&v, count, &out, frames, draw),
         Cmd::Descent { steps, out, frames } => capture::descent(&v, steps, &out, frames),
         Cmd::Bench { seconds } => capture::bench(&v, seconds),

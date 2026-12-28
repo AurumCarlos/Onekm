@@ -2429,6 +2429,88 @@ fn steps(seed: u64, plan: &Plan, t: &Terrain, out: &mut Out) {
     }
 }
 
+/// Roots laid bare where feet and water have worn the ground away beside a trunk: steps on
+/// the footpaths, a lattice on the banks of the sunken lanes.
+pub fn bare_roots(seed: u64, t: &Terrain, paths: &[Path], trees: &[crate::world::Tree], out: &mut Vec<Part>) {
+    use crate::trees::Form;
+    let mut rng = Rng::new(seed, 174);
+    let mut done = std::collections::HashSet::new();
+    for path in paths.iter().filter(|p| matches!(p.kind, Way::Sunken | Way::Trail | Way::Lost)) {
+        let reach = path.half + if path.kind == Way::Trail { 1.8 } else { 3.4 };
+        for (id, tree) in trees.iter().enumerate() {
+            if !tree.alive() || tree.form == Form::Bush || tree.bole < 0.13 {
+                continue;
+            }
+            let c = Vec2::new(tree.pos.x, tree.pos.z);
+            let Some(q) = path.pts.iter().min_by(|a, b| a.distance_squared(c).total_cmp(&b.distance_squared(c))) else { continue };
+            if q.distance(c) > reach || !done.insert(id) {
+                continue;
+            }
+            let toward = (*q - c).to_angle();
+            for _ in 0..3 + rng.below(4) {
+                let mut a = toward + 0.9 * rng.signed();
+                let mut r = tree.bole * rng.range(0.16, 0.34);
+                let mut p = c + Vec2::from_angle(a) * tree.bole * 0.9;
+                let (phase, wave) = (rng.f() * TAU, rng.range(3.0, 6.0));
+                let long = rng.range(1.2, 3.6);
+                let mut gone = 0.0;
+                // Half sunk near the trunk, it dives and comes back up on the way.
+                let at = |p: Vec2, r: f32, gone: f32| v3(p.x, t.height(p) + r * (0.25 + 0.75 * sin(phase + gone * wave)), p.y);
+                let mut last = at(p, r, 0.0);
+                while gone < long && r > 0.006 {
+                    let step = 0.13 + 1.6 * r;
+                    a += 0.42 * rng.signed();
+                    gone += step;
+                    p += Vec2::from_angle(a) * step;
+                    let thin = r * (1.0 - 0.9 * step / long.max(1.0));
+                    let next = at(p, thin, gone);
+                    let d = next - last;
+                    let part = Part::new(shape::CYL, mat::BARK, (last + next) * 0.5, Quat::from_rotation_arc(Vec3::Y, d.normalize()), v3(r, d.length() * 0.54, r), rng.u32());
+                    out.push(part.p(thin / r, 0.0));
+                    (last, r) = (next, thin);
+                }
+            }
+        }
+    }
+}
+
+/// Ground turned over by boar looking for acorns and grubs, a few beds along each game trail.
+pub fn rootings(seed: u64, t: &Terrain, maps: &Maps, paths: &[Path], out: &mut Vec<Part>) -> usize {
+    let mut rng = Rng::new(seed, 175);
+    let mut n = 0;
+    for path in paths.iter().filter(|p| p.kind == Way::Run) {
+        let mut left = rng.range(15.0, 50.0);
+        for w in path.pts.windows(2) {
+            left -= w[0].distance(w[1]);
+            let i = t.h.index(w[0]);
+            if left > 0.0 || t.rock.d[i] > 0.3 || t.water_dist.d[i] < 2.0 {
+                continue;
+            }
+            left = rng.range(45.0, 110.0);
+            n += 1;
+            let side = (w[1] - w[0]).normalize_or(Vec2::X).perp() * if rng.chance(0.5) { 1.0 } else { -1.0 };
+            for _ in 0..1 + rng.below(4) {
+                // One furrow of the snout: a trench, and what it threw to the sides.
+                let from = w[0] + side * rng.range(0.6, 3.2) + side.perp() * 2.2 * rng.signed();
+                let dir = Vec2::from_angle(rng.f() * TAU);
+                let long = rng.range(0.4, 1.5);
+                for _ in 0..(long * 34.0) as u32 {
+                    let across = rng.signed();
+                    let p = from + dir * long * rng.f() + dir.perp() * across.signum() * (0.10 + 0.24 * across.abs());
+                    if maps.path.d[t.h.index(p)] < -0.2 {
+                        continue;
+                    }
+                    let s = 0.018 + 0.075 * rng.f().powi(3);
+                    let q = Quat::from_euler(glam::EulerRot::XYZ, rng.f() * TAU, rng.f() * TAU, 0.0);
+                    let h = v3(s, s * rng.range(0.45, 0.9), s * rng.range(0.6, 1.0));
+                    out.push(Part::new(shape::ROCK, mat::EARTH, v3(p.x, t.height(p) + 0.35 * s, p.y), q, h, rng.u32()).p(0.45, 0.0));
+                }
+            }
+        }
+    }
+    n
+}
+
 /// Shelves of bracket fungus, tier on tier, on standing dead wood and old stumps.
 pub fn brackets(seed: u64, trees: &[crate::world::Tree], out: &mut Vec<Part>) {
     use crate::trees::Form;

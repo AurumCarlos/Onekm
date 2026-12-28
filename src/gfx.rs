@@ -1121,7 +1121,9 @@ impl Renderer {
             // A shoot stays useful down to a few pixels; under that, fewer and larger ones do.
             let wood = &crate::flora::WOODS[v.species as usize];
             let shoot = wood.shoot() * pix;
-            let keep = (full * sat(gain * pow(shoot / 7.0, 1.5))).clamp(30.0f32.min(full), full);
+            // Never so few that each one has to be drawn as big as a bush.
+            let least = if low { 30.0 } else { (0.16 * full).clamp(60.0, 700.0) };
+            let keep = (full * sat(gain * pow(shoot / 7.0, 1.5))).clamp(least.min(full), full);
             // Batch by powers of 1.4 and let the shader fade inside a batch.
             let step = if bare { 0 } else { ((full / keep).ln() / 0.3365).floor().max(0.0) as u32 };
             // Twigs thinner than a fraction of a pixel are left out.

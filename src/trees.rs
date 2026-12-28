@@ -76,7 +76,6 @@ pub struct Variant {
     pub form: u8,
     pub height: f32,
     pub radius: f32,
-    pub bole: f32,
     pub base_vertex: i32,
     pub first_index: u32,
     /// (thinnest radius included, index count), coarse to fine.
@@ -661,7 +660,7 @@ fn ivy(g: &mut Grown, s: &Spec, rng: &mut Rng) {
             .collect();
         g.chains.push(Chain { pts, tissue: Tissue::Bark, cap: false, collar: 0.0 });
     }
-    let area = top * TAU * s.bole * (half / 3.14);
+    let area = top * TAU * s.bole * (half / (0.5 * TAU));
     for _ in 0..(area * 150.0).min(6500.0) as usize {
         let y = top * rng.f();
         let a = turn + half * (rng.signed() + 0.4 * rng.signed());
@@ -940,7 +939,6 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
         form: s.form as u8,
         height: top,
         radius: wide,
-        bole: s.bole,
         cuts,
         leaf_count: leaves.len() as u32,
         ..Default::default()

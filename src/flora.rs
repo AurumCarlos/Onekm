@@ -65,6 +65,7 @@ pub const WILLOW: usize = 7;
 pub const MAPLE: usize = 8;
 pub const CHERRY: usize = 9;
 pub const HAZEL: usize = 10;
+#[allow(dead_code)]
 pub const HOLLY: usize = 11;
 pub const BOX: usize = 12;
 pub const JUNIPER: usize = 13;

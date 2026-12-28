@@ -168,9 +168,9 @@ pub fn find(
     // Hamlet from the slope above it, open country from its highest open edge.
     let mut far = |name: &'static str, r: (f32, f32), up: f32, goal: Vec2| {
         let mut b = (f32::MIN, Vec2::ZERO);
-        for k in 0..220 {
+        for k in 0..700 {
             let a = k as f32 * 2.399_963;
-            let p = goal + Vec2::new(cos(a), sin(a)) * lerp(r.0, r.1, (k as f32 + 0.5) / 220.0);
+            let p = goal + Vec2::new(cos(a), sin(a)) * lerp(r.0, r.1, (k as f32 + 0.5) / 700.0);
             if p.abs().max_element() > 480.0 {
                 continue;
             }
@@ -182,14 +182,16 @@ pub fn find(
                     // Nothing may stand between the eye and what it came to see.
                     let (a, b) = (at(p, 1.8), at(goal, 5.0));
                     let far = p.distance(goal);
-                    (1..24)
+                    let clear = trunks.sight(p, (goal - p).normalize_or(Vec2::X));
+                    20.0 - 1.4 * clear
+                        + (1..24)
                         .map(|k| k as f32 / 24.0)
                         .filter(|k| far * (1.0 - k) > 30.0)
                         .map(|k| {
                             let q = a.lerp(b, k);
                             let c = Vec2::new(q.x, q.z);
                             let g = t.height(c);
-                            let crown = maps.canopy.d[t.h.index(c)] * smooth(12.0, 3.0, q.y - g);
+                            let crown = maps.canopy.d[t.h.index(c)] * smooth(21.0, 9.0, q.y - g);
                             9.0 * crown + 20.0 * smooth(1.0, -1.0, q.y - g)
                         })
                         .sum::<f32>()
@@ -200,7 +202,7 @@ pub fn find(
         }
         out.insert(name, Place { pos: at(b.1, 1.8), look: at(goal, 3.0) });
     };
-    far("land_hamlet", (70.0, 190.0), 0.5, centre);
+    far("land_hamlet", (55.0, 230.0), 0.25, centre);
     far("land_causse", (300.0, 640.0), 1.0, Vec2::ZERO);
     let s = t.streams.get(1).unwrap_or(&t.streams[0]);
     let inside: Vec<usize> = (4..s.pts.len() - 8).filter(|&k| s.pts[k].abs().max_element() < 430.0).collect();

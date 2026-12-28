@@ -219,7 +219,7 @@ pub fn probe(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> Re
 }
 
 /// Eye-level stills at random dry places a walker can stand on, seven out of ten in the woods.
-pub fn random(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> Result<()> {
+pub fn random(v: &ViewArgs, count: u32, from: u32, out: &Path, frames: u32, draw: u64) -> Result<()> {
     let mut s = Studio::new(v, "still")?;
     let mut rng = Rng::new(v.seed ^ draw.wrapping_mul(0x51_7c), 778);
     for k in 0..count {
@@ -248,6 +248,9 @@ pub fn random(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> R
         let pitch = (0.7 * g.dot(Vec2::new(yaw.cos(), yaw.sin()))).atan() - if low { 0.30 } else { 0.10 };
         let h = if low { 0.35 } else { 1.62 };
         let cam = Camera { pos: Vec3::new(p.x, s.world.ground(p) + h, p.y), yaw, pitch, fov: 1.05 };
+        if k < from {
+            continue;
+        }
         println!("{k:02}  --at {:.1},{h},{:.1},{:.1},{:.1}", p.x, p.y, yaw.to_degrees(), pitch.to_degrees());
         let t = Instant::now();
         s.still(&cam, frames, &out.join(format!("{k:02}.png")))?;

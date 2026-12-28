@@ -559,7 +559,9 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
     // Cold hollows and dry ground turn first; every tree keeps its own calendar.
     let turn = 0.45 + 0.30 * noise(s ^ 91, q.p.x / 60.0, q.p.y / 60.0) + 0.25 * (0.5 - t.warm.d[i]) + 0.42 * rng.signed()
         + 0.15 * (1.0 - t.depth.d[i]);
-    let mut tree = Tree::new(&spec, Vec3::new(q.p.x, t.height(q.p) - 0.03, q.p.y), lib);
+    // A trunk that has lain for years has sunk into the litter.
+    let sunk = if form == Form::Fallen { 0.10 + 0.30 * (q.p.x * 7.3).sin().abs() } else { 0.0 };
+    let mut tree = Tree::new(&spec, Vec3::new(q.p.x, t.height(q.p) - 0.03 - sunk * spec.bole, q.p.y), lib);
     tree.lean = lean.clamp_length_max(0.16);
     tree.slope = slope;
     tree.phase = sat(turn);
