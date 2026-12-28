@@ -75,6 +75,8 @@ pub const DOUGLAS: usize = 17;
 pub const APPLE: usize = 18;
 pub const WALNUT: usize = 19;
 pub const ELDER: usize = 20;
+/// Not a tree: the climber that some trees carry. Never sown by itself.
+pub const IVY: usize = 21;
 
 const fn w(name: &'static str, latin: &'static str, kind: Kind) -> Wood {
     Wood {
@@ -111,12 +113,12 @@ const fn w(name: &'static str, latin: &'static str, kind: Kind) -> Wood {
 }
 
 #[rustfmt::skip]
-pub const WOODS: [Wood; 21] = [
+pub const WOODS: [Wood; 22] = [
     Wood { height: 19.0, crown: 4.4, base: 0.34, apical: 0.50, wiggle: 0.19, leaf: 0.175, aspect: 0.36, outline: 10, lai: 4.2, green: [0.070, 0.105, 0.018], gold: [0.46, 0.31, 0.040], rust: [0.27, 0.135, 0.038], turned: 0.40, bark_col: [0.185, 0.160, 0.130], shade: 0.45, speed: 0.55, life: 400.0, lime: -0.9, wet: 0.42, warm: 0.55, seeds: 1.5, ..w("Sweet chestnut", "Castanea sativa", Kind::Tree) },
     Wood { height: 20.0, crown: 4.8, base: 0.42, belly: 0.5, apical: 0.46, wiggle: 0.27, leaf: 0.105, aspect: 0.62, outline: 1, lai: 3.8, green: [0.050, 0.082, 0.018], gold: [0.33, 0.235, 0.045], rust: [0.235, 0.130, 0.045], turned: 0.16, bark_col: [0.165, 0.145, 0.120], shade: 0.30, speed: 0.36, life: 450.0, lime: -0.3, wet: 0.48, warm: 0.50, ..w("Pedunculate oak", "Quercus robur", Kind::Tree) },
     Wood { height: 9.5, crown: 2.9, base: 0.26, belly: 0.5, apical: 0.35, wiggle: 0.36, leaf: 0.075, aspect: 0.62, outline: 17, lai: 3.0, green: [0.062, 0.084, 0.028], gold: [0.31, 0.215, 0.050], rust: [0.215, 0.125, 0.050], turned: 0.14, bark_col: [0.135, 0.125, 0.110], shade: 0.20, speed: 0.20, life: 350.0, lime: 0.9, wet: 0.18, warm: 0.75, seeds: 1.5, ..w("Downy oak", "Quercus pubescens", Kind::Tree) },
     Wood { height: 23.0, crown: 4.6, base: 0.44, belly: 0.42, apical: 0.72, wiggle: 0.12, leaf: 0.082, aspect: 0.62, outline: 0, lai: 5.6, green: [0.050, 0.088, 0.016], gold: [0.47, 0.27, 0.035], rust: [0.30, 0.125, 0.030], turned: 0.22, bark: 0, bark_col: [0.255, 0.250, 0.225], shade: 0.95, speed: 0.38, life: 300.0, lime: -0.1, wet: 0.52, warm: 0.15, seeds: 1.3, ..w("Beech", "Fagus sylvatica", Kind::Tree) },
-    Wood { height: 16.0, crown: 2.3, base: 0.42, belly: 0.38, apical: 0.90, wiggle: 0.13, droop: 0.11, leaf: 0.055, aspect: 0.80, outline: 2, lai: 2.6, green: [0.085, 0.120, 0.020], gold: [0.56, 0.41, 0.035], rust: [0.38, 0.23, 0.040], turned: 0.55, bark: 1, bark_col: [0.60, 0.58, 0.53], shade: 0.05, speed: 0.65, life: 80.0, lime: -0.6, wet: 0.45, warm: 0.40, seeds: 1.6, ..w("Silver birch", "Betula pendula", Kind::Tree) },
+    Wood { height: 16.0, crown: 2.3, base: 0.42, belly: 0.38, apical: 0.90, wiggle: 0.13, droop: 0.11, leaf: 0.055, aspect: 0.80, outline: 2, lai: 2.6, green: [0.085, 0.120, 0.020], gold: [0.56, 0.41, 0.035], rust: [0.38, 0.23, 0.040], turned: 0.55, bark: 1, bark_col: [0.47, 0.455, 0.415], shade: 0.05, speed: 0.65, life: 80.0, lime: -0.6, wet: 0.45, warm: 0.40, seeds: 1.6, ..w("Silver birch", "Betula pendula", Kind::Tree) },
     Wood { height: 15.0, crown: 2.7, base: 0.26, belly: 0.42, apical: 0.85, wiggle: 0.12, leaf: 0.078, aspect: 0.90, outline: 3, lai: 4.2, green: [0.036, 0.068, 0.016], gold: [0.13, 0.12, 0.030], rust: [0.12, 0.085, 0.035], turned: 0.05, bark: 3, bark_col: [0.150, 0.130, 0.105], shade: 0.35, speed: 0.55, life: 90.0, lime: 0.0, wet: 1.0, warm: 0.45, narrow: 3.6, seeds: 2.0, ..w("Alder", "Alnus glutinosa", Kind::Tree) },
     Wood { height: 21.0, crown: 4.0, base: 0.42, belly: 0.5, apical: 0.66, wiggle: 0.12, leaf: 0.085, aspect: 0.32, outline: 14, lai: 3.2, paired: true, green: [0.066, 0.100, 0.026], gold: [0.40, 0.36, 0.060], rust: [0.24, 0.20, 0.060], turned: 0.30, bark_col: [0.215, 0.205, 0.175], shade: 0.45, speed: 0.55, life: 180.0, lime: 0.3, wet: 0.82, warm: 0.45, narrow: 2.4, seeds: 1.4, ..w("Ash", "Fraxinus excelsior", Kind::Tree) },
     Wood { height: 11.0, crown: 3.6, base: 0.16, belly: 0.55, apical: 0.35, wiggle: 0.22, droop: 0.05, leaf: 0.095, aspect: 0.18, outline: 4, lai: 3.4, green: [0.095, 0.125, 0.060], gold: [0.40, 0.36, 0.070], rust: [0.25, 0.20, 0.070], turned: 0.18, bark_col: [0.175, 0.160, 0.130], shade: 0.10, speed: 0.75, life: 70.0, lime: 0.1, wet: 1.0, warm: 0.5, narrow: 3.8, seeds: 1.2, ..w("White willow", "Salix alba", Kind::Tree) },
@@ -133,6 +135,7 @@ pub const WOODS: [Wood; 21] = [
     Wood { height: 5.2, crown: 2.5, base: 0.28, belly: 0.5, apical: 0.10, wiggle: 0.30, leaf: 0.075, aspect: 0.60, outline: 5, lai: 3.0, green: [0.060, 0.092, 0.028], gold: [0.34, 0.27, 0.050], rust: [0.22, 0.125, 0.045], turned: 0.25, bark: 3, bark_col: [0.190, 0.170, 0.140], shade: 0.10, speed: 0.25, life: 90.0, seeds: 0.02, ..w("Apple", "Malus domestica", Kind::Tree) },
     Wood { height: 13.0, crown: 5.6, base: 0.22, belly: 0.5, apical: 0.25, wiggle: 0.20, leaf: 0.115, aspect: 0.48, outline: 14, lai: 3.4, paired: true, green: [0.066, 0.095, 0.024], gold: [0.44, 0.32, 0.045], rust: [0.20, 0.125, 0.045], turned: 0.45, bark_col: [0.260, 0.245, 0.215], shade: 0.10, speed: 0.40, life: 160.0, lime: 0.5, wet: 0.45, warm: 0.60, seeds: 0.03, ..w("Walnut", "Juglans regia", Kind::Tree) },
     Wood { height: 4.0, crown: 1.7, base: 0.08, belly: 0.6, apical: 0.0, wiggle: 0.22, leaf: 0.095, aspect: 0.46, outline: 14, lai: 3.0, paired: true, green: [0.062, 0.095, 0.030], gold: [0.36, 0.32, 0.080], rust: [0.24, 0.17, 0.060], turned: 0.35, bark: 4, bark_col: [0.255, 0.230, 0.185], shade: 0.40, speed: 0.45, life: 35.0, lime: 0.2, wet: 0.68, warm: 0.5, seeds: 0.35, ..w("Elder", "Sambucus nigra", Kind::Shrub) },
+    Wood { height: 1.0, crown: 0.5, leaf: 0.058, aspect: 0.95, outline: 16, green: [0.024, 0.052, 0.014], gold: [0.075, 0.095, 0.022], rust: [0.15, 0.10, 0.035], turned: 0.05, seeds: 0.0, ..w("Ivy", "Hedera helix", Kind::Shrub) },
 ];
 
 impl Wood {

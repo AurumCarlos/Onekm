@@ -156,3 +156,25 @@ Forest". Season: autumn, 10 times out of 10. What it named, and the cause found:
 5. Dew drawn as dashes: drops were laid out in the wrong unit.
 The random positions no longer fall inside a shrub, since nobody stops with their face in
 the leaves. That makes the draw a little kinder than the first one.
+
+Second review, 10 new random positions (`--draw 47`), same settings:
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 5.2 | 3.9 | 5.6 | 4.0 | 5.4 | 3.8 | 3.7 | 6.6 | 7.2 | 6.2 | 5.2 |
+
+Lower than the first. Five of the ten views stand 35 cm above the ground, and that is
+where it failed. Region: "southern France or northern Iberia", "Cévennes / Massif
+Central", "Aubrac"; season autumn, 9 out of 10. Causes found:
+1. Rectangular leaves on beech seedlings: outline number 0 also meant "no outline".
+2. "Melted" bark. Each tree shifted its pattern by some metres, then the shift was divided
+   by a furrow width that depends on the girth: every swelling made a swirl. Patterns now
+   start from the tree itself.
+3. Litter leaves flat and saw-toothed. They are now folded, rolled, twisted, torn sheets,
+   with veins by species and a paler underside. Leaves painted in the carpet are no
+   longer stretched along the slope.
+4. Root plates pleated like cloth: the noise changed from ring to ring.
+5. Dry-stone walls in zigzag: each stone followed the ground under it.
+Also: moss cushions are clusters of humps instead of one dome, bracken has six states
+from standing to flattened instead of three, wood is stained where it touches the soil,
+one trunk in seven carries ivy, dead wood carries bracket fungi.

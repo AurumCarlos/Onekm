@@ -101,7 +101,7 @@ fn species_at(m: Ground, r: f32) -> u32 {
             let q = leaf_cover(p, m) * (0.30 + 0.8 * hollow) * (1.0 - 0.5 * m.rock);
             if (r2.x > q) { return; }
             let sp = species_at(m, r2.y);
-            size = W_LEAF[sp].x * (0.75 + 0.4 * r2.z) * ring.width;
+            size = W_LEAF[sp].x * (0.50 + 0.52 * sqrt(r2.z)) * ring.width;
             kind = sp << 8u;
         }
         case 2u: { // pebbles

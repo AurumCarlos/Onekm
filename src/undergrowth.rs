@@ -88,7 +88,7 @@ struct Lf {
     rows: u32,
     droop: f32,
     fold: f32,
-    /// Outline in `leafshape.wgsl`.
+    /// Outline in `leafshape.wgsl`; 0 leaves the blade whole, so beech is 27.
     out: u32,
     organ: u32,
 }
@@ -355,29 +355,40 @@ impl Bed {
 // ---- Builders. Sizes are real, in metres, for a scale of one. ----
 
 fn bracken(b: &mut Bed, stage: usize) {
-    let h = [1.05, 0.70, 0.95][stage];
+    // Two still standing, then more and more bent, broken and flattened by the rain.
+    let h = [1.05, 0.70, 0.95, 0.85, 1.10, 0.80][stage];
+    let (rise, sag) = [(0.45, 0.42), (0.70, 0.30), (0.45, 0.42), (0.10, 0.75), (-0.25, 0.50), (0.25, 0.95)][stage];
+    let dead = stage >= 2;
     let d = dir(b.r.f() * TAU, 0.0);
+    let b_lean = dir(b.r.f() * TAU, 0.0) * [0.02, 0.02, 0.12, 0.22, 0.30, 0.18][stage];
     let st: Vec<(Vec3, f32)> = (0..=6)
         .map(|k| k as f32 / 6.0)
-        .map(|t| (Vec3::Y * h * 0.55 * t + d * 0.10 * t * t, 0.0045 * (1.2 - 0.5 * t)))
+        .map(|t| (Vec3::Y * h * [0.55, 0.62, 0.50, 0.42, 0.30, 0.34][stage] * t + (d * 0.10 + b_lean) * t * t, 0.0045 * (1.2 - 0.5 * t)))
         .collect();
-    b.tube(&st, 5, if stage == 2 { DRY } else { STEM });
+    b.tube(&st, 5, if dead { DRY } else { STEM });
     let top = st[6].0;
-    let ax = (d + Vec3::Y * 0.45).normalize();
+    let ax = (d + Vec3::Y * rise).normalize();
     let s = side_of(ax);
-    let len = h * 0.85;
-    let at = |t: f32| top + ax * len * t - Vec3::Y * 0.42 * len * t * t;
+    let len = h * [0.85, 0.80, 0.70, 0.75, 0.60, 0.85][stage];
+    let at = |t: f32| {
+        let q = top + ax * len * t - Vec3::Y * sag * len * t * t + s * 0.10 * len * sin(t * 3.0 + stage as f32);
+        Vec3::new(q.x, q.y.max(0.03 + 0.03 * t), q.z)
+    };
     let pts: Vec<_> = (0..=6).map(|k| k as f32 / 6.0).map(|t| (at(t), 0.0034 * (1.1 - t))).collect();
     b.tube(&pts, 4, STEM);
     let n = 11;
     for k in 0..n {
         let t = 0.02 + 0.93 * k as f32 / n as f32;
         for z in [-1.0f32, 1.0] {
-            let l = len * 0.56 * pow(1.0 - t, 0.85) + 0.02;
-            let e = s * z + ax * 0.32 + b.wob() * 0.10 - Vec3::Y * 0.05;
+            // Dead fronds lose a pinna here and there, and the others hang at all angles.
+            if dead && b.r.f() < 0.22 {
+                continue;
+            }
+            let l = (len * 0.56 * pow(1.0 - t, 0.85) + 0.02) * if dead { b.r.range(0.45, 1.05) } else { b.r.range(0.88, 1.05) };
+            let e = s * z + ax * 0.32 + b.wob() * if dead { 0.45 } else { 0.14 } - Vec3::Y * if dead { 0.30 } else { 0.05 };
             let pairs = ((l / 0.021) as usize).clamp(3, 15);
             let leaf = Lf { len: 0.056 * (0.35 + 0.65 * (1.0 - t)) + 0.10 * l * 0.3, wid: 0.30, rows: 1, droop: 0.1, fold: 0.05, out: 21, organ: LEAF };
-            b.pinnate(at(t), e, l, pairs, 0.06, if stage == 2 { 0.75 } else { 0.22 }, 2.0, leaf, STEM);
+            b.pinnate(at(t), e, l, pairs, 0.06, if dead { b.r.range(0.45, 1.2) } else { 0.22 }, 2.0, leaf, STEM);
         }
     }
 }
@@ -900,20 +911,36 @@ fn goldenrod(b: &mut Bed, _: usize) {
 }
 fn ling_moss_cushion(b: &mut Bed, n: usize, r: f32, h: f32, leaf: f32, up: f32) {
     // Shoots standing on a dome; each is a little star-shaped column.
+    // Several low humps grown into each other, with a frayed rim.
+    let humps: Vec<(Vec3, f32, f32)> = (0..5)
+        .map(|k| {
+            let a = k as f32 * 2.4 + b.r.f();
+            (dir(a, 0.0) * r * [0.0, 0.55, 0.65, 0.75, 0.85][k], r * b.r.range(0.45, 0.80), h * b.r.range(0.45, 0.85))
+        })
+        .collect();
+    let top = |c: Vec3| {
+        humps.iter().map(|(o, r, h)| h * (1.0 - (c - *o).length_squared() / (r * r)).max(0.0).sqrt()).fold(0.0, f32::max)
+    };
+    let n = n * 3;
     for k in 0..n {
-        let q = ((k as f32 + 0.5) / n as f32).sqrt();
+        let q = ((k as f32 + 0.5) / n as f32).sqrt() * 1.45;
         let a = k as f32 * 2.4;
-        let c = dir(a, 0.0) * r * q * b.r.range(0.93, 1.07);
-        let y = h * (1.0 - q * q).max(0.0).sqrt();
+        let c = dir(a, 0.0) * r * q * b.r.range(0.90, 1.10);
+        let y = top(c);
+        if y <= 0.0 && b.r.f() > 0.25 {
+            continue;
+        }
         let d = (Vec3::Y * up + c / r).normalize();
-        for j in 0..7 {
-            let t = j as f32 / 7.0;
+        for j in 0..5 {
+            let t = j as f32 / 5.0;
             let e = d.cross(dir(j as f32 * 2.4, 0.3)).normalize_or(Vec3::X);
             b.leaf(c + Vec3::Y * y + d * leaf * 1.6 * t, e * (1.0 - 0.5 * t) + d * (0.5 + t), d, Lf { len: leaf, wid: 0.26, rows: 1, droop: 0.2, fold: 0.3, out: 4, organ: MOSS });
         }
     }
-    let dome: Vec<(f32, f32)> = (0..=5).map(|k| k as f32 / 5.0 * PI * 0.5).map(|a| (r * 1.02 * cos(a).max(0.01), h * sin(a) - 0.004)).collect();
-    b.lathe(Vec3::ZERO, Vec3::Y, &dome, 14, MOSS, (4.0, 0.10), 0.0);
+    for (o, r, h) in humps {
+        let dome: Vec<(f32, f32)> = (0..=5).map(|k| k as f32 / 5.0 * PI * 0.5).map(|a| (r * cos(a).max(0.01), h * sin(a) - 0.004)).collect();
+        b.lathe(o, Vec3::Y, &dome, 12, MOSS, (4.0, 0.12), 0.0);
+    }
 }
 fn haircap(b: &mut Bed, _: usize) {
     ling_moss_cushion(b, 90, 0.065, 0.030, 0.0085, 1.8);
@@ -1233,7 +1260,7 @@ fn chestnut_seedling(b: &mut Bed, _: usize) {
     seedling(b, Lf { len: 0.15, wid: 0.36, out: 10, rows: 4, droop: 0.4, ..L0 }, 0.26, 7);
 }
 fn beech_seedling(b: &mut Bed, _: usize) {
-    seedling(b, Lf { len: 0.065, wid: 0.62, out: 0, rows: 3, ..L0 }, 0.20, 7);
+    seedling(b, Lf { len: 0.065, wid: 0.62, out: 27, rows: 3, ..L0 }, 0.20, 7);
 }
 fn holly_seedling(b: &mut Bed, _: usize) {
     seedling(b, Lf { len: 0.048, wid: 0.58, out: 11, rows: 3, fold: 0.3, ..L0 }, 0.20, 10);
@@ -1289,7 +1316,7 @@ use Class::*;
 #[rustfmt::skip]
 pub const HERBS: &[Herb] = &[
     // Ferns.
-    Herb { layer: TALL, stages: 3, light: [0.12, 1.0], moist: [0.15, 0.80], lime: -0.9, patch: 16.0, fill: 0.42, rate: 0.42, cols: [[0.070, 0.100, 0.024], [0.235, 0.128, 0.055], [0.3, 0.2, 0.05], [0.28, 0.17, 0.06]], turned: 0.55, ..h("Bracken", Fern, bracken) },
+    Herb { layer: TALL, stages: 6, light: [0.12, 1.0], moist: [0.15, 0.80], lime: -0.9, patch: 16.0, fill: 0.42, rate: 0.42, cols: [[0.070, 0.100, 0.024], [0.235, 0.128, 0.055], [0.3, 0.2, 0.05], [0.28, 0.17, 0.06]], turned: 0.55, ..h("Bracken", Fern, bracken) },
     Herb { layer: TALL, stages: 2, light: [0.0, 0.55], moist: [0.42, 1.0], patch: 5.0, fill: 0.30, rate: 0.09, cols: [[0.040, 0.082, 0.018], [0.22, 0.16, 0.04], [0.3, 0.2, 0.05], [0.19, 0.13, 0.05]], turned: 0.12, ..h("Male fern", Fern, male_fern) },
     Herb { layer: TALL, stages: 2, light: [0.0, 0.5], moist: [0.45, 1.0], lime: 0.2, patch: 6.0, fill: 0.20, rate: 0.07, cols: [[0.034, 0.075, 0.020], [0.18, 0.14, 0.04], [0.3, 0.2, 0.05], [0.17, 0.11, 0.05]], turned: 0.05, rock: 0.3, ..h("Soft shield fern", Fern, shield_fern) },
     Herb { stages: 2, light: [0.0, 0.5], moist: [0.55, 1.0], patch: 2.5, fill: 0.25, rate: 0.14, rock: 0.7, water: 9.0, cols: [[0.034, 0.090, 0.018], [0.16, 0.14, 0.03], [0.3, 0.2, 0.05], [0.12, 0.09, 0.04]], turned: 0.03, ..h("Hart's-tongue", Fern, hart_tongue) },

@@ -769,7 +769,7 @@ impl Renderer {
             cargs.push(match k {
                 0 => [11, 0, 0, at, 0],
                 1 => [5, 0, 0, at, 0],
-                2 => [36, 0, 0, at, 0],
+                2 => [if q.level == 0 { 36 } else { 192 }, 0, 0, at, 0],
                 3 | 4 => {
                     let r = ranges[2][k - 2];
                     [r.1, 0, r.0, r.2 as u32, at]

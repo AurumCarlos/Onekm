@@ -79,8 +79,9 @@ const SHOOT = 8u; // leaves on a shoot
 fn shoot_vertex(vi: u32, ii: u32, detail: u32) -> VOut {
     let per = array<u32, 3>(6u, 54u, 300u)[detail];
     let li = vi / per; let k = vi % per;
-    let t = trees[ii]; let sp = u32(t.sp);
-    let d = leaves[li]; let a = unpack2x16float(d.x); let b = unpack2x16float(d.y);
+    let t = trees[ii]; var sp = u32(t.sp);
+    let d = leaves[li]; let a = unpack2x16float(d.x); var b = unpack2x16float(d.y);
+    if (b.y < 0.0) { b.y = -b.y; sp = 21u; } // ivy on the trunk
     let axis = oct_dec(unpack2x16snorm(d.z)); let nrm = oct_dec(unpack2x16snorm(d.w)); let side = cross(axis, nrm);
     let h0 = hash_u(li ^ t.seed);
     // `lod` is the number of shoots kept; the last tenth fades out.

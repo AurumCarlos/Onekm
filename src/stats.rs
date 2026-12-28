@@ -30,7 +30,7 @@ fn row(what: &str, n: usize, goal: usize) {
 pub fn print(w: &World) {
     let count = |f: &dyn Fn(Class) -> bool| HERBS.iter().filter(|h| f(h.class)).count();
     println!("What the generator knows");
-    row("woody species", WOODS.len(), 18);
+    row("woody species", WOODS.len() - 1, 18);
     row("low plants", count(&|c| matches!(c, Class::Fern | Class::Shrub | Class::Herb | Class::Grass)), 50);
     row("  of which ferns", count(&|c| c == Class::Fern), 5);
     row("fungi, mosses and lichens", count(&|c| matches!(c, Class::Fungus | Class::Moss | Class::Lichen)), 25);
@@ -66,7 +66,7 @@ pub fn print(w: &World) {
         }
         println!("  {n:?}");
     }
-    for (k, s) in WOODS.iter().enumerate() {
+    for (k, s) in WOODS.iter().enumerate().take(crate::flora::IVY) {
         let of = |f: &dyn Fn(Form) -> bool| w.trees.iter().filter(|t| t.species as usize == k && f(t.form)).count();
         println!(
             "  {:<20} {:<24} {:>7}  coppice {:>5}  veteran {:>4}  dead {:>5}",

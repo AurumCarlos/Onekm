@@ -276,6 +276,34 @@ pub fn things(v: &ViewArgs, names: &str, out: &Path, frames: u32) -> Result<()> 
         let cam = Camera::look(look + Vec3::new(d.x * far, 0.35 * v.height + 0.05, d.y * far), look, 0.9);
         s.still(&cam, frames, &out.join(format!("{}.png", name.replace([' ', ','], "_"))))?;
     }
+    // A trunk of every species at arm's length, to judge bark.
+    if want.contains(&"trunks") {
+        for sp in 0..crate::flora::IVY {
+            let fit = |t: &&crate::world::Tree| {
+                t.species as usize == sp && t.alive() && t.pos.x.abs().max(t.pos.z.abs()) < 420.0
+            };
+            let size = |t: &crate::world::Tree| (t.bole - 0.17).abs();
+            let Some(t) = s.world.trees.iter().filter(fit).min_by(|a, b| size(a).total_cmp(&size(b))).cloned() else { continue };
+            // From the sunny side.
+            let d = Vec3::new(0.75, 0.0, 0.66) * (1.0 + 2.2 * t.bole);
+            let look = t.pos + Vec3::Y * 1.25;
+            let cam = Camera::look(look + d + Vec3::Y * 0.2, look, 0.9);
+            s.still(&cam, frames, &out.join(format!("trunk_{sp:02}.png")))?;
+        }
+    }
+    // Two things that grow on trees rather than stand on their own.
+    let trees = &s.world.trees;
+    let shows = [
+        ("ivy", trees.iter().position(|t| t.bole > 0.16 && t.pos.y > 0.0 && crate::trees::ivied(&t.spec()))),
+        ("brackets", trees.iter().position(|t| t.form == crate::trees::Form::Snag && t.bole > 0.2)),
+    ];
+    for (name, k) in shows {
+        if let (true, Some(k)) = (want.contains(&name), k) {
+            let at = s.world.trees[k].pos;
+            let cam = Camera::look(at + Vec3::new(2.4, 1.7, 1.6), at + Vec3::Y * 1.5, 1.0);
+            s.still(&cam, frames, &out.join(format!("{name}.png")))?;
+        }
+    }
     for (k, x) in THINGS.iter().enumerate() {
         if !want.contains(&x.name) && names != "all" {
             continue;

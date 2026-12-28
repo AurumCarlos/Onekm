@@ -139,13 +139,13 @@ fn fallen_leaf(sp: u32, r: vec4f, uv: vec2f, ng: vec3f, fpu: f32, moist: f32) ->
     if (W_LEAF[sp].z == 6.0) { return Surf(mix(vec3f(0.19, 0.105, 0.045), vec3f(0.10, 0.06, 0.035), r.x), 0.8, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.03); }
     let near = 1.0 - smoothstep(0.03, 0.14, fpu); var n = ng;
     if (near > 0.0) {
-        let ve = veins(uv.x, uv.y, fpu); let rot = noise2(uv * vec2f(3.0, 5.0) + r.zw * 90.0, 6u) + 0.5 * noise2(uv * vec2f(9.0, 14.0) + r.zw * 30.0, 7u);
-        c = mix(c, c * (1.0 + 0.55 * ve.x) * (1.0 + 0.3 * noise2(uv * vec2f(6.0, 11.0) + r.xy * 50.0, 5u)) * mix(1.0, 0.45, smoothstep(0.05, 0.5, rot + 0.5 * r.w - 0.2)), near);
+        let ve = veins_n(uv.x, uv.y, fpu, vein_pairs(sp)); let rot = noise2(uv * vec2f(3.0, 5.0) + r.zw * 90.0, 6u) + 0.5 * noise2(uv * vec2f(9.0, 14.0) + r.zw * 30.0, 7u);
+        c = mix(c, c * (1.0 + 0.80 * ve.x) * (0.88 + 0.12 * smoothstep(0.0, 0.5, 1.0 - abs(uv.x))) * (1.0 + 0.3 * noise2(uv * vec2f(6.0, 11.0) + r.xy * 50.0, 5u)) * mix(1.0, 0.45, smoothstep(0.05, 0.5, rot + 0.5 * r.w - 0.2)), near);
         c *= 1.0 - 0.55 * smoothstep(0.42, 0.6, noise2(uv * vec2f(22.0, 34.0) + r.yz * 70.0, 8u)) * near;
-        let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.35 * near);
+        let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.60 * near);
     }
     let wet = sat(0.75 * g.damp * moist + 0.35 * g.damp * r.w + g.wet);
-    return Surf(c * (1.0 - 0.38 * wet), mix(0.72, 0.36, wet), n, 0.0, vec3f(0.0), 0.12, 1.0, 0.038);
+    return Surf(c * (1.0 - 0.38 * wet), mix(0.72, 0.36, wet), n, 0.0, vec3f(0.0), 0.30, 1.0, 0.038);
 }
 
 // The carpet: layers of whole leaves, each cut to its outline, turned and tilted on its own,
@@ -160,6 +160,8 @@ fn leaf_floor(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, ng: vec3f) -
     if (fade <= 0.0 || g.quality == 0u) {
         (*s).alb = mix((*s).alb, mean, lay * 0.95); (*s).rough = mix((*s).rough, 0.8, lay); return lay;
     }
+    // Leaves lie on the slope, not on its map: undo the stretching along the fall line.
+    let fall = -ng.xz / max(ng.y, 0.25); let steep = length(fall); let fd = fall / max(steep, 1e-4); let grow = sqrt(1.0 + steep * steep) - 1.0;
     var best = -1.0; var hit: Surf = *s; var shade = 1.0; let count = select(3u, 4u, g.quality > 2u);
     for (var i = 0u; i < count; i++) {
         let sz = 0.105 * (1.0 - 0.10 * f32(i)); let q = rot2(p, f32(i) * 1.1 + 0.4) / sz + f32(i) * 17.3; let b = floor(q);
@@ -168,7 +170,7 @@ fn leaf_floor(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, ng: vec3f) -
             if (r.w > cov * 1.35 - 0.10 * f32(i)) { continue; }
             let r2 = u01x4(hash_u(h ^ 0x77u)); let z = f32(i) + r2.w; let sp = select(sp0, sp1, r2.x < share);
             let form = W_LEAF[sp]; if (form.z == 6.0) { continue; }
-            let len = clamp(form.x, 0.045, 0.17) * (0.75 + 0.45 * r2.y); let o = (q - vec2f(ci) - r.xy) * sz; if (dot(o, o) > len * len * 0.36) { continue; }
+            let len = clamp(form.x, 0.045, 0.17) * (0.75 + 0.45 * r2.y); var o = (q - vec2f(ci) - r.xy) * sz; let fq = rot2(fd, f32(i) * 1.1 + 0.4); o += fq * dot(o, fq) * grow; if (dot(o, o) > len * len * 0.36) { continue; }
             let a = r.z * 6.2832; let ax = vec2f(cos(a), sin(a)); let along = dot(o, ax) / len + 0.5; let cross_ = dot(o, vec2f(-ax.y, ax.x)) / len;
             // Curled rims foreshorten the blade.
             let u = cross_ / (form.y * 0.5 * (0.72 + 0.28 * r2.z)); let d = leaf_sdf(u32(form.z), u, along, r2.x * 9.0);
@@ -211,7 +213,7 @@ fn plant_surface(k: u32, r: vec4f, tint: vec4f, aux: vec4f, ng: vec3f, wp: vec3f
         case 4u: { return cap_surface(k, r, aux, ng, wp, c2, c3, fp); }
         case 5u: { let l = abs(fract(aux.x * 46.0) - 0.5) * 2.0; let v = vis(46.0 / 0.12, fp); c = mix(c3, c2, 0.15) * mix(0.72, 0.35 + 0.65 * smoothstep(0.1, 0.7, l), v); ro = 0.75; tr = 0.15; occ = 0.35 + 0.4 * aux.y; }
         case 6u: { let f = noise2(vec2f(aux.x * 34.0, aux.y * 7.0) + r.xy * 9.0, 171u) * vis(700.0, fp); c = mix(c3, c2 * 0.8 + c3 * 0.2, 0.25 * smoothstep(0.5, 0.0, aux.y)) * (0.86 + 0.22 * f + 0.2 * r.x); ro = 0.75; tr = 0.08; }
-        case 7u: { c = fresh * (0.55 + 0.75 * aux.y) * vary * (0.85 + 0.4 * noise2(wp.xz * 60.0, 172u)); c = mix(c, old, 0.35 * smoothstep(0.3, 0.8, tint.x)); ro = 0.85; tr = 0.35; occ = 0.35 + 0.65 * aux.y; }
+        case 7u: { let f = crease3(TURN * wp, 260.0, 0.0018, 4u, fp, 73u); let h = fbm3(wp, 42.0, 0.005, 4u, fp, 74u); n = bump(ng, h.xyz * 1.2 + f.xyz * TURN * 1.4); c = fresh * (0.55 + 0.75 * aux.y) * vary * (0.85 + 0.4 * noise2(wp.xz * 60.0, 172u)) * clamp(0.72 + 60.0 * h.w + 280.0 * f.w, 0.25, 1.7); c = mix(c, old, 0.35 * smoothstep(0.3, 0.8, tint.x)); ro = 0.85; tr = 0.35; occ = 0.35 + 0.65 * aux.y; }
         case 8u: { c = c3 * (0.8 + 0.35 * noise2(wp.xz * 220.0, 173u)); ro = 0.92; }
         case 9u: { c = mix(c3, old, 0.35) * (0.7 + 0.6 * r.y); ro = 0.8; tr = 0.2; }
         case 10u: { // polished shell, with the pale scar at its foot
@@ -552,6 +554,8 @@ struct Out { @location(0) hdr: vec4f }
             if (tissue == 0u) {
                 s = bark_surface(sp, r, aux, ng, fp);
                 let old = smoothstep(0.012, 0.07, aux.z);
+                // Splashed soil, dust and humus stain whatever touches the ground.
+                let foot = exp(-max(wp.y - hg, 0.0) * 11.0) * (0.75 + 0.5 * noise2(wp.xz * 40.0 + wp.y * 31.0, 168u)); s.alb = mix(s.alb, vec3f(0.085, 0.062, 0.042), 0.70 * foot); s.occ *= 1.0 - 0.35 * foot;
                 overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.34 * exp(-aux.w * 0.75) - 0.10, old, fp);
             } else if (tissue == 1u) { // broken or sawn wood: rings, rays, checks, rot from the middle
                 let q = aux.x; let a = fract(aux.y) * 2.0 * PI; let pp = vec3f(cos(a) * q, 0.0, sin(a) * q);
@@ -572,7 +576,7 @@ struct Out { @location(0) hdr: vec4f }
             if (sp >= 64u) { s = fauna_surface(sp - 64u, low & 0xfffffu, ng, aux); break; }
             var c = foliage_colour(sp, low, r); var n = ng; let size = max(aux.w, 0.004); let form = W_LEAF[sp]; let turn = f32((low >> 14u) & 63u) / 63.0; var occ = 1.0; var ro = 0.50; var tr = 0.62;
             if (form.z != 6.0) {
-                let near = 1.0 - smoothstep(0.02, 0.10, fp / size); let ve = veins(aux.x, aux.y, fp / size); let blotch = noise2(aux.xy * vec2f(4.0, 8.0) + r.xy * 30.0, 141u);
+                let near = 1.0 - smoothstep(0.02, 0.10, fp / size); let ve = veins_n(aux.x, aux.y, fp / size, vein_pairs(sp)); let blotch = noise2(aux.xy * vec2f(4.0, 8.0) + r.xy * 30.0, 141u);
                 c = mix(c, c * 1.55 + vec3f(0.015, 0.02, 0.004), ve.x * 0.45 * near) * (1.0 + 0.20 * blotch * near);
                 // Autumn starts at the edge and between the veins; green lasts along them.
                 let edge = smoothstep(0.35, 0.95, abs(aux.x) + 0.35 * aux.y) + 0.5 * blotch - 0.6 * ve.x; let going = smoothstep(0.15, 0.5, turn) * smoothstep(0.95, 0.6, turn);
@@ -596,15 +600,18 @@ struct Out { @location(0) hdr: vec4f }
         } }
         case K_PLANT: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); s = plant_surface(c0.kind >> 8u, r, unpack4x8unorm(c0.tint), aux, ng, wp, wp.y - c0.y, fp);
-            droplets(&s, wp.xz, fp, max(max(g.wet, 0.4 * g.damp), g.fog * 260.0));
+            // Dew beads on leaves; moss drinks it and caps are only slick.
+            if (u32(aux.z + 0.5) == 1u) { droplets(&s, wp.xz, fp, max(max(g.wet, 0.25 * g.damp), g.fog * 200.0)); }
         } }
         case K_LITTER: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); let sp = c0.kind >> 8u;
             s = fallen_leaf(sp, r, aux.xy, ng, fp / max(aux.w, 0.02), unpack4x8unorm(c0.tint).y); s.occ = 0.9;
+            // The underside is paler and matt.
+            let back = step(0.5, abs(aux.z - step(0.6, r.x))); let l_ = dot(s.alb, vec3f(0.3, 0.6, 0.1)); s.alb = mix(s.alb, mix(s.alb, vec3f(1.12, 1.0, 0.80) * l_, 0.55) * 1.18, back); s.rough = mix(s.rough, 0.85, 0.7 * back);
         } }
         case K_PEBBLE: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u));
-            let b = mix(mix(vec3f(0.215, 0.207, 0.190), vec3f(0.315, 0.295, 0.255), r.x), vec3f(0.165, 0.135, 0.115), step(0.8, r.y));
+            let b = mix(mix(vec3f(0.125, 0.118, 0.105), vec3f(0.215, 0.195, 0.165), r.x), vec3f(0.120, 0.090, 0.070), step(0.7, r.y));
             s = mat_stone(wp - vec3f(c0.x, c0.y, c0.z), ng, c0.seed, b, fp); if (r.z > 0.88) { s.alb = mix(s.alb, vec3f(0.62, 0.60, 0.56), smoothstep(0.6, 0.9, sin((wp.y - c0.y) * 260.0 + r.w * 9.0) * vis(60.0, fp))); }
             let wet = smoothstep(0.65, 1.0, unpack4x8unorm(c0.tint).y) + g.wet; s.alb *= 1.0 - 0.4 * sat(wet); s.rough = mix(s.rough, 0.25, sat(wet)); contact_len = 0.05;
         } }
@@ -616,9 +623,9 @@ struct Out { @location(0) hdr: vec4f }
     let leafy = s.trans > 0.0;
     if (g.sun_col.x + g.sun_col.y > 1e-4 && (nl > 0.0 || leafy)) {
         sh = cloud_shadow(wp);
-        if (kind != K_FAR) { sh *= shadow_at(rel, ng * sign(dot(ng, v)), fc.xy); }
+        if (kind != K_FAR) { sh *= shadow_at(rel, ng * select(sign(dot(ng, v)), sign(dot(ng, g.sun)), kind == K_LITTER), fc.xy); }
         sh *= relief_shadow(rel);
-        if (sh > 0.01 && dist < 14.0 && g.quality > 0u) { sh *= mix(contact(rel + ng * (0.005 + dist * g.pix * 1.5), fc.xy, contact_len), 1.0, smoothstep(8.0, 14.0, dist)); }
+        if (sh > 0.01 && dist < 14.0 && g.quality > 0u) { sh *= mix(contact(rel + ng * select(1.0, sign(dot(ng, g.sun)), kind == K_LITTER) * (0.005 + dist * g.pix * 1.5), fc.xy, contact_len), 1.0, smoothstep(8.0, 14.0, dist)); }
     }
     let ao = ao_at(fc.xy, z) * s.occ;
     // Indoors the sky only enters through openings, which are listed as portal lights.

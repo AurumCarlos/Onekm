@@ -5,7 +5,7 @@ fn leaf_sdf(sp: u32, u: f32, v: f32, r: f32) -> f32 {
     if (v < 0.0 || v > 1.0) { return 1.0; }
     var w: f32;
     switch sp {
-        case 0u: { w = 0.98 * pow(sin(PI * pow(v, 0.80)), 0.75) + 0.02 * abs(sin(v * 38.0)); }                  // beech
+        case 0u, 27u: { w = 0.98 * pow(sin(PI * pow(v, 0.80)), 0.75) + 0.02 * abs(sin(v * 38.0)); }                  // beech
         case 1u: { w = (0.35 + 0.65 * smoothstep(0.0, 0.65, v)) * sqrt(sat(1.0 - pow(v, 5.0))) * (0.70 + 0.30 * cos(v * 31.0 + r)) * smoothstep(0.0, 0.05, v); } // oak
         case 2u: { w = pow(sat(1.0 - v), 0.75) * smoothstep(0.0, 0.16, v) * 1.15 + 0.05 * abs(fract(v * 13.0) - 0.5); } // birch
         case 3u: { w = 0.95 * sqrt(sat(1.0 - pow(2.0*v - 1.12, 2.0) * 0.82)) * smoothstep(0.0, 0.06, v) + 0.02 * abs(sin(v * 44.0)); }      // alder, round
@@ -13,7 +13,7 @@ fn leaf_sdf(sp: u32, u: f32, v: f32, r: f32) -> f32 {
         case 5u: { w = 0.95 * pow(sin(PI * pow(v, 0.9)), 0.62) + 0.03 * abs(fract(v * 17.0) - 0.5); }            // apple, cherry
         case 8u: { w = pow(sin(PI * pow(v, 0.7)), 0.7) + 0.09 * abs(fract(v * 10.0) - 0.5) - 0.02; }             // hazel
         case 9u: { w = 0.9 * pow(sin(PI * v), 0.7); }
-        case 10u: { w = 0.84 * pow(sin(PI * pow(v, 0.92)), 0.62) + 0.20 * pow(fract(v * 17.0), 2.0) * smoothstep(0.05, 0.2, v) * smoothstep(1.0, 0.9, v); } // chestnut, bristle teeth
+        case 10u: { w = 0.84 * pow(sin(PI * pow(v, 0.92)), 0.62) + 0.085 * pow(fract(v * 17.0 + 0.35 * x), 2.0) * smoothstep(0.05, 0.2, v) * smoothstep(1.0, 0.85, v); } // chestnut, bristle teeth
         case 11u: { w = 0.74 * pow(sin(PI * v), 0.6) + 0.34 * pow(abs(cos(v * 17.0 + 0.6)), 3.0) * smoothstep(0.02, 0.1, v) * smoothstep(1.0, 0.92, v); }    // holly, spines
         case 12u: { w = 0.95 * pow(sin(PI * pow(v, 1.1)), 0.55); }                                               // box
         case 13u: { // three blunt lobes

@@ -281,7 +281,7 @@ fn boar(low: bool) -> Body {
 }
 
 fn fox() -> Body {
-    let (red, white, sock) = ([0.330, 0.120, 0.036], [0.52, 0.48, 0.42], [0.030, 0.022, 0.018]);
+    let (red, white, sock) = ([0.270, 0.112, 0.042], [0.52, 0.48, 0.42], [0.030, 0.022, 0.018]);
     let mut b = Body::new(0.0075, 0.012, (0.0022, 60.0));
     b.limb(v(0.17, 0.335, 0.0), 0.078, v(-0.20, 0.345, 0.0), 0.070, red);
     b.limb(v(0.20, 0.300, 0.0), 0.050, v(0.05, 0.275, 0.0), 0.030, white);
@@ -304,7 +304,7 @@ fn fox() -> Body {
 }
 
 fn squirrel() -> Body {
-    let (red, white) = ([0.260, 0.085, 0.030], [0.55, 0.50, 0.43]);
+    let (red, white) = ([0.200, 0.075, 0.032], [0.55, 0.50, 0.43]);
     let mut b = Body::new(0.0034, 0.006, (0.0012, 110.0));
     b.limb(v(-0.005, 0.045, 0.0), 0.036, v(0.022, 0.115, 0.0), 0.027, red);
     b.limb(v(0.022, 0.055, 0.0), 0.024, v(0.040, 0.112, 0.0), 0.016, white);
@@ -365,7 +365,7 @@ fn woodpecker() -> Body {
 
 fn ewe(pose: usize) -> Body {
     let (wool, skin, dirty) = ([0.50, 0.44, 0.335], [0.50, 0.425, 0.34], [0.33, 0.27, 0.185]);
-    let mut b = Body::new(0.0135, 0.022, (0.0105, 20.0));
+    let mut b = Body::new(0.0125, 0.022, (0.0048, 30.0));
     let y = if pose == 2 { -0.32 } else { 0.0 };
     b.limb(v(0.26, 0.60 + y, 0.0), 0.205, v(-0.28, 0.61 + y, 0.0), 0.220, wool);
     b.limb(v(0.15, 0.52 + y, 0.0), 0.190, v(-0.18, 0.51 + y, 0.0), 0.200, dirty);
@@ -373,9 +373,9 @@ fn ewe(pose: usize) -> Body {
     let (n1, h1) = match pose {
         1 => (v(0.62, 0.34, 0.05), v(0.77, 0.10, 0.09)),
         2 => (v(0.50, 0.66, 0.05), v(0.68, 0.58, 0.12)),
-        _ => (v(0.52, 0.90, 0.03), v(0.71, 0.82, 0.08)),
+        _ => (v(0.53, 0.82, 0.03), v(0.72, 0.71, 0.08)),
     };
-    b.limb(v(0.34, 0.66 + y, 0.0), 0.145, n1, 0.072, wool);
+    b.limb(v(0.33, 0.64 + y, 0.0), 0.165, n1, 0.082, wool);
     let f = (h1 - n1).normalize();
     let up = (if pose == 1 { v(0.9, 0.45, 0.0) } else { Vec3::Y } - f * f.y).normalize();
     b.limb(n1, 0.075, n1 + f * 0.10, 0.056, skin);
@@ -500,7 +500,7 @@ pub fn settle(seed: u64, t: &Terrain, maps: &Maps, trees: &[Tree], paths: &[Path
     // Points the walker passes within sight of: far enough to surprise nobody.
     let along: Vec<Vec2> =
         paths.iter().filter(|p| p.looped).flat_map(|p| p.pts.iter().copied().step_by(3)).collect();
-    let mut near = |rng: &mut Rng, lo: f32, hi: f32, ok: &dyn Fn(usize) -> bool| -> Option<(Vec2, Vec2)> {
+    let near = |rng: &mut Rng, lo: f32, hi: f32, ok: &dyn Fn(usize) -> bool| -> Option<(Vec2, Vec2)> {
         for _ in 0..4000 {
             let q = along[rng.below(along.len())];
             let p = q + Vec2::from_angle(rng.f() * std::f32::consts::TAU) * rng.range(lo, hi);

@@ -1982,18 +1982,23 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
     let n = u.perp();
     let q = Quat::from_rotation_y((-u.y).atan2(u.x));
     let ground = |p: Vec2| t.height(p);
+    // Courses run with the slope, not stone by stone with every bump of the ground.
+    let bed = |p: Vec2| {
+        let (a, b) = (ground(p - u * 0.7), ground(p + u * 0.7));
+        ((a + b) * 0.5, Quat::from_rotation_z(((b - a) / 1.4).atan()))
+    };
     match b.kind {
         Fence::DryWall => {
             let h = 0.95;
             let gap = noise(5, b.a.x * 0.1, b.a.y * 0.1);
             let mut y = -0.12;
             while y < h {
-                let ch = rng.range(0.10, 0.19);
+                let ch = rng.range(0.07, 0.16);
                 let batter = 0.27 - 0.09 * (y / h);
                 for s in [-1.0f32, 1.0] {
                     let mut x = rng.range(-0.1, 0.0);
                     while x < len {
-                        let w = rng.range(0.14, 0.40);
+                        let w = rng.range(0.10, 0.24) + if rng.chance(0.3) { 0.20 * rng.f() } else { 0.0 };
                         let p = b.a + u * (x + w * 0.5) + n * s * (batter - 0.09);
                         x += w;
                         // Here and there the top has come down.
@@ -2001,16 +2006,18 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
                         if y > worn {
                             continue;
                         }
+                        let (g, tilt) = bed(p);
                         let r = q
+                            * tilt
                             * Quat::from_rotation_y(if s > 0.0 { 0.0 } else { PI })
                             * Quat::from_rotation_z(rng.signed() * 0.07)
                             * Quat::from_rotation_y(rng.signed() * 0.12);
                         let mut part = Part::new(
                             shape::BOX,
                             mat::STONE,
-                            v3(p.x, ground(p) + y + ch * 0.5, p.y),
+                            v3(p.x, g + y + ch * 0.5 + 0.012 * rng.signed(), p.y),
                             r,
-                            v3(w * 0.5 - 0.004, ch * 0.5 - 0.002, rng.range(0.09, 0.14)),
+                            v3(w * 0.5 - 0.002, ch * rng.range(0.44, 0.58), rng.range(0.09, 0.15)),
                             rng.u32(),
                         )
                         .p(rng.range(0.018, 0.042), 0.024);
@@ -2027,12 +2034,13 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
                     let w = rng.range(0.06, 0.13);
                     let p = b.a + u * (x + w * 0.5);
                     x += w;
-                    let r = q * Quat::from_rotation_z(rng.range(-0.05, 0.22));
+                    let (g, tilt) = bed(p);
+                    let r = q * tilt * Quat::from_rotation_z(rng.range(-0.05, 0.22));
                     out.parts.push(
                         Part::new(
                             shape::BOX,
                             mat::STONE,
-                            v3(p.x, ground(p) + h + 0.08, p.y),
+                            v3(p.x, g + h + 0.06, p.y),
                             r,
                             v3(w * 0.5 - 0.003, rng.range(0.10, 0.15), rng.range(0.15, 0.21)),
                             rng.u32(),

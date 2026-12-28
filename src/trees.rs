@@ -625,6 +625,62 @@ fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
     }
 }
 
+/// One trunk in seven or so carries ivy.
+pub fn ivied(s: &Spec) -> bool {
+    let bears = !matches!(s.form, Form::Sapling | Form::Fallen | Form::Stump | Form::Bush);
+    s.fine && bears && s.bole > 0.11 && s.species != flora::PINE && (s.seed >> 4) % 7 == 0
+}
+
+/// Ivy: a few stems that part and climb one side of the trunk, thinner and thinner on top.
+fn ivy(g: &mut Grown, s: &Spec, rng: &mut Rng) {
+    let Some(stem) = g.chains.iter().find(|c| c.pts[0].0.y < 0.02 && c.pts[0].1 > 0.07 && c.pts.len() > 5) else { return };
+    let line = stem.pts.clone();
+    let top = (s.height * rng.range(0.15, 0.62)).max(1.4);
+    let at = |y: f32| {
+        let k = line.windows(2).position(|w| w[1].0.y >= y).unwrap_or(line.len() - 2);
+        let (a, b) = (line[k], line[k + 1]);
+        let t = sat((y - a.0.y) / (b.0.y - a.0.y).max(1e-3));
+        (a.0.lerp(b.0, t), lerp(a.1, b.1, t))
+    };
+    let turn = rng.f() * TAU;
+    let half = rng.range(0.9, 3.1);
+    let seed = rng.u32();
+    for k in 0..2 + rng.below(4) {
+        let mut a = turn + half * 0.6 * rng.signed();
+        let high = top * rng.range(0.5, 1.0);
+        let r0 = rng.range(0.008, 0.024);
+        let n = (high / 0.16) as usize;
+        let pts = (0..=n)
+            .map(|j| {
+                let y = -0.05 + high * j as f32 / n as f32;
+                a += 0.22 * noise(seed ^ k as u32, y * 1.7, 3.0);
+                let (c, r) = at(y.max(0.0));
+                let foot = 0.45 * exp(-y.max(0.0) / (0.05 + 0.42 * s.bole)) * r;
+                (c + flat(a) * (r * 1.03 + foot + r0 * 0.5) + Vec3::Y * (y - c.y), r0 * (1.0 - 0.75 * j as f32 / n as f32))
+            })
+            .collect();
+        g.chains.push(Chain { pts, tissue: Tissue::Bark, cap: false, collar: 0.0 });
+    }
+    let area = top * TAU * s.bole * (half / 3.14);
+    for _ in 0..(area * 150.0).min(6500.0) as usize {
+        let y = top * rng.f();
+        let a = turn + half * (rng.signed() + 0.4 * rng.signed());
+        let edge = 1.0 - ((a - turn) / half).powi(2) * 0.5 - 0.75 * (y / top).powi(2);
+        if noise(seed, a * 2.2 * s.bole.max(0.2) * 4.0, y * 1.3) * 0.7 + edge < 0.35 {
+            continue;
+        }
+        let (c, r) = at(y);
+        let out = flat(a);
+        let foot = 0.45 * exp(-y / (0.05 + 0.42 * s.bole)) * r;
+        let p = c + out * (r * 1.04 + foot + rng.range(0.005, 0.07)) + Vec3::Y * (y - c.y);
+        let side = Vec3::Y.cross(out);
+        let d = (Vec3::Y * rng.range(-0.3, 0.9) + side * rng.signed() + out * rng.range(0.0, 0.5)).normalize();
+        let nn = (out + 0.35 * unit(rng) + Vec3::Y * 0.35).normalize();
+        let nn = (nn - d * nn.dot(d)).normalize_or(any_perp(d));
+        g.leaves.push(Shoot { p, axis: d, n: nn, size: -rng.range(0.10, 0.19) });
+    }
+}
+
 /// Lays a tree on its side and gives it the root plate it tore out.
 fn topple(g: &mut Grown, s: &Spec, rng: &mut Rng) {
     let plate = (s.bole * 4.2).clamp(0.5, 1.9);
@@ -751,9 +807,12 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
             // Radius around the ring, then normals from its derivative.
             let shape = |an: f32| -> f32 {
                 if c.tissue == Tissue::Soil {
-                    let q = noise(s.seed as u32, 3.0 * cos(an) + 9.0, 3.0 * sin(an) + k as f32 * 0.6)
-                        + 0.5 * noise(s.seed as u32 ^ 5, 9.0 * cos(an), 9.0 * sin(an) + k as f32);
-                    return 1.0 + 0.42 * q;
+                    // Continuous from ring to ring, or the plate folds like a fan.
+                    let (x, z) = (cos(an) * rad, sin(an) * rad);
+                    let q = noise(s.seed as u32, 2.2 * x + 1.9 * p.x, 2.2 * z - 1.4 * p.x)
+                        + 0.55 * noise(s.seed as u32 ^ 5, 6.0 * x - 5.0 * p.x, 6.0 * z + 4.0 * p.x)
+                        + 0.25 * noise(s.seed as u32 ^ 9, 17.0 * x + 13.0 * p.x, 17.0 * z + 9.0 * p.x);
+                    return 1.0 + 0.38 * q;
                 }
                 if !stem && r < 0.07 {
                     return 1.0;
@@ -893,6 +952,9 @@ pub fn grow(s: &Spec) -> Mesh {
         topple(&mut g, s, rng);
     } else {
         roots(&mut g, s, rng);
+        if ivied(s) {
+            ivy(&mut g, s, rng);
+        }
     }
     mesh(g, s, rng)
 }

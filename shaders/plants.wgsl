@@ -39,7 +39,7 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
 @vertex fn vs_blade_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut { return blade(vi, ii, 10u); }
 @vertex fn vs_blade_far(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut { return blade(vi, ii, 4u); }
 @fragment fn fs_blade(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
-    return gout(select(-v.n, v.n, ff), v.uv, v.id);
+    return gout(select(-v.n, v.n, ff), vec4f(v.uv.xy, select(1.0, 0.0, ff), v.uv.w), v.id);
 }
 
 // Undergrowth: templates grown on the CPU at real size, one draw per stage of each entry.
@@ -71,23 +71,36 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
     return gout(select(-v.n, v.n, ff), vec4f(v.uv.xy, f32(organ), v.uv.w), v.id);
 }
 
-// Fallen leaves: a curled 2 x 3 sheet lying on the ground.
+// Fallen leaves: a dried sheet, folded along the midrib, rolled at the rims, twisted, with a
+// wavy margin. Heights are in leaf lengths.
+fn dried(u: f32, v: f32, hw: f32, r: vec4f, r2: vec4f) -> vec3f {
+    let w = v - 0.5;
+    let fold = 0.10 + 0.75 * r2.x * r2.x; let roll = (r.x - 0.35) * 2.1; let bow = (r.y - 0.42) * 1.6;
+    let au = abs(u); let th = fold + roll * au;
+    var p = vec3f(sign(u) * hw * au * cos(min(abs(th), 1.45)), hw * au * sin(clamp(th, -1.45, 1.45)), w * (1.0 - 0.18 * bow * bow));
+    p.y += bow * w * w * 0.75 + (r.w - 0.5) * w * 0.55 + (r.z - 0.5) * p.x * 0.6;
+    // One rim lifts more than the other, and the tip turns away.
+    p.y += (r2.y - 0.5) * u * au * hw * 0.9; p.x += (r2.z - 0.5) * 0.35 * v * v;
+    // Side veins stay taut while the blade between them shrinks.
+    p.y += (0.030 * sin(v * 19.0 + r2.w * 6.0 + 1.5 * u) + 0.018 * sin(v * 41.0 + u * 5.0 + r2.z * 6.0)) * au * au * smoothstep(0.0, 0.2, v);
+    return p;
+}
 @vertex fn vs_litter(@builtin(vertex_index) k: u32, @builtin(instance_index) ii: u32) -> VOut {
     let c = cover[ii];
+    let nx = select(4u, 2u, g.quality == 0u); let ny = select(8u, 3u, g.quality == 0u);
     let quad = k / 6u; var corner = array<vec2f, 6>(vec2f(0.,0.), vec2f(1.,0.), vec2f(0.,1.), vec2f(0.,1.), vec2f(1.,0.), vec2f(1.,1.))[k % 6u];
-    let u = f32(quad % 2u) + corner.x - 1.0;
-    let v = (f32(quad / 2u) + corner.y) / 3.0;
+    let u = (f32(quad % nx) + corner.x) / f32(nx) * 2.0 - 1.0;
+    let v = (f32(quad / nx) + corner.y) / f32(ny);
     let ys = unpack2x16float(c.yaw_scale); let gr = unpack2x16float(c.normal);
-    let r = u01x4(hash_u(c.seed));
-    let cu = r.x * 1.3; let cv = r.y * 1.5 - 0.5;
-    let sp = c.kind >> 8u; let form = W_LEAF[sp]; let hw = select(form.y * 0.5, 0.32, form.z == 6.0);
-    var p = vec3f(u * hw * cos(u * cu), hw * abs(u) * sin(abs(u) * cu) * 0.8 + (v - 0.5) * (v - 0.5) * cv * 0.7, v - 0.5);
-    p.y += (r.z - 0.5) * u * 0.25 + (r.w - 0.5) * (v - 0.5) * 0.5;
-    p = rot_y(p, ys.x) * ys.y;
-    p.y += dot(gr, p.xz) + 0.004 + 0.012 * r.w;
+    let r = u01x4(hash_u(c.seed)); let r2 = u01x4(hash_u(c.seed ^ 0x2c1bu));
+    let sp = c.kind >> 8u; let form = W_LEAF[sp]; let needles = form.z == 6.0; let hw = select(form.y * 0.5, 0.32, needles);
+    var p = dried(u, v, hw, r, r2); let e = 0.04;
+    var n = normalize(cross(dried(u, v + e, hw, r, r2) - dried(u, v - e, hw, r, r2), dried(u + e, v, hw, r, r2) - dried(u - e, v, hw, r, r2)));
+    if (needles) { p = vec3f(u * hw, 0.02, v - 0.5); n = vec3f(0.0, 1.0, 0.0); }
+    p = rot_y(p, ys.x) * ys.y; n = rot_y(n, ys.x);
+    p.y += dot(gr, p.xz) + 0.003 + 0.016 * r.w * r2.x;
     let rel = vec3f(c.x, c.y, c.z) + p - g.cam;
-    let n = normalize(vec3f(-gr.x, 1.0, -gr.y) + rot_y(vec3f(-u * cu * 0.7, 0.0, -(v - 0.5) * cv * 1.4), ys.x));
-    return VOut(view.vp * vec4f(rel, 1.0), n, vec4f(u, v, 0.0, ys.y), (K_LITTER << 28u) | ii);
+    return VOut(view.vp * vec4f(rel, 1.0), normalize(n - vec3f(gr.x, 0.0, gr.y) * n.y), vec4f(u, v, 0.0, ys.y), (K_LITTER << 28u) | ii);
 }
 @fragment fn fs_litter(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
     let c = cover[v.id & 0xfffffffu];
@@ -101,6 +114,12 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
         }
         if (d > 0.35 * fwidth(v.uv.y)) { discard; }
     }
-    else if (leaf_sdf(u32(W_LEAF[sp].z), v.uv.x, v.uv.y, f32(c.seed & 1023u)) > 0.0) { discard; }
-    return gout(select(-v.n, v.n, ff), v.uv, v.id);
+    else {
+        let d = leaf_sdf(u32(W_LEAF[sp].z), v.uv.x, v.uv.y, f32(c.seed & 1023u));
+        // Torn margins and holes: some leaves are whole, some half eaten.
+        let r = u01x4(hash_u(c.seed ^ 0x91u)); let q = v.uv.xy * vec2f(1.6, 4.0) + r.xy * 50.0;
+        let gone = noise2(q, 147u) + 0.4 * noise2(q * 3.3, 148u);
+        if (d + 0.55 * smoothstep(0.55, 1.0, r.z) * smoothstep(0.05, 0.5, gone) > 0.0 || gone > 0.78 - 0.30 * r.w) { discard; }
+    }
+    return gout(select(-v.n, v.n, ff), vec4f(v.uv.xy, select(1.0, 0.0, ff), v.uv.w), v.id);
 }

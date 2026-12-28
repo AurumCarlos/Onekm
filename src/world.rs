@@ -321,6 +321,7 @@ impl World {
         let trees = plant_outside(seed, &terrain, trees, lib);
         lap("trees");
         let marks = build::things::blazes(seed, &plan.paths, &trees, &mut parts);
+        build::things::brackets(seed, &trees, &mut parts);
         log(&format!("{marks} blazes on trees, {} objects", built.found.len()));
         scatter_rocks(seed, &terrain, &maps, &mut parts);
         dead_wood(seed, &terrain, &maps, &mut parts);
@@ -623,13 +624,24 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
             let half = Vec3::new(1.0, 0.55 + 0.35 * r2[1], 0.65 + 0.35 * r2[2]) * size;
             let rot = ground_quat(t, p, r2[3] * TAU) * Quat::from_rotation_x((r[3] - 0.5) * 0.7);
             let y = t.height(p) + half.y * (0.25 - 0.45 * r2[2] * smooth(0.2, 0.6, size));
-            Some(Part::new(shape::ROCK, mat::ROCK, Vec3::new(p.x, y, p.y), rot, half, h).p(round, 0.0))
+            // Schist splits into angular slabs, limestone into blocks; water rounds both.
+            let worn = trunk && wd < 2.5 || al > 0.4;
+            let (m, half, relief, square) = if worn {
+                (mat::ROCK, half, round, 0.0)
+            } else if t.lime.d[i] > 0.5 {
+                (mat::LIMESTONE, half * Vec3::new(1.0, 0.85, 1.0), 0.75, 0.45)
+            } else if t.gneiss.d[i] > 0.5 {
+                (mat::ROCK, half, round, 0.25)
+            } else {
+                (mat::SCHIST, half * Vec3::new(1.15, 0.42, 1.0), 0.55, 0.85)
+            };
+            Some(Part::new(shape::ROCK, m, Vec3::new(p.x, y, p.y), rot, half, h).tint(r2[1]).p(relief, square))
         })
         .collect();
     out.extend(found);
 }
 
-/// Fallen trunks, stumps and shed branches under old trees.
+/// Shed branches and twigs under old trees.
 fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
     let s = mix64(seed ^ 0xdead) as u32;
     let mut rng = Rng::new(seed, 41);
@@ -647,69 +659,8 @@ fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
         }
         let y = t.height(p);
         let dir = Vec2::new(cos(yaw), sin(yaw));
-        if kind < 0.035 {
-            // A log rests on two points of the ground.
-            let l = rng.range(1.2, 4.0);
-            let r = rng.range(0.10, 0.27);
-            let (a, b) = (p - dir * l * 0.8, p + dir * l * 0.8);
-            let (pa, pb) = (Vec3::new(a.x, t.height(a), a.y), Vec3::new(b.x, t.height(b), b.y));
-            let c = (pa + pb) * 0.5 + Vec3::Y * (r * 0.72);
-            let q = Quat::from_rotation_arc(Vec3::Y, (pb - pa).normalize());
-            out.push(Part::new(shape::CYL, mat::BARK, c, q, Vec3::new(r, l, r), sd).p(rng.range(0.6, 0.9), 0.05));
-            for e in [-1.0f32, 1.0] {
-                out.push(
-                    Part::new(
-                        shape::CYL,
-                        mat::OLD_WOOD,
-                        c + q * Vec3::Y * e * l,
-                        q,
-                        Vec3::new(r * 0.9, 0.012, r * 0.9) * if e > 0.0 { 0.75 } else { 1.0 },
-                        sd,
-                    )
-                    .p(1.0, 0.0),
-                );
-            }
-        } else if kind < 0.075 {
-            let r = rng.range(0.13, 0.32);
-            let hh = rng.range(0.12, 0.36);
-            out.push(
-                Part::new(
-                    shape::CYL,
-                    mat::BARK,
-                    Vec3::new(p.x, y + hh - 0.08, p.y),
-                    Quat::from_rotation_y(yaw),
-                    Vec3::new(r * 1.35, hh, r * 1.35),
-                    sd,
-                )
-                .p(0.78, 0.02),
-            );
-            out.push(
-                Part::new(
-                    shape::CYL,
-                    mat::OLD_WOOD,
-                    Vec3::new(p.x, y + 2.0 * hh - 0.08, p.y),
-                    Quat::from_rotation_y(yaw),
-                    Vec3::new(r * 0.99, 0.012, r * 0.99),
-                    sd,
-                )
-                .p(1.0, 0.0),
-            );
-            for k in 0..5 {
-                let a = yaw + k as f32 * 1.26 + rng.signed() * 0.3;
-                let d = Vec3::new(cos(a), -0.38, sin(a)).normalize();
-                out.push(
-                    Part::new(
-                        shape::CYL,
-                        mat::BARK,
-                        Vec3::new(p.x, y + 0.05, p.y) + d * r * 1.7,
-                        Quat::from_rotation_arc(Vec3::Y, d),
-                        Vec3::new(r * 0.36, r * 1.2, r * 0.30),
-                        sd ^ k,
-                    )
-                    .p(0.35, 0.03),
-                );
-            }
-        } else {
+        // Trunks and stumps come out of the forest's history; here are the shed branches.
+        {
             let l = rng.range(0.10, 0.62);
             let r = rng.range(0.004, 0.013) * (0.5 + l * 2.0);
             let q = ground_quat(t, p, yaw) * Quat::from_rotation_z(1.57 + rng.signed() * 0.12);
