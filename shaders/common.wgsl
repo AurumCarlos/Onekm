@@ -257,10 +257,53 @@ fn ground_relief(p: vec2f, m: Ground, fp: f32) -> vec3f {
         let x = dot(p, d) + 0.03 * noise2(p * 2.0, 3u);
         r += vec3f(a * sin(x * k), d * a * k * cos(x * k));
     }
-    if (m.path < 1.0) {
-        // Two wheel ruts and a crown on the wider tracks.
-        let on = 1.0 - smoothstep(-0.2, 0.6, m.path);
-        r = vec3f(r.x * mix(1.0, 0.55, on) - 0.035 * on, r.yz * mix(1.0, 0.55, on));
+    if (m.path < 1.2) { r = bed_relief(r, p, m, fp); }
+    return r;
+}
+// Unit vector across the path, from the signed distance map.
+fn across(p: vec2f) -> vec2f {
+    let e = 0.9; let a = map_at(p + vec2f(e, 0.0), 3u).x - map_at(p - vec2f(e, 0.0), 3u).x; let b = map_at(p + vec2f(0.0, e), 3u).x - map_at(p - vec2f(0.0, e), 3u).x;
+    return normalize(vec2f(a, b) + vec2f(1e-5, 0.0));
+}
+// What wheels, boots and hooves have pressed into the bed. Ruts are deep where it stays wet.
+fn bed_relief(r0: vec3f, p: vec2f, m: Ground, fp: f32) -> vec3f {
+    let on = 1.0 - smoothstep(-0.2, 0.7, m.path);
+    var r = r0 * mix(1.0, 0.50, on); r.x -= 0.03 * on;
+    if (on <= 0.01) { return r; }
+    let side = across(p); let ahead = vec2f(-side.y, side.x);
+    let far_ = noise2(p * 0.23, g.seed ^ 311u); let mid_ = noise2(p * 0.9, g.seed ^ 312u);
+    if (m.rut > 0.02) {
+        let deep = m.rut * on * (0.022 + 0.13 * m.mud * sat(0.65 + 0.8 * far_ + 0.25 * mid_));
+        let x = abs(m.lat + 0.07 * far_ + 0.03 * mid_) - 0.74; let w = 0.15 + 0.05 * mid_;
+        // Flat floor, steep sides, and the mud squeezed out into a lip.
+        let q = abs(x) / w; let f = 1.0 - smoothstep(0.62, 1.25, q); let t = sat((q - 0.62) / 0.63); let df = -6.0 * t * (1.0 - t) / 0.63 / w * sign(x) * sign(m.lat);
+        let lq = (abs(x) - 0.27) / 0.10; let lip = 0.30 * m.mud * exp(-lq * lq); let dl = lip * -2.0 * lq / 0.10 * sign(x) * sign(m.lat);
+        r.x += deep * (lip - f); let k = deep * (dl - df); r.y += side.x * k; r.z += side.y * k;
+        // Lugs of the tyres, kept only where the mud was soft.
+        let lug = smoothstep(0.42, 0.62, m.mud + 0.35 * mid_) * f * (1.0 - smoothstep(0.012, 0.04, fp));
+        if (lug > 0.01) {
+            let c = floor(p / 0.55) * 0.55; let o = p - c; let u = dot(o, ahead) + 0.9 * abs(x) * 0.8; let ph = u * 2.0 * PI / 0.125; let s0 = sin(ph); let h = smoothstep(-0.25, 0.35, s0);
+            let a = 0.020 * lug; r.x -= a * h; let dh = cos(ph) * 2.0 * PI / 0.125 * a * step(abs(s0 - 0.05), 0.3) * 1.6; r.y -= ahead.x * dh; r.z -= ahead.y * dh;
+        }
+    }
+    // Soles and hooves, each a print pressed at its own depth.
+    let soft_ = smoothstep(0.30, 0.65, m.mud + 0.25 * mid_) * on * (1.0 - smoothstep(0.012, 0.035, fp));
+    if (soft_ > 0.01) {
+        for (var i = 0u; i < 2u; i++) {
+            let sz = select(0.36, 0.17, i == 1u); let q = p / sz + f32(i) * 7.7; let b = floor(q);
+            for (var y = -1; y <= 1; y++) { for (var x2 = -1; x2 <= 1; x2++) {
+                let ci = vec2i(b) + vec2i(x2, y); let h = u01x4(hash2(ci, 821u + i)); if (h.w > 0.55) { continue; }
+                let o = (q - vec2f(ci) - h.xy) * sz; let a = (h.z - 0.5) * 0.9 + select(0.0, PI, fract(h.w * 37.0) > 0.5); let ax = ahead * cos(a) + side * sin(a);
+                let l = dot(o, ax); let c = dot(o, vec2f(-ax.y, ax.x)); var d: f32; var lug2 = 0.0;
+                if (i == 0u) { // boot: sole and heel, with cleats
+                    d = min(length(vec2f((l - 0.05) / 0.092, c / 0.048)), length(vec2f((l + 0.095) / 0.042, c / 0.036))); lug2 = 0.35 * step(0.5, fract(l * 55.0));
+                } else { // cloven hoof
+                    let cc = abs(c) - 0.0135; d = length(vec2f((l + 0.25 * cc) / 0.036, cc / 0.0125));
+                }
+                let k = soft_ * (1.0 - smoothstep(0.80, 1.06, d)); let rim = soft_ * exp(-pow((d - 1.18) / 0.16, 2.0));
+                r.x += select(0.022, 0.026, i == 0u) * (0.35 * rim - k * (0.75 + lug2));
+            } }
+        }
     }
     return r;
 }

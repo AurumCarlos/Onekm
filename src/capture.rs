@@ -251,6 +251,50 @@ pub fn random(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> R
     Ok(())
 }
 
+/// One view of each object asked for, from where a passer-by would stop.
+pub fn things(v: &ViewArgs, names: &str, out: &Path, frames: u32) -> Result<()> {
+    use crate::build::things::THINGS;
+    let mut s = Studio::new(v, "still")?;
+    let want: Vec<&str> = names.split(',').map(str::trim).collect();
+    for (k, x) in THINGS.iter().enumerate() {
+        if !want.contains(&x.name) && names != "all" {
+            continue;
+        }
+        let Some(f) = s.world.found.iter().find(|f| f.kind == k).cloned() else {
+            println!("no {} in this world", x.name);
+            continue;
+        };
+        let far = 1.0 + 1.55 * x.r;
+        let p = f.at + (f.front + f.front.perp() * 0.35).normalize() * far;
+        let h = if x.r < 0.8 { 0.9 } else { 1.6 };
+        let look = Vec3::new(f.at.x, s.world.ground(f.at) + (0.22 * x.r).max(0.12), f.at.y);
+        let cam = Camera::look(Vec3::new(p.x, s.world.ground(p) + h, p.y), look, 1.0);
+        s.still(&cam, frames, &out.join(format!("{}.png", x.name.replace([' ', '\''], "_"))))?;
+    }
+    Ok(())
+}
+
+/// Along the loop at eye level, one image every `step` metres.
+pub fn walk(v: &ViewArgs, how: &str, out: &Path, frames: u32) -> Result<()> {
+    let mut s = Studio::new(v, "still")?;
+    let n: Vec<f32> = how.split(',').map(str::parse).collect::<Result<_, _>>().context("--walk takes step,from,to")?;
+    let (step, from, to) = (n[0], n.get(1).copied().unwrap_or(0.0), n.get(2).copied().unwrap_or(f32::MAX));
+    let pts: Vec<Vec2> = s.world.paths.iter().filter(|p| p.looped).flat_map(|p| p.pts.iter().copied()).collect();
+    let (mut gone, mut next) = (0.0, from);
+    for k in 1..pts.len().saturating_sub(6) {
+        gone += pts[k].distance(pts[k - 1]);
+        if gone < next || gone > to {
+            continue;
+        }
+        next += step;
+        let (p, q) = (pts[k], pts[k + 5]);
+        let look = Vec3::new(q.x, s.world.ground(q) + 1.05, q.y);
+        let cam = Camera::look(Vec3::new(p.x, s.world.ground(p) + 1.62, p.y), look, 1.05);
+        s.still(&cam, frames, &out.join(format!("{gone:04.0}.png")))?;
+    }
+    Ok(())
+}
+
 /// Straight fall from 600 m to 20 cm over the edge of the village. Each height is drawn twice,
 /// 1.5 % apart: a level of detail that pops shows as a jump in the difference of a pair.
 pub fn descent(v: &ViewArgs, steps: u32, out: &Path, frames: u32) -> Result<()> {

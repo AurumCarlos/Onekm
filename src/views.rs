@@ -106,7 +106,7 @@ pub fn find(
         taken.push(p);
         out.insert(name, Place { pos: at(p, 1.62), look: at(p + d * 11.0, 0.9) });
     };
-    let deep = |i: usize| smooth(0.55, 0.85, maps.canopy.d[i]) * 4.0 - if maps.path.d[i] < 4.0 { 3.0 } else { 0.0 };
+    let deep = |i: usize| smooth(0.55, 0.85, maps.canopy.d[i]) * 4.0 - 5.0 * t.scree.d[i] - 5.0 * t.rock.d[i] - if maps.path.d[i] < 4.0 { 3.0 } else { 0.0 };
     let north = |p: Vec2| t.h.gradient(p).y;
     wood("wood_old", &|i, p| deep(i) - 4.0 * t.h.slope(p));
     wood("wood_north", &|i, p| deep(i) + 3.0 * north(p).clamp(-0.5, 0.5));

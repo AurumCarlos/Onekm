@@ -11,7 +11,11 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI, TAU};
 
+#[path = "things.rs"]
+pub mod things;
+
 pub struct Out {
+    pub found: Vec<things::Found>,
     pub parts: Vec<Part>,
     pub lamps: Vec<Lamp>,
     pub slabs: Vec<Slab>,
@@ -2040,6 +2044,7 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
             }
             out.solids.push(Solid { a: b.a, b: b.b, half: 0.25, y0: ground(b.a) - 1.0, y1: ground(b.b) + 1.0 });
         }
+        Fence::Wire | Fence::Gate => things::field_fence(out, t, b, seed),
         Fence::Rails => {
             let posts = (len / 2.0).round().max(1.0) as i32;
             for k in 0..posts {
@@ -2145,7 +2150,7 @@ fn square(k: &mut Kit) {
 
 pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
     let mut out =
-        Out { parts: vec![], lamps: vec![], slabs: vec![], solids: vec![], places: BTreeMap::new(), plants: vec![] };
+        Out { parts: vec![], lamps: vec![], slabs: vec![], solids: vec![], places: BTreeMap::new(), plants: vec![], found: vec![] };
     for l in &plan.lots {
         let yaw = l.front.x.atan2(l.front.y);
         let mut k = Kit {
@@ -2173,6 +2178,7 @@ pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
     for (i, b) in plan.bounds.iter().enumerate() {
         boundary(&mut out, t, b, seed ^ (i as u64 * 977 + 13));
     }
+    out.found = things::furnish(seed, plan, t, maps, &mut out);
     let y = t.height(plan.centre);
     square(&mut Kit {
         rng: Rng::new(seed, 600),

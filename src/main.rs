@@ -9,6 +9,7 @@ mod capture;
 mod gfx;
 mod plan;
 mod shapes;
+mod stats;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -98,6 +99,12 @@ enum Cmd {
         /// Changes the draw of random positions
         #[arg(long, default_value_t = 0)]
         draw: u64,
+        /// Look at objects of the catalogue, by name or `all`, instead of cameras
+        #[arg(long)]
+        thing: Option<String>,
+        /// Follow the two-kilometre loop, one image every so many metres: `step` or `step,from,to`
+        #[arg(long)]
+        walk: Option<String>,
         #[arg(long, default_value = "out/still")]
         out: PathBuf,
         /// Accumulated frames: noise falls with their square root
@@ -135,6 +142,8 @@ enum Cmd {
     },
     /// Print the hash of all placement data
     Hash,
+    /// Count species, plants, objects, paths and land use
+    Stats,
     /// List the fixed cameras
     Cams,
     /// Plan view of the generated kilometre
@@ -160,6 +169,8 @@ fn main() -> Result<()> {
         Cmd::Shot { cam, at, out, frames, fov, profile } => {
             capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile)
         }
+        Cmd::Still { thing: Some(n), out, frames, .. } => capture::things(&v, &n, &out, frames),
+        Cmd::Still { walk: Some(n), out, frames, .. } => capture::walk(&v, &n, &out, frames),
         Cmd::Still { cam, at, random: None, out, frames, fov, .. } => {
             let v = ViewArgs { quality: v.quality.or(Some("still".into())), ..v };
             capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, false)
@@ -170,6 +181,10 @@ fn main() -> Result<()> {
         Cmd::Bench { seconds } => capture::bench(&v, seconds),
         Cmd::Hash => {
             println!("{}", world::World::generate(v.seed, &trees::grow_library()).hash);
+            Ok(())
+        }
+        Cmd::Stats => {
+            stats::print(&world::World::generate(v.seed, &trees::grow_library()));
             Ok(())
         }
         Cmd::Cams => {

@@ -252,7 +252,9 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     c *= 1.0 + 42.0 * f.w * vis(42.0, fp); gr += f.xyz * 1.0;
     let sand = grit(wp, fp, 26u); gr += sand.gr * 1.6;
     let on_path = 1.0 - smoothstep(-0.3, 0.7, m.path + 0.35 * noise2(p * 1.7, g.seed ^ 203u));
-    c = mix(c, vec3f(0.235, 0.185, 0.125) * (1.0 + 0.3 * tone), on_path * 0.85);
+    // Trodden ground takes the colour of the bedrock: grey-brown over schist, pale over limestone.
+    let bed = mix(vec3f(0.128, 0.098, 0.070), vec3f(0.255, 0.215, 0.155), smoothstep(0.2, 0.7, m.lime)) * mix(vec3f(1.0), vec3f(1.35, 1.32, 1.25), 0.7 * m.stony);
+    c = mix(c, bed * (1.0 + 0.3 * tone) * mix(1.0, 0.72, m.mud), on_path * 0.88);
     // Sand, crumbs of humus and specks of quartz.
     c *= 1.0 + 0.75 * sand.tone; c = mix(c, vec3f(0.040, 0.028, 0.020), sat(-sand.inc) * 0.75); c = mix(c, vec3f(0.44, 0.39, 0.31), sat(sand.inc) * mix(0.25, 0.60, on_path));
     var s = Surf(c, 0.95, nn, 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
@@ -271,7 +273,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     }
 
     // Gravel, sorted by where it comes from.
-    let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), 0.9 * m.scree), max(on_path * 0.45, smoothstep(1.6, -0.5, m.water)));
+    let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), 0.9 * m.scree), max(on_path * (0.12 + 0.95 * m.stony - 0.35 * m.mud), smoothstep(1.6, -0.5, m.water)));
     let paved = select(0.0, on_path, m.use_ == 7u);
     if (paved > 0.02) {
         let k = pack_stones(p, 0.17, fp, 33u);
@@ -287,7 +289,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
             let k = pack_stones(p + f32(i) * 3.7, sz, fp, 41u + i * 5u);
             let cover_ = smoothstep(0.25, 0.75, gravel + 0.5 * noise2(p * 1.3 + f32(i) * 9.0, 43u + i) - 0.12 * f32(2u - i));
             let hue = u01x4(hash_u(k.id + 1u));
-            let sc = mix(mix(vec3f(0.205, 0.198, 0.182), vec3f(0.300, 0.283, 0.245), hue.x), vec3f(0.165, 0.138, 0.118), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
+            let sc = mix(mix(mix(vec3f(0.150, 0.145, 0.138), vec3f(0.235, 0.215, 0.185), hue.x), vec3f(0.350, 0.325, 0.270) * (0.8 + 0.4 * hue.x), smoothstep(0.3, 0.7, m.lime)), vec3f(0.165, 0.128, 0.098), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
             let on = cover_ * (1.0 - k.gap);
             s.alb = mix(s.alb, sc, on * 0.95); s.occ = mix(s.occ, 1.0 - 0.55 * k.gap, cover_ * 0.7);
             s.rough = mix(s.rough, 0.75, on);
@@ -303,7 +305,10 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     // Damp earth is darker and a little shiny; puddles sit in the ruts.
     let damp = smoothstep(0.35, 0.95, m.moist) * 0.55 + 0.4 * g.wet + 0.5 * smoothstep(0.7, -0.1, m.water);
     s.alb *= 1.0 - 0.5 * sat(damp); s.rough = mix(s.rough, 0.45, sat(damp) * 0.6);
-    let puddle = smoothstep(0.012, 0.028, -rl.x - 0.03 + 0.05 * g.wet) * on_path * smoothstep(0.2, 0.7, g.wet) * smoothstep(0.93, 0.985, ng.y);
+    // Mud is smooth and shines; water stands in the lowest ruts for days.
+    let slick = on_path * smoothstep(0.25, 0.75, m.mud); s.rough = mix(s.rough, 0.34, slick * 0.8); s.alb *= 1.0 - 0.30 * slick;
+    let full = 0.052 - 0.040 * smoothstep(0.35, 0.85, m.mud + 0.30 * noise2(p * 0.31, 51u)) - 0.03 * g.wet;
+    let puddle = smoothstep(0.0, 0.006, -rl.x - 0.03 - full) * on_path * smoothstep(0.30, 0.50, max(m.mud, g.wet)) * smoothstep(0.90, 0.975, ng.y);
     s.n = normalize(mix(s.n, vec3f(0.0, 1.0, 0.0), puddle)); s.rough = mix(s.rough, 0.04, puddle); s.alb *= 1.0 - 0.6 * puddle;
 
     // Moss and dead thatch between the blades, then turf as blades become too small to draw.
@@ -359,12 +364,12 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
     let expo = 1.0 - inside;
     var s: Surf;
     switch mat {
-        case 0u: { s = mat_stone(lp, ng, p.seed, mix(vec3f(0.36, 0.33, 0.275), vec3f(0.27, 0.25, 0.225), tint), fp); overgrow(&s, wp, ng, moist, expo, fp); }
+        case 0u: { let own = mix(vec3f(0.285, 0.228, 0.158), vec3f(0.170, 0.150, 0.126), tint) * mix(vec3f(1.0), vec3f(1.22, 0.86, 0.58), 0.7 * step(0.80, r.w)); s = mat_stone(lp, ng, p.seed, mix(mix(vec3f(0.36, 0.33, 0.275), vec3f(0.27, 0.25, 0.225), tint), own, expo), fp); overgrow(&s, wp, ng, moist, expo, fp); }
         case 1u: { s = mat_rock(wp + r.xyz * 3.0, ng, fp, moist); overgrow(&s, wp, ng, moist + 0.12, 1.0, fp); }
         case 2u: { // mortar and render, patched and stained
             let a = fbm3(wp, 1.1, 0.5, 5u, fp, 101u); let b = fbm3(wp, 45.0, 0.0022, 5u, fp, 102u);
             let k = smoothstep(0.1, 0.35, a.w);
-            var c = mix(vec3f(0.42, 0.37, 0.29), vec3f(0.60, 0.55, 0.455), tint) * (1.0 + 0.25 * a.w + 40.0 * b.w * 0.6);
+            var c = mix(vec3f(0.42, 0.37, 0.29), vec3f(0.60, 0.55, 0.455), tint) * mix(vec3f(1.0), vec3f(0.74, 0.66, 0.54), expo) * (1.0 + 0.25 * a.w + 40.0 * b.w * 0.6);
             c = mix(c, c * vec3f(0.80, 0.74, 0.66), k * 0.6);
             // Lime with river sand in it: pale and dark grains, pinholes, hair cracks.
             let gt = grit(wp, fp, 103u); c *= 1.0 + 0.45 * gt.tone; c = mix(c, vec3f(0.17, 0.145, 0.115), sat(-gt.inc) * 0.65); c = mix(c, vec3f(0.62, 0.55, 0.42), sat(gt.inc) * 0.45);
@@ -377,7 +382,8 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
         case 5u: { // bark on logs and posts
             let ph = atan2(lp.z, lp.x); let v = vec3f(cos(ph) * 0.3, lp.y * 0.35, sin(ph) * 0.3) + r.xyz * 9.0;
             let b = fbm3(v, 14.0, 0.014, 6u, fp * 1.5, 105u);
-            let c = mix(vec3f(0.10, 0.075, 0.052), vec3f(0.24, 0.20, 0.155), sat(0.5 + 50.0 * b.w));
+            var c = mix(vec3f(0.115, 0.092, 0.068), vec3f(0.285, 0.245, 0.195), sat(0.5 + 50.0 * b.w)) * (0.8 + 0.5 * r.x);
+            if (p.hx < 0.03) { c = mix(c, vec3f(0.17, 0.125, 0.085) * (0.7 + 0.7 * r.y), 0.6); }
             s = Surf(c, 0.95, bump(ng, b.xyz * 0.8), 0.0, vec3f(0.0), 0.0, sat(0.7 + 40.0 * b.w), 0.03); overgrow(&s, wp, ng, moist, expo, fp);
         }
         case 6u: { // terracotta, fired unevenly
@@ -389,7 +395,7 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
         }
         case 7u: { // slate
             let b = fbm3(vec3f(lp.x, lp.y * 9.0, lp.z), 16.0, 0.0034, 6u, fp, 109u);
-            let c = mix(vec3f(0.115, 0.120, 0.128), vec3f(0.205, 0.195, 0.180), r.x) * (0.75 + 0.4 * r.y) * (1.0 + 40.0 * b.w);
+            let c = mix(mix(vec3f(0.115, 0.120, 0.128), vec3f(0.205, 0.195, 0.180), r.x), mix(vec3f(0.150, 0.140, 0.125), vec3f(0.235, 0.205, 0.165), r.x), expo) * (0.70 + 0.5 * r.y) * (1.0 + 40.0 * b.w);
             s = Surf(c, 0.62, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.045); overgrow(&s, wp, ng, moist + 0.04, 1.0, fp);
         }
         case 8u: { s = mat_metal(lp + r.xyz, ng, vec3f(0.20, 0.19, 0.18), 0.30 + 0.35 * expo * r.x, fp); }
@@ -401,7 +407,7 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
         case 10u: { s = mat_cloth(lp, ng, q, array<vec3f, 4>(vec3f(0.42, 0.09, 0.07), vec3f(0.55, 0.50, 0.40), vec3f(0.10, 0.16, 0.28), vec3f(0.30, 0.32, 0.20))[u32(tint * 3.99)], fp); }
         case 11u: { // straw
             let v = vec3f(lp.x * 90.0, lp.y * 130.0, lp.z * 12.0); let n1 = noise3d(v + r.xyz * 9.0, 113u); let n2 = noise3d(v.zyx * 1.3, 114u); let k = vis(90.0, fp);
-            let c = vec3f(0.42, 0.31, 0.12) * (0.8 + 0.35 * r.x) * (1.0 + 0.45 * (n1.w + n2.w) * k);
+            let c = mix(vec3f(0.42, 0.31, 0.12), vec3f(0.330, 0.262, 0.130), expo) * (0.8 + 0.35 * r.x) * (1.0 + 0.45 * (n1.w + n2.w) * k);
             s = Surf(c, 0.9, bump(ng, quat_rot(q, (n1.xyz + n2.zyx) * 0.35 * k)), 0.0, vec3f(0.0), 0.15, sat(0.8 + 0.3 * n1.w * k), 0.03);
         }
         case 12u: { // glazed earthenware
@@ -443,6 +449,37 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
             var gl = vec3f(st.x, st.y * 0.013, st.z) * 0.13 * bv + vec3f(ch.x, 0.0, ch.z) * 0.35 * check; if (axis == 0u) { gl = gl.yxz; } else if (axis == 2u) { gl = gl.xzy; }
             s = w; s.alb = mix(pc, w.alb, k); s.rough = mix(0.62, w.rough, k); s.n = normalize(mix(bump(ng, quat_rot(q, gl)), w.n, k));
         }
+        case 22u: { // schist: splits in leaves, grey-brown, stained by iron
+            let lay = fbm3(vec3f(lp.x, lp.y * 7.0, lp.z) + r.xyz * 9.0, 9.0, 0.010, 6u, fp, 191u); let st = fbm3(lp + r.xyz * 5.0, 5.0, 0.5, 4u, fp, 192u); let gt = grit(lp + r.xyz * 3.0, fp, 193u);
+            var c = mix(vec3f(0.150, 0.142, 0.132), vec3f(0.235, 0.205, 0.165), tint) * (0.72 + 0.55 * r.x) * (1.0 + 24.0 * lay.w) * (1.0 + 0.35 * gt.tone);
+            c = mix(c, vec3f(0.255, 0.150, 0.075), smoothstep(0.10, 0.45, st.w + 0.35 * (r.y - 0.5)) * 0.65); c = mix(c, vec3f(0.40, 0.385, 0.36), sat(gt.inc) * 0.35);
+            // Mica on the split faces.
+            s = Surf(c, 0.70, bump(ng, quat_rot(q, lay.xyz * vec3f(1.0, 7.0, 1.0)) * 0.8 + gt.gr), 0.0, vec3f(0.0), 0.0, sat(1.0 + 14.0 * lay.w), 0.045); overgrow(&s, wp, ng, moist + 0.10, 1.0, fp);
+        }
+        case 23u: { // limestone: pale, pitted, greyed by lichens
+            let a = fbm3(lp + r.xyz * 9.0, 6.0, 0.014, 7u, fp, 194u); let gt = grit(lp + r.xyz * 3.0, fp, 195u); let pt = noise3d(TURN * (lp + r.xyz) * 62.0, 196u); let pit = smoothstep(0.32, 0.58, pt.w) * vis(62.0, fp);
+            var c = mix(vec3f(0.355, 0.320, 0.255), vec3f(0.275, 0.260, 0.228), tint) * (0.78 + 0.40 * r.x) * (1.0 + 16.0 * a.w) * (1.0 + 0.28 * gt.tone) * (1.0 - 0.35 * pit);
+            c = mix(c, vec3f(0.165, 0.163, 0.152), 0.65 * smoothstep(-0.05, 0.40, noise3d(wp * 2.1, 197u).w + 0.25 * ng.y));
+            s = Surf(c, 0.88, bump(ng, a.xyz + pt.xyz * TURN * 0.6 * pit + gt.gr), 0.0, vec3f(0.0), 0.0, sat(1.0 + 8.0 * a.w), 0.04); overgrow(&s, wp, ng, moist - 0.05, 1.0, fp);
+        }
+        case 24u: { // flat paint, enamel, plastic: dirty, faded, chipped at the rim
+            let c = array<vec3f, 8>(vec3f(0.62, 0.61, 0.57), vec3f(0.42, 0.045, 0.030), vec3f(0.60, 0.40, 0.045), vec3f(0.055, 0.13, 0.27), vec3f(0.055, 0.125, 0.060), vec3f(0.018, 0.018, 0.019), vec3f(0.55, 0.49, 0.36), vec3f(0.60, 0.20, 0.030))[u32(tint * 7.99)];
+            let d = fbm3(wp, 6.0, 0.5, 5u, fp, 201u).w; let f = fbm3(wp, 60.0, 0.5, 4u, fp, 202u).w;
+            s = Surf(mix(c * (1.0 + 0.18 * d), vec3f(0.135, 0.120, 0.085), sat(0.07 + 0.30 * smoothstep(0.15, 0.6, d + 0.45 * f)) * 0.75), 0.48 + 0.25 * sat(d + 0.4), ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.04); overgrow(&s, wp, ng, moist - 0.22, 0.7, fp);
+        }
+        case 25u: { s = mat_metal(lp + r.xyz, ng, vec3f(0.13, 0.115, 0.10), 0.95, fp); }
+        case 26u: { s = mat_metal(lp + r.xyz, ng, vec3f(0.42, 0.43, 0.43), 0.14, fp); s.metal *= 0.6; s.rough = max(s.rough, 0.5); }
+        case 27u: { let b = fbm3(lp + r.xyz, 45.0, 0.006, 5u, fp, 203u); s = Surf(vec3f(0.018, 0.017, 0.017) * (1.0 + 60.0 * b.w), 0.55, bump(ng, b.xyz * 1.5), 0.0, vec3f(0.0), 0.0, 1.0, 0.045); }
+        case 28u: { // sheet metal that was painted once
+            let m0 = mat_metal(lp + r.xyz, ng, vec3f(0.16, 0.15, 0.14), 0.95, fp); let k = smoothstep(-0.08, 0.05, fbm3(wp, 3.2, 0.5, 7u, fp, 204u).w - 0.10 + 0.25 * smoothstep(0.6, 0.0, wp.y - o.c.y + 0.3));
+            let c = array<vec3f, 4>(vec3f(0.30, 0.32, 0.30), vec3f(0.25, 0.29, 0.26), vec3f(0.10, 0.17, 0.27), vec3f(0.56, 0.55, 0.50))[u32(tint * 3.99)];
+            s = m0; s.alb = mix(c * (0.85 + 0.3 * r.x), m0.alb, k); s.rough = mix(0.45, m0.rough, k); s.metal = 0.0; overgrow(&s, wp, ng, moist + 0.02, 1.0, fp);
+        }
+        case 29u: { s = Surf(vec3f(0.018, 0.042, 0.020), 0.10, ng, 0.0, vec3f(0.0), 0.35, 1.0, 0.045); s.alb = mix(s.alb, vec3f(0.12, 0.10, 0.07), 0.5 * smoothstep(0.0, 0.5, noise3d(wp * 21.0, 205u).w + 0.3 * ng.y)); }
+        case 30u: { let st = noise3d(vec3f(lp.x * 330.0, lp.y * 40.0, lp.z * 330.0) + r.xyz * 9.0, 206u).w * vis(330.0, fp); s = Surf(mix(vec3f(0.115, 0.038, 0.016), vec3f(0.33, 0.24, 0.14), smoothstep(-0.5, -0.75, lp.y / p.hy)) * (0.75 + 0.5 * r.x) * (1.0 + 0.3 * st), 0.26, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.045); }
+        case 31u: { let gt = grit(wp, fp, 207u); let b = fbm3(wp, 5.0, 0.02, 6u, fp, 208u); s = Surf(vec3f(0.37, 0.30, 0.20) * (1.0 + 0.5 * gt.tone) * (1.0 + 7.0 * b.w), 0.95, bump(ng, b.xyz + gt.gr), 0.0, vec3f(0.0), 0.0, 1.0, 0.03); }
+        case 32u: { let b = fbm3(wp, 8.0, 0.016, 7u, fp, 209u); s = Surf(vec3f(0.085, 0.064, 0.045) * (1.0 + 14.0 * b.w), 0.55, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, sat(0.85 + 14.0 * b.w), 0.04); }
+        case 33u: { let b = fbm3(vec3f(lp.x, lp.y * 0.2, lp.z) + r.xyz, 120.0, 0.0012, 4u, fp, 210u); s = Surf(vec3f(0.30, 0.235, 0.155) * (1.0 + 160.0 * b.w), 0.6, bump(ng, b.xyz * 2.0), 0.0, vec3f(0.0), 0.0, 1.0, 0.04); }
         case 21u: { // still water in a basin
             let w = noised(wp.xz * 9.0 + g.time * vec2f(0.9, 0.6), 127u).yz + noised(wp.xz * 23.0 - g.time * vec2f(1.3, 0.8), 128u).yz;
             s = Surf(vec3f(0.02, 0.035, 0.03), 0.04, normalize(ng + vec3f(w.x, 0.0, w.y) * 0.05), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
@@ -590,7 +627,9 @@ struct Out { @location(0) hdr: vec4f }
         // Stills add up one direction of the sky per frame. What the crowns let through and what
         // the ground sends back is a soft fill tinted by leaves.
         let d = g.sky_dir.xyz; let open = mix(sky_open(rel, ng * sign(dot(ng, v)), fc.xy), 1.0, inside);
-        let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0; let nd = dot(s.n, d);
+        // Under the crowns the light has met leaves on its way, and lost most of its blue.
+        let sieve = mix(vec3f(1.0), vec3f(0.98, 1.10, 0.56), sat((1.0 - under) * 1.25));
+        let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0 * sieve; let nd = dot(s.n, d);
         let crease = mix(vec3f(1.0), mb, 0.55);
         c += dif * sky * open * indoor * crease * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
         let shade = 1.0 - under;
@@ -598,7 +637,7 @@ struct Out { @location(0) hdr: vec4f }
         c += dif * fill * indoor * mb;
     } else {
         sky_vis *= under;
-        c += dif * ambient(s.n) * sky_vis * mb;
+        c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(0.98, 1.10, 0.56), sat((1.0 - under) * 1.25)) * sky_vis * mb;
         if (leafy) { c += dif * ambient(-s.n) * s.trans * 0.5 * sky_vis * ao; }
         c += dif * (1.0 - under) * (g.sky_up * 0.07 + g.sun_col * max(g.sun.y, 0.0) * 0.008) * vec3f(1.05, 1.0, 0.55) * indoor * mb;
     }

@@ -190,6 +190,11 @@ fn side(s: &Spec, a: f32) -> f32 {
     lerp(s.sides[i], s.sides[(i + 1) % 8], f * f * (3.0 - 2.0 * f))
 }
 
+/// 1 for a small tree held back under the canopy, 0 for one that has reached the light.
+fn waiting(s: &Spec) -> f32 {
+    if s.form == Form::Forest { 1.0 - smooth(0.25, 0.65, s.height / WOODS[s.species].height) } else { 0.0 }
+}
+
 struct Nodes {
     p: Vec<Vec3>,
     parent: Vec<usize>,
@@ -198,11 +203,15 @@ struct Nodes {
 fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
     let w = &WOODS[s.species];
     let (h, r) = (s.height, s.radius);
-    let base = s.base.min(h * 0.85);
+    // Trees waiting in the shade keep low, sparse, flat branches.
+    let wait = waiting(s);
+    let base = s.base.min(h * 0.85) * lerp(1.0, 0.45, wait);
     let dead = matches!(s.form, Form::Snag | Form::Fallen);
     let step = (0.10 + 0.0115 * h).min(0.36) * if s.form == Form::Bush { 0.85 } else { 1.0 };
     // Storms, shade and old wounds make the outline uneven.
-    let lobes: Vec<(Vec3, f32)> = (0..9).map(|_| (unit(rng), rng.range(-0.42, 0.24))).collect();
+    let lobes: Vec<(Vec3, f32)> = (0..9).map(|_| (unit(rng), rng.range(-0.42, 0.24) * if s.form == Form::Bush { 1.7 } else { 1.0 })).collect();
+    // Foliage gathers in clouds with gaps between them, never in an even shell.
+    let puff = (0.24 * r + 0.25, rng.u32(), if s.form == Form::Bush { 0.16 } else { 0.04 });
     let volume = 2.0 * r * r * (h - base);
     let full = (volume / (step * step * step * 9.0)).clamp(120.0, if s.fine { 3600.0 } else { 2000.0 });
     let want = (full * if dead { 0.22 } else { 1.0 }) as usize;
@@ -226,7 +235,13 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         if q > rad || rng.f() > 0.22 + 0.78 * (q / rad.max(0.01)).powi(2).max(t * t) {
             continue;
         }
-        attract.push(Vec3::new(p2.x * r, base + t * (h - base), p2.y * r));
+        let q = Vec3::new(p2.x * r, base + t * (h - base), p2.y * r);
+        let c = puff.0;
+        let k = noise(puff.1, (q.x + 0.8 * q.y) / c, (q.z - 0.7 * q.y) / c) + noise(puff.1 ^ 5, (q.x - 0.9 * q.y) / c, (q.z + 0.5 * q.x) / c);
+        if k < puff.2 - 0.12 {
+            continue;
+        }
+        attract.push(q);
     }
     let mut g = Nodes { p: vec![], parent: vec![] };
     // Stems. Their wandering is slow bends, never a zigzag.
@@ -286,7 +301,7 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
     for i in 0..g.p.len() {
         update(&mut near, &mut alive, g.p[i], i);
     }
-    let rise = 0.10 - w.droop;
+    let rise = lerp(0.10, 0.02, wait) - w.droop;
     for _ in 0..150 {
         let mut pull: std::collections::BTreeMap<usize, Vec3> = Default::default();
         for (k, a) in attract.iter().enumerate() {
@@ -426,7 +441,7 @@ fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
     let one = w.leaf * w.leaf * w.aspect * 0.68;
     let crown = 0.8 * std::f32::consts::PI * s.radius * s.radius;
     let cap = if s.fine { 16_000.0 } else { 7_000.0 };
-    let area = w.lai * crown * if s.form == Form::Veteran { 0.6 } else { 1.0 };
+    let area = w.lai * crown * if s.form == Form::Veteran { 0.6 } else { 1.0 } * lerp(1.0, 0.36, waiting(s));
     let shoots = (area / (one * SHOOT)).clamp(40.0, cap);
     let each = shoots / ends.len() as f32;
     // A shoot is as long as its leaves need, and never a bare stick.

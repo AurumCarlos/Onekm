@@ -260,16 +260,26 @@ fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
         let a = ridges(turn + select(0.0, y * 0.05, sp == 0u), p, y, rad, wide, long_, 136u); let v1 = vis(1.4 / wide, fp);
         // Cross cracks cut ridges into plates.
         let q = noise3d(vec3f(p.x / wide * 0.7, y / wide * mix(0.42, 0.55, plates), p.z / wide * 0.7), 139u); let cut = (1.0 - smoothstep(0.03, 0.16, abs(q.w))) * mix(0.55, 0.95, plates) * (1.0 - strips);
-        let h = a.h * (1.0 - cut * smoothstep(0.3, 0.8, a.h)); let deep = wide * mix(0.30, 0.18, plates) * old;
+        // Furrows are deep in places, nearly healed in others.
+        let heal = smoothstep(-0.25, 0.45, noise3d(vec3f(p.x / wide * 0.23, y / wide * 0.10, p.z / wide * 0.23), 156u).w); let h = mix(a.h, 0.55 + 0.35 * a.h, 0.75 * heal) * (1.0 - cut * smoothstep(0.3, 0.8, a.h)); let deep = wide * mix(0.30, 0.18, plates) * old;
         // Fibres, flakes and grit on the plates.
         let fi = fbm3(vec3f(p.x, y * 0.22, p.z), 95.0, 0.0024, 5u, fp, 138u); let fl = crease3(vec3f(p.x, y * 0.4, p.z), 48.0, 0.0050, 6u, fp, 140u); let gt = grit(p, fp, 141u);
-        let top = mix(1.0, 0.22 + 0.92 * smoothstep(0.0, 0.85, h), v1 * (0.35 + 0.65 * old));
-        c *= top * (1.0 + 58.0 * fi.w) * (1.0 + 40.0 * fl.w) * (1.0 + 0.45 * gt.tone) * (1.0 + 0.28 * big);
+        // Too far to see the furrows, the bark keeps their mean darkness and their broad bands.
+        let band_ = ridges(turn, p, y, rad, wide * 3.2, long_ * 3.0, 146u); let v2 = vis(0.45 / wide, fp);
+        let top = mix(0.62, 0.22 + 0.92 * smoothstep(0.0, 0.85, h), v1) * mix(1.0, 0.72 + 0.42 * band_.h, v2);
+        let top_ = mix(1.0, top, 0.35 + 0.65 * old);
+        c *= top_ * (1.0 + 58.0 * fi.w) * (1.0 + 40.0 * fl.w) * (1.0 + 0.45 * gt.tone) * (1.0 + 0.28 * big);
         c = mix(c, vec3f(0.30, 0.285, 0.245), 0.42 * smoothstep(0.55, 0.95, h) * smoothstep(-0.1, 0.45, big) * old);
         if (sp == 16u) { c = mix(c, vec3f(0.42, 0.185, 0.075) * (0.8 + 0.5 * h), smoothstep(3.5, 9.0, aux.w) * 0.8); }
         gr = (tang * a.dt + up * a.dy) * deep * v1 + up * (q.y / wide * 0.42 * -sign(q.w)) * deep * 0.5 * cut * v1 + (fi.xyz + fl.xyz * 1.1 + gt.gr * 1.1) * mix(0.5, 1.0, old);
         occ = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, h), v1 * old);
     }
+    // Years of rain: dark runs below the forks, a green film on the damp side, pale crusts on the dry one.
+    let run = smoothstep(0.02, 0.50, noise3d(vec3f(p.x * 7.0, y * 0.45, p.z * 7.0), 152u).w + 0.35 * big);
+    let damp_side = sat(0.45 - 0.6 * ng.z + 0.25 * exp(-aux.w * 0.35)); let film = smoothstep(0.10, 0.60, 0.75 * damp_side + 0.7 * noise3d(vec3f(p.x * 1.9, y * 0.7, p.z * 1.9), 153u).w - 0.12);
+    let crust = smoothstep(0.18, 0.42, noise3d(vec3f(p.x, y, p.z) * 5.3, 154u).w + 0.25 * noise3d(vec3f(p.x, y, p.z) * 17.0, 155u).w - 0.30 * damp_side);
+    c = mix(c, vec3f(0.30, 0.31, 0.275), crust * old * select(0.34, 0.10, sp == 4u));
+    c *= 1.0 - select(0.48, 0.30, sp == 4u) * run * old; c = mix(c, vec3f(0.092, 0.108, 0.048) * (0.7 + 0.6 * (big + 0.5)), film * old * select(0.62, 0.35, sp == 4u));
     // Young wood is thin-skinned and warm brown.
     let young = 1.0 - smoothstep(0.006, 0.03, rad);
     if (look.w > 1.5 || look.w < 0.5) { c = mix(c, vec3f(0.135, 0.098, 0.066) * (0.8 + 0.5 * seed.w), young * 0.7); }

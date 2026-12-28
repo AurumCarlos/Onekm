@@ -24,7 +24,10 @@ pub mod mat {
     pub const WOOD: u32 = 4; pub const BARK: u32 = 5; pub const TERRACOTTA: u32 = 6; pub const SLATE: u32 = 7;
     pub const IRON: u32 = 8; pub const GLASS: u32 = 9; pub const CLOTH: u32 = 10; pub const STRAW: u32 = 11;
     pub const CERAMIC: u32 = 12; pub const COPPER: u32 = 13; pub const FIRE: u32 = 14; pub const LAMP: u32 = 15;  pub const BOOK: u32 = 17; pub const FOOD: u32 = 18; pub const PAINT: u32 = 19;
-    pub const EARTH: u32 = 20; pub const WATER: u32 = 21;
+    pub const EARTH: u32 = 20; pub const WATER: u32 = 21; pub const SCHIST: u32 = 22; pub const LIMESTONE: u32 = 23;
+    pub const SIGNAL: u32 = 24; pub const RUST: u32 = 25; pub const METAL: u32 = 26; pub const CHARCOAL: u32 = 27;
+    pub const OLD_PAINT: u32 = 28; pub const BOTTLE: u32 = 29; pub const CHESTNUT: u32 = 30; pub const SAND: u32 = 31;
+    pub const MUD: u32 = 32; pub const BONE: u32 = 33;
 }
 #[rustfmt::skip]
 pub mod land {
@@ -252,6 +255,9 @@ pub struct World {
     /// Axle of the mill wheel: a point and a direction.
     pub mill: (Vec3, Vec3),
     pub places: std::collections::BTreeMap<&'static str, Place>,
+    /// Walked and driven ways, and the things set down along them.
+    pub paths: Vec<crate::ways::Path>,
+    pub found: Vec<crate::build::things::Found>,
     pub hash: String,
 }
 
@@ -287,6 +293,7 @@ impl World {
         reserved.push((plan.centre, plan.square + 1.0));
         reserved.push((plan.ruin, 15.0));
         reserved.extend(plan.bridges.iter().map(|b| ((b.a + b.b) * 0.5, b.a.distance(b.b) * 0.5 + 4.0)));
+        reserved.extend(built.found.iter().map(|f| (f.at, f.r + 0.35)));
         for p in places.values() {
             reserved.push((Vec2::new(p.pos.x, p.pos.z), 4.5));
         }
@@ -303,6 +310,8 @@ impl World {
         shade(&trees, &mut maps);
         let trees = plant_outside(seed, &terrain, trees, lib);
         lap("trees");
+        let marks = build::things::blazes(seed, &plan.paths, &trees, &mut parts);
+        log(&format!("{marks} blazes on trees, {} objects", built.found.len()));
         scatter_rocks(seed, &terrain, &maps, &mut parts);
         dead_wood(seed, &terrain, &maps, &mut parts);
         lap("rocks");
@@ -321,6 +330,8 @@ impl World {
             solids: built.solids,
             mill,
             places,
+            paths: plan.paths,
+            found: built.found,
             hash: String::new(),
         };
         w.hash = w.digest();

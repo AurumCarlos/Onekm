@@ -443,6 +443,51 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
         }
     }
     let bins = Bins::new(&v);
+    // A falling trunk finds its way between its neighbours, and whoever keeps the paths and
+    // the walls has cut away what fell across them.
+    let falls: Vec<(usize, Option<f32>)> = v
+        .par_iter()
+        .enumerate()
+        .filter(|(_, q)| q.form == Form::Fallen)
+        .map(|(k, q)| {
+            let long = q.height * 0.8;
+            let mut best = (f32::MAX, 0.0);
+            for j in 0..12 {
+                let turn = (j as f32 * 0.5).ceil() * if j % 2 == 0 { 0.52 } else { -0.52 };
+                let a = q.fell + turn;
+                let d = Vec2::new(cos(a), sin(a));
+                let mut bad = 0.12 * turn.abs();
+                let n = (long / 0.8) as i32;
+                for i in 1..=n {
+                    let p = q.p + d * i as f32 * 0.8;
+                    if p.abs().max_element() > crate::terrain::HALF {
+                        break;
+                    }
+                    let c = t.h.index(p);
+                    let kept = maps.path.d[c] < 0.3 && maps.wear.d[c] > 0.6;
+                    bad += 3.0 * kept as u8 as f32 + 0.5 * (t.water_dist.d[c] < 0.0) as u8 as f32;
+                    bad += 9.0 * reserved.iter().any(|(o, r)| o.distance_squared(p) < (r + 0.2) * (r + 0.2)) as u8 as f32;
+                    bad += bins
+                        .near(p, 0.7)
+                        .filter(|m| {
+                            let o = &v[*m as usize];
+                            *m as usize != k && o.dead <= 0.0 && o.bole > 0.05 && o.p.distance(p) < o.bole + q.bole + 0.1
+                        })
+                        .count() as f32;
+                }
+                if bad < best.0 {
+                    best = (bad, a);
+                }
+            }
+            (k, (best.0 < 3.0).then_some(best.1))
+        })
+        .collect();
+    for (k, a) in falls {
+        match a {
+            Some(a) => v[k].fell = a,
+            None => v[k].form = Form::Stump,
+        }
+    }
     let trees: Vec<Tree> = v
         .par_iter()
         .enumerate()

@@ -71,6 +71,10 @@ pub enum Fence {
     DryWall,
     Rails,
     Hedge,
+    /// Barbed wire on split chestnut stakes.
+    Wire,
+    /// A gate left open where a path goes through.
+    Gate,
 }
 
 pub struct Boundary {
@@ -705,7 +709,19 @@ fn parcels(
     }
     let mut leaves: Vec<Leaf> = vec![];
     let mut stack = vec![(Vec2::splat(-420.0), Vec2::splat(420.0))];
-    let world = |q: Vec2| centre + u * q.x + v * q.y;
+    // Nobody laid these fields out with a ruler: their edges bend with the ground.
+    let bend = |p: Vec2| {
+        Vec2::new(noise(s ^ 31, p.x / 74.0, p.y / 74.0), noise(s ^ 32, p.x / 74.0, p.y / 74.0)) * 15.0
+            + Vec2::new(noise(s ^ 33, p.x / 23.0, p.y / 23.0), noise(s ^ 34, p.x / 23.0, p.y / 23.0)) * 3.6
+    };
+    let world = |q: Vec2| {
+        let mut p = centre + u * q.x + v * q.y;
+        for _ in 0..5 {
+            let e = q - bend(p);
+            p = centre + u * e.x + v * e.y;
+        }
+        p
+    };
     while let Some((a, b)) = stack.pop() {
         let sz = b - a;
         let c = (a + b) * 0.5;
@@ -731,7 +747,7 @@ fn parcels(
                 }
                 let i = t.h.index(q);
                 sl += t.h.slope(q);
-                good += (t.rock.d[i] < 0.25 && t.scree.d[i] < 0.3 && t.water_dist.d[i] > 3.0 && t.h.slope(q) < 0.36)
+                good += (t.rock.d[i] < 0.25 && t.scree.d[i] < 0.3 && t.water_dist.d[i] > 3.0 && t.h.slope(q) < 0.42)
                     as u8 as f32;
             }
         }
@@ -739,7 +755,7 @@ fn parcels(
         let d = c.length();
         let r = rng.f();
         // Crops went with the last horse: grass, hay and a few old orchards remain.
-        let farm = good > 0.70 && sl < 0.30 - 0.00026 * d && d < 430.0 - 120.0 * r;
+        let farm = good > 0.62 && sl < 0.37 - 0.00026 * d && d < 470.0 - 90.0 * r;
         let kind = if !farm {
             land::WILD
         } else if d < 48.0 {
@@ -766,8 +782,9 @@ fn parcels(
         leaves.push(Leaf { a, b, kind, row: (a_ / PI * 256.0) as u32 as u8 });
     }
     for i in 0..t.h.d.len() {
-        let p = t.h.pos(i) - centre;
-        let q = Vec2::new(p.dot(u), p.dot(v));
+        let w = t.h.pos(i);
+        let p = w - centre;
+        let q = Vec2::new(p.dot(u), p.dot(v)) + bend(w);
         if q.abs().max_element() >= 420.0 {
             continue;
         }
@@ -797,9 +814,11 @@ fn parcels(
                 continue;
             }
             let h = hash2f(s, (p.x * 3.0) as i32, (p.y * 3.0 + d.x * 7.0) as i32);
-            let kind = if h < 0.46 {
+            let kind = if h < 0.26 {
                 Fence::DryWall
-            } else if h < 0.70 {
+            } else if h < 0.60 {
+                Fence::Wire
+            } else if h < 0.66 {
                 Fence::Rails
             } else {
                 Fence::Hedge
@@ -827,6 +846,13 @@ fn parcels(
                 });
                 if clear {
                     bounds.push(Boundary { a: qa, b: qb, kind });
+                } else if kind != Fence::Hedge {
+                    let mid = t.h.index((qa + qb) * 0.5);
+                    let end = |q: Vec2| maps.path.d[t.h.index(q)] > 0.3;
+                    let dry = t.water_dist.d[mid] > 2.0 && maps.parcel[mid][0] != land::VILLAGE;
+                    if maps.path.d[mid] < 0.0 && dry && end(qa) && end(qb) && qa.distance(centre) > 40.0 {
+                        bounds.push(Boundary { a: qa, b: qb, kind: Fence::Gate });
+                    }
                 }
             }
         }
