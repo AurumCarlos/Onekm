@@ -330,3 +330,10 @@ Looked at: river, gravel bar, rill, mill, bridge, hamlet, meadows, causse, whole
 
 Low preset, HD 520, 1080p, standard flight, two runs: 16.8 and 16.6 fps, 1 % low 9.6 and 9.9.
 Internal resolution went from 844x475 to 787x442 to pay for the fuller edges.
+
+## Step 11: life
+
+Portraits of the 13 animal poses. The squirrel's tail stood apart from its body, and the
+woodpecker's head was all red: both fixed. The jay often sits behind the log where it hides its
+acorns, which is where a jay would be. Falling leaves, insects and sounds by place were already
+in; a test checks that every sound scene is audible and never clips.

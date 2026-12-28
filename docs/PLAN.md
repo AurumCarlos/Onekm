@@ -36,7 +36,7 @@ This file is the place to resume from. `[x]` steps are committed.
 - [x] 8. Floor and undergrowth: litter, plants, mosses, fungi, dead wood, rocks
 - [x] 9. Water: river, rills, banks, current, wet pebbles, floating leaves
 - [x] 10. Countryside: meadows, hedges, walls, orchards, hamlet, small heritage
-- [ ] 11. Life: animals, tracks, wind, falling leaves, sounds by place
+- [x] 11. Life: animals, tracks, wind, falling leaves, sounds by place
 - [ ] 12. Defect hunt, docs, tests, README before/after, local tag v0.2.0
 
 ## Targets, counted by `onekm stats`
