@@ -10,21 +10,35 @@ fn leaf_sdf(sp: u32, u: f32, v: f32, r: f32) -> f32 {
         case 2u: { w = pow(sat(1.0 - v), 0.75) * smoothstep(0.0, 0.16, v) * 1.15 + 0.05 * abs(fract(v * 13.0) - 0.5); } // birch
         case 3u: { w = 0.95 * sqrt(sat(1.0 - pow(2.0*v - 1.12, 2.0) * 0.82)) * smoothstep(0.0, 0.06, v) + 0.02 * abs(sin(v * 44.0)); }      // alder, round
         case 4u: { w = 0.9 * pow(sin(PI * v), 0.9); }                                                            // willow
-        case 5u: { w = 0.95 * pow(sin(PI * pow(v, 0.9)), 0.62) + 0.03 * abs(fract(v * 17.0) - 0.5); }            // apple
+        case 5u: { w = 0.95 * pow(sin(PI * pow(v, 0.9)), 0.62) + 0.03 * abs(fract(v * 17.0) - 0.5); }            // apple, cherry
         case 8u: { w = pow(sin(PI * pow(v, 0.7)), 0.7) + 0.09 * abs(fract(v * 10.0) - 0.5) - 0.02; }             // hazel
         case 9u: { w = 0.9 * pow(sin(PI * v), 0.7); }
+        case 10u: { w = 0.84 * pow(sin(PI * pow(v, 0.92)), 0.62) + 0.20 * pow(fract(v * 17.0), 2.0) * smoothstep(0.05, 0.2, v) * smoothstep(1.0, 0.9, v); } // chestnut, bristle teeth
+        case 11u: { w = 0.74 * pow(sin(PI * v), 0.6) + 0.34 * pow(abs(cos(v * 17.0 + 0.6)), 3.0) * smoothstep(0.02, 0.1, v) * smoothstep(1.0, 0.92, v); }    // holly, spines
+        case 12u: { w = 0.95 * pow(sin(PI * pow(v, 1.1)), 0.55); }                                               // box
+        case 13u: { // three blunt lobes
+            let mid = 0.46 * sqrt(sat(1.0 - pow((v - 0.66) / 0.34, 2.0))); let out = smoothstep(0.02, 0.12, v) * sat(1.0 - abs(v - 0.44) * 2.6) * 1.25;
+            w = max(mid, min(out, 1.0)); if (x > mid && v > 0.44 + 0.22 * (1.0 - x)) { w = mid; }
+        }
+        case 14u: { w = 0.92 * pow(sin(PI * pow(v, 0.95)), 0.8) + 0.03 * abs(fract(v * 15.0) - 0.5); }           // ash, walnut leaflet
+        case 15u: { w = (0.30 + 0.70 * smoothstep(0.05, 0.40, v)) * sqrt(sat(1.0 - pow(v, 4.0))) * (0.66 + 0.34 * cos(v * 21.0 + 0.8)) * smoothstep(0.0, 0.06, v); } // hawthorn
+        case 16u: { w = max(sat(1.0 - abs(v - 0.30) * 2.6) * 1.0 * smoothstep(0.0, 0.08, v), 0.62 * sat((1.0 - v) * 1.6) * smoothstep(0.1, 0.3, v)); } // ivy
+        case 18u: { w = 1.05 * pow(v, 0.75) * sqrt(sat(1.0 - pow(v, 7.0))); if (v > 0.80 && x < (v - 0.80) * 1.7) { return 1.0; } } // notched leaflet
+        case 19u: { w = 0.98 * pow(sat(1.0 - v), 0.62) * smoothstep(-0.02, 0.13, v) + 0.03 * abs(fract(v * 9.0) - 0.5); if (v < 0.10 && x < 0.16) { return 1.0; } } // heart
+        case 20u: { w = smoothstep(0.0, 0.03, v) * (1.0 - 0.10 * v) * sqrt(sat((1.0 - v) * 5.0)); }              // strap
+        case 21u: { let q = fract(v * 12.0 - x * 0.35) * 2.0 - 1.0; w = pow(sat(1.0 - v * 0.96), 0.55) * smoothstep(0.0, 0.04, v) * (0.22 + 0.76 * sqrt(sat(1.0 - q * q))); } // pinna cut in lobes
+        case 22u: { w = (0.22 + 0.78 * smoothstep(0.1, 0.8, v)) * sqrt(sat((1.0 - v) * 3.5)) * (0.34 + 0.72 * fract(-v * 6.5 + 0.3)); }     // dandelion
+        case 23u: { let q = abs(fract(v * 11.0 - x * 0.6) - 0.5); let k = abs(fract(x * 6.0 + v * 3.0) - 0.5); w = select(0.05, 0.95 * sqrt(sat(sin(PI * pow(v, 0.8)))), q < 0.20 + 0.16 * step(0.25, k)); } // finely cut
+        case 24u: { w = 0.97 * sqrt(sat(1.0 - pow(2.0 * v - 1.0, 2.0))) + 0.04 * sin(v * 40.0) * sin(PI * v); }  // round, crenate
+        case 26u: { w = (0.25 + 0.75 * pow(abs(fract(v * 5.5) * 2.0 - 1.0), 1.6)) * sqrt(sat((1.0 - v) * 3.0)) * smoothstep(0.0, 0.08, v); } // spiny lobes
+        case 17u: { w = (0.42 + 0.58 * smoothstep(0.0, 0.6, v)) * sqrt(sat(1.0 - pow(v, 5.0))) * (0.78 + 0.22 * cos(v * 27.0 + r)) * smoothstep(0.0, 0.05, v); } // downy oak
         default: { w = 1.0; }
     }
     return x - w;
 }
-// Conifer sprig: a stem with rows of needles. Same convention.
-fn sprig_sdf(u: f32, v: f32, r: f32, n: f32) -> f32 {
+// A fan of needles standing on a shoot: u along it, v outward.
+fn needle_sdf(u: f32, v: f32, r: f32, n: f32) -> f32 {
     if (v < 0.0 || v > 1.0) { return 1.0; }
-    let x = abs(u);
-    let side = select(0.5, 0.0, u > 0.0);
-    let vv = v - x * 0.13;
-    let k = fract(vv * n + side) - 0.5;
-    let len = 0.98 * smoothstep(1.08, 0.7, v) * smoothstep(-0.08, 0.1, v) * (0.85 + 0.15 * sin(floor(vv * n + side) * 7.7 + r));
-    let needle = max(abs(k) - (0.23 + 0.12 * smoothstep(20.0, 6.0, n)) * (1.0 - 0.6 * x), x - len);
-    return min(needle, x - 0.07);
+    let k = (u * 0.5 + 0.5 - v * 0.28) * n + r; let i = floor(k); let h = fract(sin(i * 12.99 + r) * 43.7);
+    return abs(fract(k) - 0.35 - 0.3 * h) - (0.22 - 0.13 * v) * step(v, 0.72 + 0.28 * h);
 }

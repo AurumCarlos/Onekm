@@ -40,7 +40,11 @@ struct Tree {
     yaw: f32, seed: u32,
     variant: u32, // first leaf of the variant
     lod: f32,     // leaves kept
-    grow: f32, a: f32, b: f32, c: f32,
+    grow: f32, sp: f32, tall: f32, reach: f32,
+    wide: f32,    // horizontal scale; `scale` is the vertical one
+    phase: f32,   // how far into autumn this one is, 0..1
+    lean: vec2f, slope: vec2f,
+    lying: f32, pad: f32,
 }
 
 @group(0) @binding(0) var<uniform> g: Globals;

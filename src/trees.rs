@@ -1,29 +1,82 @@
-//! Tree growth. Broadleaves compete for space (space colonisation), conifers grow whorl
-//! by whorl. Branch radii follow the pipe model, so every fork carries what is above it.
+//! Tree growth. A tree is described by a `Spec`: species, form, size, crown among its
+//! neighbours. Broadleaves fill that crown by competing for space (space colonisation),
+//! conifers grow whorl by whorl. Radii follow the pipe model, tuned to the trunk asked for.
+//!
+//! The same function grows the shared library, seen from afar, and one unique tree for each
+//! individual close to the eye.
 
+use crate::flora::{self, Kind, WOODS};
 use crate::shapes::{half2, oct, oct16};
 use crate::util::*;
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;
+use std::f32::consts::TAU;
 
-pub const SPECIES: usize = 9;
-pub const VARIANTS: usize = 5;
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[repr(u8)]
+pub enum Form {
+    /// Grown among neighbours: tall bole, narrow crown.
+    Forest,
+    /// Grown in the open: short bole, wide crown.
+    Open,
+    /// Several stems from one stool, cut long ago.
+    Coppice,
+    /// Very old: huge short bole, hollow, dead limbs.
+    Veteran,
+    Sapling,
+    /// Dead, standing, losing its limbs.
+    Snag,
+    /// Blown over, with its root plate.
+    Fallen,
+    Stump,
+    /// Bush branching from the ground.
+    Bush,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Spec {
+    pub species: usize,
+    pub form: Form,
+    pub height: f32,
+    pub radius: f32,
+    /// Trunk radius at breast height.
+    pub bole: f32,
+    /// Height of the lowest living branch.
+    pub base: f32,
+    /// Crown reach by octant, relative to `radius`.
+    pub sides: [f32; 8],
+    /// Finer bark, roots and branch ends.
+    pub fine: bool,
+    pub seed: u64,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct WoodVertex {
     pub p: [f32; 3],
     pub n: [i16; 2],
-    /// Metres along the branch, turns around it, radius, flexibility.
+    /// Metres along the branch, turns around it plus 2 x tissue, radius, flexibility.
     pub uv: [f32; 4],
     pub sp: [u16; 2],
+}
+
+/// Tissue of a chain, told apart by the shader.
+#[derive(Clone, Copy, PartialEq)]
+enum Tissue {
+    Bark = 0,
+    /// Broken or sawn wood.
+    Wood = 1,
+    /// Soil held by a root plate.
+    Soil = 2,
 }
 
 #[derive(Clone, Default)]
 pub struct Variant {
     pub species: u32,
+    pub form: u8,
     pub height: f32,
     pub radius: f32,
+    pub bole: f32,
     pub base_vertex: i32,
     pub first_index: u32,
     /// (thinnest radius included, index count), coarse to fine.
@@ -36,58 +89,40 @@ pub struct Variant {
 pub struct Library {
     pub verts: Vec<WoodVertex>,
     pub idx: Vec<u32>,
+    /// Shoots: base, length, direction, facing. Each carries `SHOOT` leaves drawn by the shader.
     pub leaves: Vec<[u32; 4]>,
     pub variants: Vec<Variant>,
+    /// First variant of each species.
+    pub first: Vec<usize>,
 }
 
-struct Leaf {
+/// Leaves per shoot, as in `trees.wgsl`.
+pub const SHOOT: f32 = 8.0;
+
+/// What one tree gives to the GPU.
+pub struct Mesh {
+    pub var: Variant,
+    pub verts: Vec<WoodVertex>,
+    pub idx: Vec<u32>,
+    pub leaves: Vec<[u32; 4]>,
+}
+
+struct Shoot {
     p: Vec3,
     axis: Vec3,
     n: Vec3,
     size: f32,
 }
-
+struct Chain {
+    pts: Vec<(Vec3, f32)>,
+    tissue: Tissue,
+    /// Closed by a cap of bare wood.
+    cap: bool,
+}
+#[derive(Default)]
 struct Grown {
-    chains: Vec<Vec<(Vec3, f32)>>,
-    leaves: Vec<Leaf>,
-}
-
-struct Habit {
-    h: f32,
-    crown_base: f32,
-    crown_r: f32,
-    /// Height of the widest point inside the crown, 0..1.
-    belly: f32,
-    points: usize,
-    step: f32,
-    leaf: f32,
-    per_twig: usize,
-    droop: f32,
-    trunks: usize,
-}
-
-fn habit(sp: usize) -> Habit {
-    let h = |h, crown_base, crown_r, belly, points, step, leaf, per_twig, droop, trunks| Habit {
-        h,
-        crown_base,
-        crown_r,
-        belly,
-        points,
-        step,
-        leaf,
-        per_twig,
-        droop,
-        trunks,
-    };
-    match sp {
-        0 => h(21.0, 0.26, 5.6, 0.40, 2100, 0.34, 0.110, 14, 0.02, 1),
-        1 => h(17.0, 0.24, 6.4, 0.50, 2000, 0.34, 0.130, 12, 0.0, 1),
-        2 => h(15.5, 0.28, 2.9, 0.38, 1300, 0.29, 0.075, 14, 0.16, 1),
-        3 => h(14.0, 0.18, 3.1, 0.42, 1300, 0.29, 0.095, 12, 0.0, 2),
-        4 => h(9.5, 0.20, 4.2, 0.55, 1300, 0.27, 0.120, 16, 0.14, 1),
-        5 => h(4.9, 0.30, 2.4, 0.45, 800, 0.17, 0.082, 11, 0.05, 1),
-        _ => h(4.3, 0.04, 2.3, 0.55, 700, 0.17, 0.092, 9, 0.02, 6),
-    }
+    chains: Vec<Chain>,
+    leaves: Vec<Shoot>,
 }
 
 fn any_perp(d: Vec3) -> Vec3 {
@@ -102,364 +137,667 @@ fn unit(rng: &mut Rng) -> Vec3 {
         }
     }
 }
+fn flat(a: f32) -> Vec3 {
+    Vec3::new(cos(a), 0.0, sin(a))
+}
 
-fn broadleaf(sp: usize, rng: &mut Rng) -> Grown {
-    let hb = habit(sp);
-    let h = hb.h * rng.range(0.82, 1.12);
-    let r = hb.crown_r * rng.range(0.85, 1.15);
-    let base = hb.crown_base * h;
-    // Lobes make the outline of the crown uneven, as neighbours and storms would.
-    let lobes: Vec<(Vec3, f32)> = (0..7).map(|_| (unit(rng), rng.range(-0.30, 0.22))).collect();
+/// Attractors binned so that a new node only talks to its surroundings.
+struct Cloud {
+    cell: f32,
+    lo: Vec3,
+    n: [usize; 3],
+    bins: Vec<Vec<u32>>,
+}
+impl Cloud {
+    fn new(p: &[Vec3], cell: f32) -> Cloud {
+        let (mut lo, mut hi) = (Vec3::splat(1e9), Vec3::splat(-1e9));
+        for q in p {
+            lo = lo.min(*q);
+            hi = hi.max(*q);
+        }
+        let d = ((hi - lo) / cell).max(Vec3::ZERO);
+        let n = [d.x as usize + 1, d.y as usize + 1, d.z as usize + 1];
+        let mut c = Cloud { cell, lo, n, bins: vec![vec![]; n[0] * n[1] * n[2]] };
+        for (k, q) in p.iter().enumerate() {
+            let i = c.at(*q);
+            let id = (i[2] as usize * n[1] + i[1] as usize) * n[0] + i[0] as usize;
+            c.bins[id].push(k as u32);
+        }
+        c
+    }
+    fn at(&self, q: Vec3) -> [i32; 3] {
+        let d = ((q - self.lo) / self.cell).floor();
+        [d.x as i32, d.y as i32, d.z as i32]
+    }
+    fn each(&self, q: Vec3, mut f: impl FnMut(usize)) {
+        let c = self.at(q);
+        for z in (c[2] - 1).max(0)..=(c[2] + 1).min(self.n[2] as i32 - 1) {
+            for y in (c[1] - 1).max(0)..=(c[1] + 1).min(self.n[1] as i32 - 1) {
+                for x in (c[0] - 1).max(0)..=(c[0] + 1).min(self.n[0] as i32 - 1) {
+                    for k in &self.bins[(z as usize * self.n[1] + y as usize) * self.n[0] + x as usize] {
+                        f(*k as usize);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Reach of the crown toward `a`, smooth between octants.
+fn side(s: &Spec, a: f32) -> f32 {
+    let t = (a / TAU).rem_euclid(1.0) * 8.0;
+    let (i, f) = (t as usize % 8, t.fract());
+    lerp(s.sides[i], s.sides[(i + 1) % 8], f * f * (3.0 - 2.0 * f))
+}
+
+struct Nodes {
+    p: Vec<Vec3>,
+    parent: Vec<usize>,
+}
+
+fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
+    let w = &WOODS[s.species];
+    let (h, r) = (s.height, s.radius);
+    let base = s.base.min(h * 0.85);
+    let dead = matches!(s.form, Form::Snag | Form::Fallen);
+    let step = (0.10 + 0.0115 * h).min(0.36) * if s.form == Form::Bush { 0.85 } else { 1.0 };
+    // Storms, shade and old wounds make the outline uneven.
+    let lobes: Vec<(Vec3, f32)> = (0..9).map(|_| (unit(rng), rng.range(-0.42, 0.24))).collect();
+    let volume = 2.0 * r * r * (h - base);
+    let full = (volume / (step * step * step * 9.0)).clamp(120.0, if s.fine { 3600.0 } else { 2000.0 });
+    let want = (full * if dead { 0.22 } else { 1.0 }) as usize;
     let mut attract = vec![];
-    while attract.len() < hb.points {
+    let belly = if s.form == Form::Open { 0.42 } else { w.belly };
+    let mut tries = 0;
+    while attract.len() < want && tries < want * 60 {
+        tries += 1;
         let t = rng.f();
-        let p2 = Vec2::new(rng.signed(), rng.signed());
-        let prof = if t < hb.belly {
-            (sat(t / hb.belly) * 0.93 + 0.07).powf(0.5)
+        let p2 = Vec2::new(rng.signed(), rng.signed()) * 1.25;
+        let prof = if t < belly {
+            (sat(t / belly) * 0.90 + 0.10).powf(0.6)
         } else {
-            (1.0 - ((t - hb.belly) / (1.0 - hb.belly)).powi(2)).max(0.0).sqrt()
+            (1.0 - ((t - belly) / (1.0 - belly)).powi(2)).max(0.0).sqrt()
         };
         let d = Vec3::new(p2.x, (t - 0.5) * 1.6, p2.y).normalize_or_zero();
-        let lob: f32 = 1.0 + lobes.iter().map(|(l, a)| a * d.dot(*l).max(0.0).powi(3)).sum::<f32>();
-        let rad = prof * lob;
+        let lob: f32 = 1.0 + lobes.iter().map(|(l, a)| a * d.dot(*l).max(0.0).powi(4)).sum::<f32>();
+        let rad = prof * lob * side(s, atan2(p2.y, p2.x));
         let q = p2.length();
         // Light keeps the shell denser than the core.
-        if q > rad || rng.f() > 0.35 + 0.65 * (q / rad.max(0.01)).powi(2).max(t * t) {
+        if q > rad || rng.f() > 0.22 + 0.78 * (q / rad.max(0.01)).powi(2).max(t * t) {
             continue;
         }
         attract.push(Vec3::new(p2.x * r, base + t * (h - base), p2.y * r));
     }
-    let mut node: Vec<Vec3> = vec![];
-    let mut parent: Vec<usize> = vec![];
-    let step = hb.step;
-    for _ in 0..hb.trunks {
-        let mut p = if hb.trunks == 1 { Vec3::ZERO } else { Vec3::new(rng.signed(), 0.0, rng.signed()) * 0.22 };
-        let mut d =
-            if hb.trunks == 1 { Vec3::Y } else { (Vec3::Y + 0.35 * unit(rng) * Vec3::new(1.0, 0.0, 1.0)).normalize() };
+    let mut g = Nodes { p: vec![], parent: vec![] };
+    // Stems. Their wandering is slow bends, never a zigzag.
+    let stems = match s.form {
+        Form::Coppice => 3 + rng.below(5),
+        Form::Bush if w.apical < 0.1 => 5 + rng.below(6),
+        Form::Bush => 1 + rng.below(3),
+        _ => 1,
+    };
+    let stool = if s.form == Form::Coppice { 0.24 + 0.05 * stems as f32 + 0.8 * s.bole } else { 0.03 * h };
+    let turn = rng.f() * TAU;
+    for k in 0..stems {
+        let out = flat(turn + (k as f32 + 0.35 * rng.signed()) / stems as f32 * TAU);
+        let tilt = if stems == 1 { 0.0 } else { rng.range(0.10, 0.42) };
+        let mut p = if stems == 1 { Vec3::ZERO } else { out * stool * rng.range(0.5, 1.0) };
+        let lead = if s.form == Form::Veteran { 0.05 } else { w.apical };
+        let top = match s.form {
+            Form::Bush => h * rng.range(0.35, 0.75),
+            Form::Coppice => lerp(base, h, 0.55 * lead) * rng.range(0.85, 1.05),
+            _ => lerp(base * 1.05, h * 0.97, if s.form == Form::Open { lead * 0.6 } else { lead }),
+        };
+        let mut d = (Vec3::Y + out * tilt).normalize();
+        let (f1, f2) = (rng.range(0.5, 1.1), rng.range(1.3, 2.6));
+        let ph = [rng.f() * TAU, rng.f() * TAU, rng.f() * TAU, rng.f() * TAU];
+        let bend = w.wiggle * if s.form == Form::Sapling { 0.7 } else { 1.0 };
         let mut par = usize::MAX;
-        let top = if hb.trunks == 1 { base + 0.22 * (h - base) } else { h * rng.range(0.4, 0.7) };
         while p.y < top {
-            node.push(p);
-            parent.push(par);
-            par = node.len() - 1;
-            d = (d + 0.07 * unit(rng) + 0.05 * Vec3::Y).normalize();
+            g.p.push(p);
+            g.parent.push(par);
+            par = g.p.len() - 1;
+            let y = p.y;
+            let sway = Vec3::new(sin(y * f1 + ph[0]) + 0.5 * sin(y * f2 + ph[1]), 0.0, sin(y * f1 * 0.9 + ph[2]) + 0.5 * sin(y * f2 + ph[3]));
+            // Stems lean out of the stool, then seek the light above.
+            let want = (Vec3::Y + sway * bend * 0.55 + out * tilt * exp(-y / (0.3 * h))).normalize();
+            d = d.lerp(want, 0.35).normalize();
             p += d * step;
         }
     }
-    let (reach, kill) = (step * 11.0, step * 2.0);
-    let mut near: Vec<(f32, usize)> = attract
-        .iter()
-        .map(|a| {
-            node.iter()
-                .enumerate()
-                .map(|(i, n)| (n.distance_squared(*a), i))
-                .min_by(|x, y| x.0.total_cmp(&y.0))
-                .unwrap()
-        })
-        .collect();
+    let reach = step * 9.0;
+    let kill = step * 1.9;
+    let cloud = Cloud::new(&attract, reach);
+    let mut near = vec![(f32::MAX, 0usize); attract.len()];
     let mut alive = vec![true; attract.len()];
-    for _ in 0..130 {
+    // Attractors out of reach of any stem still pull its nearest node.
+    let mut far = true;
+    let update = |near: &mut [(f32, usize)], alive: &mut [bool], p: Vec3, i: usize| {
+        cloud.each(p, |k| {
+            if alive[k] {
+                let d = p.distance_squared(attract[k]);
+                if d < near[k].0 {
+                    near[k] = (d, i);
+                    alive[k] = d > kill * kill;
+                }
+            }
+        });
+    };
+    for i in 0..g.p.len() {
+        update(&mut near, &mut alive, g.p[i], i);
+    }
+    let rise = 0.10 - w.droop;
+    for _ in 0..150 {
         let mut pull: std::collections::BTreeMap<usize, Vec3> = Default::default();
         for (k, a) in attract.iter().enumerate() {
             if alive[k] && near[k].0 < reach * reach {
-                *pull.entry(near[k].1).or_insert(Vec3::ZERO) += (*a - node[near[k].1]).normalize_or_zero();
+                *pull.entry(near[k].1).or_insert(Vec3::ZERO) += (*a - g.p[near[k].1]).normalize_or_zero();
             }
         }
         if pull.is_empty() {
-            break;
+            if !far || attract.is_empty() {
+                break;
+            }
+            far = false;
+            let c = attract.iter().sum::<Vec3>() / attract.len() as f32;
+            let i = (0..g.p.len()).min_by(|a, b| g.p[*a].distance(c).total_cmp(&g.p[*b].distance(c))).unwrap_or(0);
+            pull.insert(i, (c - g.p.get(i).copied().unwrap_or(Vec3::ZERO)).normalize_or(Vec3::Y));
         }
-        let first = node.len();
+        let first = g.p.len();
         for (i, d) in pull {
-            let along = if parent[i] == usize::MAX { Vec3::Y } else { (node[i] - node[parent[i]]).normalize() };
-            let d = (d.normalize_or_zero() + 0.45 * along + 0.16 * unit(rng) + Vec3::Y * (0.10 - hb.droop)).normalize();
-            let q = node[i] + d * step;
+            let along = if g.parent[i] == usize::MAX { Vec3::Y } else { (g.p[i] - g.p[g.parent[i]]).normalize_or_zero() };
+            let d = (d.normalize_or_zero() + 0.50 * along + (0.10 + 0.6 * w.wiggle) * unit(rng) + Vec3::Y * rise)
+                .normalize_or(Vec3::Y);
+            let q = g.p[i] + d * step;
             // Two attractors in balance would grow the same twig again and again.
-            if node[first..].iter().any(|n| n.distance_squared(q) < step * step * 0.09) {
+            if g.p[first..].iter().any(|n| n.distance_squared(q) < step * step * 0.09) {
                 continue;
             }
-            node.push(q);
-            parent.push(i);
+            g.p.push(q);
+            g.parent.push(i);
         }
-        if node.len() == first {
+        if g.p.len() == first {
             break;
         }
-        for (k, a) in attract.iter().enumerate() {
-            if !alive[k] {
-                continue;
-            }
-            for (i, n) in node.iter().enumerate().skip(first) {
-                let d = n.distance_squared(*a);
-                if d < near[k].0 {
-                    near[k] = (d, i);
-                }
-            }
-            alive[k] = near[k].0 > kill * kill;
+        for i in first..g.p.len() {
+            update(&mut near, &mut alive, g.p[i], i);
         }
     }
-    finish(node, parent, rng, hb.leaf, hb.per_twig, h, hb.droop)
+    let mut out = finish(g, s, rng);
+    if !dead && s.form != Form::Bush && s.form != Form::Sapling {
+        // Limbs killed by the shade below the living crown.
+        let trunk: Vec<(Vec3, f32)> = out.chains[0].pts.clone();
+        for _ in 0..(base * 0.8) as usize {
+            let y = rng.range(0.35, 1.0) * base;
+            let Some((p, tr)) = trunk.iter().find(|q| q.0.y > y).copied() else { continue };
+            let d = (flat(rng.f() * TAU) + Vec3::Y * rng.range(-0.1, 0.5)).normalize();
+            let l = rng.range(0.12, 1.3);
+            let br = (0.02 * l + 0.006).min(tr * 0.5);
+            out.chains.push(Chain {
+                pts: vec![
+                    (p, br * 1.2),
+                    (p + d * (tr + l * 0.45) + unit(rng) * 0.05 * l, br),
+                    (p + d * (tr + l) + unit(rng) * 0.16 * l - Vec3::Y * 0.08 * l, br * 0.45),
+                ],
+                tissue: Tissue::Bark,
+                cap: true,
+            });
+        }
+    }
+    out
 }
 
-/// Radii, smoothing, chains, twigs and leaves from a bare node graph.
-fn finish(
-    mut node: Vec<Vec3>,
-    parent: Vec<usize>,
-    rng: &mut Rng,
-    leaf: f32,
-    per_twig: usize,
-    h: f32,
-    droop: f32,
-) -> Grown {
-    let n = node.len();
-    let mut area = vec![0.0f32; n];
+/// Radii, smoothing, chains and leafy shoots from a bare node graph.
+fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
+    let w = &WOODS[s.species];
+    let n = g.p.len();
+    let dead = matches!(s.form, Form::Snag | Form::Fallen);
+    let mut tips = vec![0.0f32; n];
     let mut kids: Vec<Vec<usize>> = vec![vec![]; n];
     for i in (0..n).rev() {
         if kids[i].is_empty() {
-            area[i] = pow(0.0065, 2.35);
+            tips[i] = 1.0;
         }
-        if parent[i] != usize::MAX {
-            area[parent[i]] += area[i];
-            kids[parent[i]].push(i);
+        let p = g.parent[i];
+        if p != usize::MAX {
+            tips[p] += tips[i];
+            kids[p].push(i);
         }
     }
-    let radius: Vec<f32> = area.iter().map(|a| pow(*a, 1.0 / 2.35) * lerp(0.9, 1.25, sat(h / 20.0))).collect();
+    // Exponent of the pipe model that gives the trunk its real girth.
+    let tip = 0.0042f32;
+    let most = (0..n).filter(|&i| g.parent[i] == usize::MAX).map(|i| tips[i]).fold(1.0, f32::max);
+    let e = (ln(s.bole.max(tip * 1.5) / tip) / ln(most.max(3.0))).clamp(0.25, 0.95);
+    let radius: Vec<f32> = tips.iter().map(|a| tip * pow(*a, e)).collect();
+    let main = |i: usize, kids: &[Vec<usize>]| -> Option<usize> {
+        kids[i].iter().copied().max_by(|a, b| radius[*a].total_cmp(&radius[*b]).then(b.cmp(a)))
+    };
     for _ in 0..2 {
-        let c = node.clone();
+        let c = g.p.clone();
         for i in 0..n {
-            if parent[i] != usize::MAX && !kids[i].is_empty() {
-                let k = *kids[i].iter().max_by(|a, b| radius[**a].total_cmp(&radius[**b]).then(b.cmp(a))).unwrap();
-                node[i] = c[i] * 0.5 + (c[parent[i]] + c[k]) * 0.25;
+            if g.parent[i] != usize::MAX
+                && let Some(k) = main(i, &kids)
+            {
+                g.p[i] = c[i] * 0.5 + (c[g.parent[i]] + c[k]) * 0.25;
             }
         }
     }
-    let mut chains = vec![];
-    let mut leaves = vec![];
-    let mut starts: Vec<usize> = (0..n).filter(|&i| parent[i] == usize::MAX).collect();
-    while let Some(s) = starts.pop() {
+    let node = &g.p;
+    // Dead crowns lose their fine wood first; a storm takes the top.
+    let snap = if dead { s.height * rng.range(0.45, 0.95) } else { f32::MAX };
+    let keep = if dead { 0.016 } else { 0.0 };
+    let mut out = Grown::default();
+    let mut starts: Vec<usize> = (0..n).rev().filter(|&i| g.parent[i] == usize::MAX).collect();
+    let mut trunk = true;
+    while let Some(k0) = starts.pop() {
         let mut c = vec![];
-        if parent[s] != usize::MAX {
-            c.push((node[parent[s]], radius[s].min(radius[parent[s]] * 0.8)));
+        let from = g.parent[k0];
+        if from != usize::MAX {
+            c.push((node[from], radius[k0].min(radius[from] * 0.8)));
         }
-        let mut i = s;
+        let mut i = k0;
+        let mut broken = false;
         loop {
-            // Root flare.
-            let flare = if radius[s] > 0.06 { 1.0 + 0.75 * exp(-node[i].y / 0.32) } else { 1.0 };
-            c.push((node[i], radius[i] * flare));
-            let Some(&k) = kids[i].iter().max_by(|a, b| radius[**a].total_cmp(&radius[**b]).then(b.cmp(a))) else {
+            if radius[i] < keep || node[i].y > snap || (dead && !trunk && c.len() > 2 && rng.chance(0.10)) {
+                broken = true;
                 break;
-            };
+            }
+            c.push((node[i], radius[i]));
+            let Some(k) = main(i, &kids) else { break };
             starts.extend(kids[i].iter().filter(|&&x| x != k));
             i = k;
         }
         if c.len() > 1 {
-            chains.push(c);
+            // The first chain is a stem: it carries the flare of the foot.
+            out.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: broken });
+        }
+        trunk = false;
+    }
+    if dead || s.form == Form::Stump {
+        return out;
+    }
+    // Shoots on everything thin enough, as many as the leaf area asks for.
+    let ends: Vec<usize> = (0..n)
+        .filter(|&i| g.parent[i] != usize::MAX && radius[i] < 0.019 && node[i].y > 0.05 * s.height)
+        .collect();
+    if ends.is_empty() {
+        return out;
+    }
+    let one = w.leaf * w.leaf * w.aspect * 0.68;
+    let crown = 0.8 * std::f32::consts::PI * s.radius * s.radius;
+    let cap = if s.fine { 16_000.0 } else { 7_000.0 };
+    let area = w.lai * crown * if s.form == Form::Veteran { 0.6 } else { 1.0 };
+    let shoots = (area / (one * SHOOT)).clamp(40.0, cap);
+    let each = shoots / ends.len() as f32;
+    // A shoot is as long as its leaves need, and never a bare stick.
+    let long = w.shoot();
+    // When there are fewer shoots than leaves should fill, each one is a little larger.
+    let grow = pow(area / (one * SHOOT) / shoots, 0.5).clamp(1.0, 2.2);
+    let centre = Vec3::new(0.0, s.base + 0.45 * (s.height - s.base), 0.0);
+    for &i in &ends {
+        let from = g.parent[i];
+        let along = (node[i] - node[from]).normalize_or_zero();
+        let m = each * if kids[i].is_empty() { 1.6 } else { 0.8 };
+        let m = m as usize + rng.chance(m.fract()) as usize;
+        for _ in 0..m {
+            let away = (node[i] - centre).normalize_or_zero();
+            let d = (along * 0.8 + 0.85 * unit(rng) + 0.45 * away + Vec3::Y * (0.18 - 1.8 * w.droop)).normalize_or(along);
+            let p = node[from].lerp(node[i], rng.f()) + unit(rng) * 0.02;
+            let up = (Vec3::Y * 1.2 + 0.45 * unit(rng) + 0.4 * away).normalize();
+            let nn = (up - d * up.dot(d)).normalize_or(any_perp(d));
+            out.leaves.push(Shoot { p, axis: d, n: nn, size: long * grow * rng.range(0.75, 1.25) });
         }
     }
-    // Leafy twigs on everything thin enough.
-    let centre = node.iter().sum::<Vec3>() / n as f32;
-    for i in 0..n {
-        if parent[i] == usize::MAX || radius[i] > 0.024 || node[i].y < h * 0.06 {
-            continue;
-        }
-        let along = (node[i] - node[parent[i]]).normalize_or_zero();
-        let count = if kids[i].is_empty() { 4 } else { 2 };
-        for _ in 0..count {
-            let out = (node[i] - centre).normalize_or_zero();
-            let mut d = (along * 0.8 + 0.9 * unit(rng) + 0.5 * out + Vec3::Y * (0.12 - 1.6 * droop)).normalize();
-            let len = leaf * rng.range(3.2, 6.0);
-            let mut p = node[parent[i]].lerp(node[i], rng.f());
-            let mut c = vec![(p, 0.0034)];
-            let m = 4;
-            for j in 1..=m {
-                d = (d + 0.16 * unit(rng) - Vec3::Y * droop * 0.9).normalize();
-                p += d * len / m as f32;
-                c.push((p, 0.0034 - 0.0022 * j as f32 / m as f32));
-            }
-            for j in 0..per_twig {
-                let t = (j as f32 + 0.6) / per_twig as f32 * m as f32;
-                let (a, f) = ((t as usize).min(m - 1), t.fract());
-                let q = c[a].0.lerp(c[a + 1].0, f);
-                let side = any_perp(d);
-                let up = (Vec3::Y * 1.15 + 0.55 * unit(rng) + 0.35 * out).normalize();
-                let s = if j % 2 == 0 { 1.0 } else { -1.0 };
-                let ax = (d * 0.75 + side * s * 0.9 - Vec3::Y * (0.12 + droop * 2.0) + 0.35 * unit(rng)).normalize();
-                let nn = (up - ax * up.dot(ax)).normalize_or_zero();
-                leaves.push(Leaf { p: q, axis: ax, n: nn, size: leaf * rng.range(0.70, 1.18) });
-            }
-            chains.push(c);
-        }
-    }
-    Grown { chains, leaves }
+    out
 }
 
-fn conifer(sp: usize, rng: &mut Rng) -> Grown {
-    let pine = sp == 7;
-    let h = if pine { rng.range(14.0, 20.0) } else { rng.range(17.0, 27.0) };
-    let reach = if pine { rng.range(2.8, 3.8) } else { rng.range(2.9, 3.9) };
-    let r0 = h * if pine { 0.0125 } else { 0.0115 };
-    let mut chains = vec![];
-    let mut leaves = vec![];
-    let bend = [rng.signed() * 0.10, rng.signed() * 0.10];
+fn conifer(s: &Spec, rng: &mut Rng) -> Grown {
+    let w = &WOODS[s.species];
+    let pine = s.species == flora::PINE;
+    let h = s.height;
+    let dead = matches!(s.form, Form::Snag | Form::Fallen);
+    let snap = if dead { h * rng.range(0.5, 0.95) } else { h };
+    let mut out = Grown::default();
+    let bend = [rng.signed(), rng.signed(), rng.f() * TAU];
     let at = |y: f32| {
         let t = y / h;
-        Vec3::new(
-            bend[0] * h * 0.25 * t * t + if pine { 0.18 * sin(y * 0.7 + bend[0] * 40.0) } else { 0.0 },
-            y,
-            bend[1] * h * 0.25 * t * t,
-        )
+        let wob = w.wiggle * h * 0.05;
+        Vec3::new(bend[0] * wob * t * t * 3.0 + wob * 0.5 * sin(y * 0.6 + bend[2]), y, bend[1] * wob * t * t * 3.0)
+            - Vec3::X * wob * 0.5 * sin(bend[2])
     };
-    let trunk_r = |y: f32| r0 * pow(1.0 - y / h * 0.985, 0.85) * (1.0 + 0.75 * exp(-y / 0.35));
-    chains.push(
-        (0..=44)
-            .map(|k| {
-                let y = h * pow(k as f32 / 44.0, 1.25);
-                (at(y), trunk_r(y))
-            })
-            .collect::<Vec<_>>(),
-    );
-    let crown = if pine { h * rng.range(0.42, 0.58) } else { h * rng.range(0.06, 0.16) };
-    let mut y = crown;
+    let trunk_r = |y: f32| s.bole * 1.06 * pow((1.0 - y / h).max(0.0), 0.80) + 0.004;
+    let rows = 40;
+    out.chains.push(Chain {
+        pts: (0..=rows).map(|k| snap * pow(k as f32 / rows as f32, 1.2)).map(|y| (at(y), trunk_r(y))).collect(),
+        tissue: Tissue::Bark,
+        cap: dead,
+    });
+    let crown = s.base;
+    let mut y = crown * 0.55;
     let mut turn = rng.f() * 6.0;
-    while y < h - 0.25 {
+    // One whorl a year, closer together where the tree grows slowly.
+    let gap = (h * 0.034).clamp(0.14, if pine { 0.62 } else { 0.52 });
+    while y < snap - 0.12 {
         let t = (y - crown) / (h - crown);
-        let prof = if pine {
+        let alive = t > 0.0 && !dead;
+        let prof = if t < 0.0 {
+            0.45
+        } else if pine {
             (1.0 - t * t).max(0.0).sqrt() * smooth(-0.35, 0.3, t)
         } else {
-            pow(1.0 - t, 0.82) * smooth(-0.30, 0.10, t)
+            pow(1.0 - t, 0.80) * smooth(-0.30, 0.10, t)
         };
-        let n = if pine { 4 } else { 6 };
         turn += 0.7;
-        for k in 0..n {
-            if rng.chance(if pine { 0.18 } else { 0.07 }) {
+        let count = if pine { 4 } else { 6 };
+        for k in 0..count {
+            if rng.chance(if alive { 0.10 + 0.12 * pine as u8 as f32 } else { 0.55 }) {
                 continue;
             }
-            let a = turn + (k as f32 + rng.signed() * 0.25) / n as f32 * std::f32::consts::TAU;
-            let len = (reach * prof * rng.range(0.72, 1.12)).max(0.22);
-            let mut d =
-                Vec3::new(cos(a), if pine { 0.35 + 0.5 * t } else { lerp(-0.05, 0.85, t * t) }, sin(a)).normalize();
-            let p0 = at(y + rng.signed() * 0.12);
-            let br = (0.0075 * len + 0.004).min(trunk_r(y) * 0.6);
-            let m = ((len / 0.24) as usize).clamp(3, 16);
+            let a = turn + (k as f32 + rng.signed() * 0.3) / count as f32 * TAU;
+            let len = (s.radius * side(s, a) * prof * rng.range(0.62, 1.12)).max(0.16) * if alive { 1.0 } else { rng.range(0.2, 0.7) };
+            let mut d = (flat(a) + Vec3::Y * if pine { 0.35 + 0.5 * t } else { lerp(-0.05, 0.85, t * t) }).normalize();
+            let p0 = at(y + rng.signed() * 0.3 * gap);
+            let br = (0.0085 * len + 0.0035).min(trunk_r(y) * 0.6);
+            let m = ((len / 0.22) as usize).clamp(2, 16);
             let mut c = vec![(p0, br)];
             let mut p = p0;
             for j in 1..=m {
-                let s = j as f32 / m as f32;
-                // Spruce limbs sag, then lift at the tip.
-                let pitch = if pine { 0.05 } else { lerp(-0.13, 0.17, s) * (1.0 - t) };
-                d = (d + Vec3::Y * pitch + unit(rng) * if pine { 0.16 } else { 0.05 }).normalize();
+                let q = j as f32 / m as f32;
+                // Limbs sag under their own weight, then lift at the tip.
+                let pitch = if pine { 0.05 } else { lerp(-0.13, 0.17, q) * (1.0 - t).min(1.0) };
+                d = (d + Vec3::Y * pitch + unit(rng) * if pine { 0.17 } else { 0.06 }).normalize();
                 p += d * len / m as f32;
-                c.push((p, lerp(br, 0.003, s)));
-                let side = d.cross(Vec3::Y).normalize_or_zero();
-                let sprig = if pine { 0.21 } else { 0.19 };
-                if s > if pine { 0.42 } else { 0.10 } || len < 0.8 {
-                    // Side shoots, each clothed in sprigs.
-                    for w in [-1.0f32, 1.0] {
-                        let sl = (len * 0.42 * (1.12 - s)).clamp(0.16, 0.95) * rng.range(0.7, 1.15);
-                        let sd = (d * 0.75 + side * w - Vec3::Y * if pine { -0.25 } else { 0.24 * (1.0 - t) }
-                            + 0.2 * unit(rng))
+                c.push((p, lerp(br, 0.0028, q)));
+                if !alive || (q < if pine { 0.40 } else { 0.12 } && len > 0.8) {
+                    continue;
+                }
+                let sd0 = d.cross(Vec3::Y).normalize_or(Vec3::X);
+                for z in [-1.0f32, 1.0] {
+                    let sl = (len * 0.42 * (1.12 - q)).clamp(0.10, 0.95) * rng.range(0.7, 1.15);
+                    let sd = (d * 0.75 + sd0 * z - Vec3::Y * if pine { -0.25 } else { 0.24 * (1.0 - t) } + 0.22 * unit(rng))
                         .normalize();
-                        let cnt = ((sl / 0.095) as usize).max(2);
-                        if sl > 0.3 {
-                            chains.push(vec![(p, 0.0042), (p + sd * sl * 0.5, 0.003), (p + sd * sl, 0.0014)]);
-                        }
-                        for q in 0..cnt {
-                            let f = q as f32 / cnt as f32;
-                            let z = if q % 2 == 0 { 0.55 } else { -0.55 };
-                            let ax = (sd + sd.cross(Vec3::Y).normalize_or_zero() * z + 0.22 * unit(rng)
-                                - Vec3::Y * if pine { -0.3 } else { 0.12 })
-                            .normalize();
+                    if sl > 0.25 {
+                        out.chains.push(Chain {
+                            pts: vec![(p, 0.0042), (p + sd * sl * 0.5, 0.003), (p + sd * sl, 0.0016)],
+                            tissue: Tissue::Bark,
+                            cap: false,
+                        });
+                    }
+                    let shoot = if pine { 0.15 } else { 0.14 };
+                    let cnt = ((sl / (shoot * 0.62)) as usize).max(1);
+                    for q in 0..cnt {
+                        let f = q as f32 / cnt as f32;
+                        let side = sd.cross(Vec3::Y).normalize_or_zero();
+                        let tuft: &[f32] = if pine { &[0.0] } else { &[-0.75, 0.75] };
+                        for z in tuft {
+                            let ax = (sd + side * *z + 0.28 * unit(rng) + Vec3::Y * if pine { 0.35 } else { -0.08 }).normalize();
                             let up = (Vec3::Y + 0.45 * unit(rng)).normalize();
-                            leaves.push(Leaf {
+                            out.leaves.push(Shoot {
                                 p: p + sd * sl * f,
                                 axis: ax,
-                                n: (up - ax * up.dot(ax)).normalize_or_zero(),
-                                size: sprig * rng.range(0.75, 1.15),
+                                n: (up - ax * up.dot(ax)).normalize_or(any_perp(ax)),
+                                size: shoot * rng.range(0.8, 1.2),
                             });
                         }
                     }
                 }
                 let up = (Vec3::Y + 0.4 * unit(rng)).normalize();
-                if s > 0.3 {
-                    leaves.push(Leaf { p, axis: d, n: (up - d * up.dot(d)).normalize_or_zero(), size: sprig * 1.1 });
-                }
+                out.leaves.push(Shoot { p, axis: d, n: (up - d * up.dot(d)).normalize_or(any_perp(d)), size: 0.16 });
             }
-            chains.push(c);
+            out.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: !alive });
         }
-        y += if pine { 0.62 } else { lerp(0.44, 0.30, t) } * rng.range(0.8, 1.2);
+        y += gap * rng.range(0.75, 1.25) * if pine { 1.0 } else { lerp(1.0, 0.65, t.max(0.0)) };
     }
-    // Dead snags under the living crown.
-    let snags = if pine { 9 } else { 7 };
-    for _ in 0..snags {
-        let y = rng.range(crown * 0.25, crown.max(1.2));
-        let a = rng.f() * std::f32::consts::TAU;
-        let d = Vec3::new(cos(a), -0.12, sin(a));
-        let l = rng.range(0.25, 1.1);
-        chains.push(vec![
-            (at(y), 0.012),
-            (at(y) + d * l * 0.5 + unit(rng) * 0.05, 0.008),
-            (at(y) + d * l + unit(rng) * 0.12, 0.003),
-        ]);
-    }
-    Grown { chains, leaves }
+    out
 }
 
-fn mesh(g: Grown, sp: usize, rng: &mut Rng) -> (Variant, Vec<WoodVertex>, Vec<u32>, Vec<[u32; 4]>) {
-    let mut chains = g.chains;
-    chains.sort_by(|a, b| b[0].1.max(b[1].1).total_cmp(&a[0].1.max(a[1].1)));
+/// Main roots run along the surface before they dive. The shader lays them on the slope.
+fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
+    if s.bole < 0.05 || s.form == Form::Bush {
+        return;
+    }
+    let feet: Vec<(Vec3, f32)> = g
+        .chains
+        .iter()
+        .filter(|c| c.pts[0].0.y < 0.02 && c.pts[0].1 > 0.045)
+        .map(|c| c.pts[0])
+        .collect();
+    for (foot, r) in feet {
+        let n = 4 + rng.below(4);
+        let turn = rng.f() * TAU;
+        for k in 0..n {
+            let a = turn + (k as f32 + 0.45 * rng.signed()) / n as f32 * TAU;
+            let len = r * rng.range(3.0, 8.0) + 0.25;
+            let big = r * rng.range(0.26, 0.44);
+            let mut dir = flat(a);
+            let mut p = foot + dir * r * 0.30 + Vec3::Y * r * 1.15;
+            let m = 11;
+            let mut c = vec![(p, big)];
+            let sink = rng.range(0.7, 1.35);
+            for j in 1..=m {
+                let t = j as f32 / m as f32;
+                dir = (dir + flat(rng.f() * TAU) * 0.22).normalize();
+                p += dir * len / m as f32;
+                let rad = big * pow(1.0 - t, 0.75) + 0.004;
+                let out = (p - foot).length() / r;
+                // Buttress at the trunk, then half buried, then gone.
+                p.y = r * 1.5 * exp(-(out - 0.3).max(0.0) * 1.25) + rad * (0.35 - sink * smooth(0.35, 1.0, t) * 1.8)
+                    + 0.012 * sin(t * 13.0 + a * 5.0);
+                c.push((p, rad));
+            }
+            g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: false });
+        }
+    }
+}
+
+/// Lays a tree on its side and gives it the root plate it tore out.
+fn topple(g: &mut Grown, s: &Spec, rng: &mut Rng) {
+    let plate = (s.bole * 4.2).clamp(0.5, 1.9);
+    let lift = s.bole * 0.9;
+    let tilt = 0.02;
+    let turn = |p: Vec3| Vec3::new(p.y, lift + p.x + p.y * tilt * 0.0, p.z);
+    for c in &mut g.chains {
+        for p in &mut c.pts {
+            p.0 = turn(p.0);
+            // Limbs under the trunk were crushed.
+            if p.0.y < 0.02 {
+                p.0.y = 0.02 + 0.10 * (p.0.y - 0.02);
+            }
+        }
+    }
+    // Torn roots radiate from the plate.
+    for k in 0..22 {
+        let a = k as f32 * 2.4 + rng.signed() * 0.3;
+        let d = Vec3::new(rng.range(-0.55, 0.05), sin(a), cos(a)).normalize();
+        let l = plate * rng.range(0.7, 1.35);
+        let r = rng.range(0.012, 0.055) * (s.bole / 0.2).clamp(0.6, 2.0);
+        let o = Vec3::new(-0.05, lift, 0.0);
+        let mut c = vec![(o, r * 1.4)];
+        let mut p = o;
+        let mut dir = d;
+        for j in 1..=6 {
+            dir = (dir + 0.28 * unit(rng)).normalize();
+            p += dir * l / 6.0;
+            p.y = p.y.max(-0.1);
+            c.push((p, r * (1.15 - 0.17 * j as f32)));
+        }
+        g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: true });
+    }
+    // Earth caught between them: a lumpy disc, thick at the middle.
+    g.chains.push(Chain {
+        pts: vec![
+            (Vec3::new(0.16, lift, 0.0), s.bole * 1.1),
+            (Vec3::new(0.06, lift, 0.0), plate * 0.55),
+            (Vec3::new(-0.05, lift, 0.0), plate * 0.80),
+            (Vec3::new(-0.17, lift, 0.0), plate * 0.74),
+            (Vec3::new(-0.30, lift, 0.0), plate * 0.46),
+            (Vec3::new(-0.38, lift, 0.0), 0.02),
+        ],
+        tissue: Tissue::Soil,
+        cap: false,
+    });
+}
+
+fn stump(s: &Spec, rng: &mut Rng) -> Grown {
+    let mut g = Grown::default();
+    let n = 7;
+    let l = Vec3::new(rng.signed(), 0.0, rng.signed()) * 0.06;
+    g.chains.push(Chain {
+        pts: (0..=n).map(|k| k as f32 / n as f32).map(|t| ((Vec3::Y + l) * s.height * t, s.bole)).collect(),
+        tissue: Tissue::Bark,
+        cap: true,
+    });
+    g
+}
+
+fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
+    let lying = s.form == Form::Fallen;
+    let fl = rng.range(3.0, 7.0).floor();
+    let ph = [rng.f() * TAU, rng.f() * TAU, rng.f() * TAU];
+    // A few burrs, and for old trees a cavity that opens into the hollow bole.
+    let burrs: Vec<(f32, f32, f32)> = (0..(s.bole * 9.0) as usize)
+        .map(|_| (rng.f() * TAU, rng.range(0.4, 1.0) * s.base.max(1.0), rng.range(0.05, 0.16)))
+        .collect();
+    let hollow = (s.form == Form::Veteran || (s.bole > 0.30 && rng.chance(0.25))) && !lying;
+    let hole = (rng.f() * TAU, rng.range(0.25, 1.5) * if hollow { 1.0 } else { 0.0 }, s.bole * rng.range(0.4, 0.8));
+    g.chains.sort_by(|a, b| b.pts[0].1.max(b.pts[1].1).total_cmp(&a.pts[0].1.max(a.pts[1].1)));
     let (mut v, mut idx, mut cuts) = (vec![], vec![], vec![]);
     let (mut top, mut wide) = (0.0f32, 0.0f32);
     let mut thr = [0.10f32, 0.05, 0.025, 0.012, 0.006, 0.0].into_iter().peekable();
-    for c in &chains {
-        let r = c[0].1.max(c[1].1);
+    for c in &g.chains {
+        let r = c.pts[0].1.max(c.pts[1].1);
         while thr.peek().is_some_and(|t| r < *t) {
             cuts.push((thr.next().unwrap(), idx.len() as u32));
         }
+        let stem = c.tissue == Tissue::Bark && r > 0.045 && c.pts[0].0.y < 0.02 && c.pts.len() > 5 && !lying;
+        // Close trees get rows a hand apart, so that burrs, flutes and cavities have a shape.
+        let mut pts: Vec<(Vec3, f32)> = vec![];
+        for q in c.pts.windows(2) {
+            let l = q[0].0.distance(q[1].0);
+            let cut = if s.fine && q[0].1 > 0.05 { 0.05 + 0.03 * q[0].0.y.max(0.0) } else { 9.0 };
+            let m = (l / cut).ceil().clamp(1.0, 12.0) as usize;
+            pts.extend((0..m).map(|k| k as f32 / m as f32).map(|t| (q[0].0.lerp(q[1].0, t), lerp(q[0].1, q[1].1, t))));
+        }
+        pts.push(*c.pts.last().unwrap());
         let seg = if r > 0.12 {
-            16
+            if s.fine { 56 } else { 16 }
         } else if r > 0.05 {
-            10
+            if s.fine { 24 } else { 9 }
         } else if r > 0.018 {
-            7
+            if s.fine { 10 } else { 6 }
         } else if r > 0.006 {
-            5
+            if s.fine { 6 } else { 4 }
         } else {
             3
         };
         let b0 = v.len() as u32;
-        let mut side = any_perp((c[1].0 - c[0].0).normalize_or_zero());
+        let mut sd = any_perp((pts[1].0 - pts[0].0).normalize_or_zero());
         let mut along = 0.0;
-        for (k, (p, rad)) in c.iter().enumerate() {
-            let a = c[k.saturating_sub(1)].0;
-            let b = c[(k + 1).min(c.len() - 1)].0;
-            let d = (b - a).normalize_or_zero();
-            side = (side - d * side.dot(d)).normalize_or_zero();
-            let bi = d.cross(side);
+        for (k, (p, rad)) in pts.iter().enumerate() {
+            let a = pts[k.saturating_sub(1)].0;
+            let b = pts[(k + 1).min(pts.len() - 1)].0;
+            let d = if c.tissue == Tissue::Soil { Vec3::NEG_X } else { (b - a).normalize_or(Vec3::Y) };
+            sd = (sd - d * sd.dot(d)).normalize_or(any_perp(d));
+            let bi = d.cross(sd);
             if k > 0 {
-                along += p.distance(c[k - 1].0);
+                along += p.distance(pts[k - 1].0);
             }
             top = top.max(p.y);
             wide = wide.max(Vec2::new(p.x, p.z).length());
-            for s in 0..=seg {
-                let t = s as f32 / seg as f32;
-                let an = t * std::f32::consts::TAU;
-                let dir = side * cos(an) + bi * sin(an);
-                // Old trunks are fluted, more so at the foot.
-                let flute =
-                    if r > 0.08 { 1.0 + (0.05 + 0.16 * exp(-p.y / 0.5)) * sin(an * 5.0 + p.y * 0.4) } else { 1.0 };
-                let o = oct(dir);
-                let flex = sat(1.0 - rad / 0.03);
+            // Radius around the ring, then normals from its derivative.
+            let shape = |an: f32| -> f32 {
+                if c.tissue == Tissue::Soil {
+                    let q = noise(s.seed as u32, 3.0 * cos(an) + 9.0, 3.0 * sin(an) + k as f32 * 0.6)
+                        + 0.5 * noise(s.seed as u32 ^ 5, 9.0 * cos(an), 9.0 * sin(an) + k as f32);
+                    return 1.0 + 0.42 * q;
+                }
+                if !stem && r < 0.07 {
+                    return 1.0;
+                }
+                let y = p.y;
+                let mut f = 1.0
+                    + 0.035 * sin(an * 2.0 + ph[0] + y * 0.5)
+                    + 0.030 * sin(an * 3.0 + ph[1] - y * 0.8)
+                    + 0.022 * noise(s.seed as u32 ^ 3, an * 2.0, y * 2.2);
+                if stem {
+                    let foot = exp(-y / (0.16 + 1.1 * s.bole));
+                    f += foot * (0.42 + 0.34 * sin(an * fl + ph[2]) + 0.12 * sin(an * (fl + 2.0) + ph[0]));
+                    for (ba, by, bs) in &burrs {
+                        let da = (an - ba + 9.0 * TAU + TAU * 0.5).rem_euclid(TAU) - TAU * 0.5;
+                        let q = (da * rad).powi(2) + (y - by).powi(2);
+                        f += 0.55 * exp(-q / (bs * bs)) * bs / s.bole.max(0.05);
+                    }
+                    if hollow {
+                        let da = (an - hole.0 + 9.0 * TAU + TAU * 0.5).rem_euclid(TAU) - TAU * 0.5;
+                        let q = ((da * rad) / hole.2).powi(2) + ((y - 0.2 - hole.1) / (hole.2 * 1.9)).powi(2);
+                        // A lip of callus, then the dark.
+                        f += 0.10 * exp(-(q - 1.15).powi(2) * 9.0) - 0.62 * (1.0 - smooth(0.55, 1.05, q));
+                    }
+                }
+                f
+            };
+            for j in 0..=seg {
+                let t = j as f32 / seg as f32;
+                let an = (j % seg) as f32 / seg as f32 * TAU;
+                let dir = sd * cos(an) + bi * sin(an);
+                let f = shape(an);
+                let e = TAU / seg as f32;
+                let slope = if r > 0.05 { (shape(an + e) - shape(an - e)) / (2.0 * e) } else { 0.0 };
+                let tan = bi * cos(an) - sd * sin(an);
+                let mut nn = (dir - tan * slope / f).normalize_or(dir);
+                if c.tissue == Tissue::Soil {
+                    nn = (dir * 0.6 + Vec3::X * if k < 2 { 0.7 } else { -0.7 }).normalize();
+                }
+                let o = oct(nn);
                 v.push(WoodVertex {
-                    p: (*p + dir * *rad * flute).to_array(),
+                    p: (*p + dir * *rad * f).to_array(),
                     n: [(o.x * 32767.0) as i16, (o.y * 32767.0) as i16],
-                    uv: [along, t, *rad, flex],
-                    sp: [sp as u16, 0],
+                    uv: [along, t + 2.0 * c.tissue as u8 as f32, *rad * f, sat(1.0 - rad / 0.03)],
+                    sp: [s.species as u16, 0],
                 });
             }
         }
         let w = seg as u32 + 1;
-        for k in 0..c.len() as u32 - 1 {
-            for s in 0..seg as u32 {
-                let q = b0 + k * w + s;
+        for k in 0..pts.len() as u32 - 1 {
+            for j in 0..seg as u32 {
+                let q = b0 + k * w + j;
                 idx.extend([q, q + 1, q + w, q + 1, q + w + 1, q + w]);
+            }
+        }
+        let (end, er) = *pts.last().unwrap();
+        if c.cap && er > 0.004 {
+            // Broken wood is splintered, sawn wood nearly flat.
+            let d = (end - pts[pts.len() - 2].0).normalize_or(Vec3::Y);
+            let rough = if s.form == Form::Stump { 0.10 } else { 1.3 };
+            let ring = v.len() as u32 - w;
+            let c0 = v.len() as u32;
+            let rings = if er > 0.05 { 3 } else { 1 };
+            for q in 0..=rings {
+                let f = 1.0 - q as f32 / (rings as f32 + 0.35);
+                for j in 0..=seg {
+                    let a = Vec3::from(v[(ring + j as u32) as usize].p);
+                    let h = hash2f(s.seed as u32 ^ b0, (j % seg) as i32, q as i32);
+                    let p = end + (a - end) * f + d * er * rough * (h - 0.25) * if q == 0 { 0.6 } else { 1.0 };
+                    let nn = (d + (a - end).normalize_or_zero() * rough * (h - 0.5)).normalize_or(d);
+                    let o = oct(nn);
+                    v.push(WoodVertex {
+                        p: p.to_array(),
+                        n: [(o.x * 32767.0) as i16, (o.y * 32767.0) as i16],
+                        uv: [er * f, j as f32 / seg as f32 + 2.0 * Tissue::Wood as u8 as f32, er, 0.0],
+                        sp: [s.species as u16, 0],
+                    });
+                }
+            }
+            for q in 0..rings as u32 {
+                for j in 0..seg as u32 {
+                    let a = c0 + q * w + j;
+                    idx.extend([a, a + 1, a + w, a + 1, a + w + 1, a + w]);
+                }
+            }
+            // The last ring closes on itself.
+            let a = c0 + rings as u32 * w;
+            for j in 1..seg as u32 - 1 {
+                idx.extend([a, a + j, a + j + 1]);
             }
         }
     }
@@ -471,40 +809,127 @@ fn mesh(g: Grown, sp: usize, rng: &mut Rng) -> (Variant, Vec<WoodVertex>, Vec<u3
     for i in (1..lv.len()).rev() {
         lv.swap(i, rng.below(i + 1));
     }
-    lv.truncate(64_000);
     let leaves: Vec<[u32; 4]> =
         lv.iter().map(|l| [half2(l.p.x, l.p.y), half2(l.p.z, l.size), oct16(l.axis), oct16(l.n)]).collect();
     let var = Variant {
-        species: sp as u32,
+        species: s.species as u32,
+        form: s.form as u8,
         height: top,
         radius: wide,
+        bole: s.bole,
         cuts,
         leaf_count: leaves.len() as u32,
         ..Default::default()
     };
-    (var, v, idx, leaves)
+    Mesh { var, verts: v, idx, leaves }
+}
+
+pub fn grow(s: &Spec) -> Mesh {
+    let mut rng = Rng::new(s.seed, 0x7ee5);
+    let rng = &mut rng;
+    let mut g = if s.form == Form::Stump {
+        stump(s, rng)
+    } else if WOODS[s.species].kind == Kind::Conifer {
+        conifer(s, rng)
+    } else {
+        broadleaf(s, rng)
+    };
+    if s.form == Form::Fallen {
+        topple(&mut g, s, rng);
+    } else {
+        roots(&mut g, s, rng);
+    }
+    mesh(g, s, rng)
+}
+
+/// Shape of an ordinary tree of a species and form, for the library and for lone trees.
+pub fn typical(species: usize, form: Form, rng: &mut Rng) -> Spec {
+    let w = &WOODS[species];
+    let k = rng.range(0.85, 1.12);
+    let (h, r, base) = match form {
+        Form::Forest => (w.height * k, w.crown * rng.range(0.8, 1.1), w.base * w.height * k * rng.range(0.85, 1.2)),
+        Form::Open => (w.height * 0.78 * k, w.crown * 1.45 * k, w.height * 0.14),
+        Form::Coppice => (w.height * 0.72 * k, w.crown * rng.range(0.8, 1.1), w.height * 0.72 * k * 0.36),
+        Form::Veteran => (w.height * 0.74 * k, w.crown * 1.25 * k, w.height * 0.17),
+        Form::Sapling => (w.height * rng.range(0.10, 0.24), w.crown * rng.range(0.16, 0.30), w.height * 0.02),
+        Form::Snag => (w.height * 0.8 * k, w.crown * 0.7, w.height * 0.8 * k * 0.4),
+        Form::Fallen => (w.height * 0.85 * k, w.crown * 0.7, w.height * 0.85 * k * 0.42),
+        Form::Stump => (rng.range(0.18, 0.55), 0.3, 0.0),
+        Form::Bush => (w.height * k, w.crown * k, w.height * w.base),
+    };
+    let bole = match form {
+        Form::Veteran => h * rng.range(0.042, 0.058),
+        Form::Stump => rng.range(0.14, 0.34),
+        Form::Coppice => h * 0.0105,
+        Form::Sapling => 0.006 + 0.006 * h,
+        Form::Bush => 0.010 + 0.007 * h,
+        Form::Open => h * 0.021,
+        _ => h * 0.0125 * rng.range(0.85, 1.2),
+    };
+    let sides = std::array::from_fn(|_| rng.range(0.72, 1.18));
+    Spec { species, form, height: h, radius: r, bole, base, sides, fine: false, seed: rng.u32() as u64 }
+}
+
+/// Forms kept in the library for a species, most ordinary first.
+fn stock(species: usize) -> &'static [Form] {
+    use Form::*;
+    match species {
+        flora::CHESTNUT => &[Forest, Forest, Coppice, Coppice, Coppice, Open, Veteran, Veteran, Sapling, Snag, Fallen, Stump],
+        flora::OAK | flora::BEECH => &[Forest, Forest, Forest, Open, Veteran, Sapling, Sapling, Snag, Fallen, Stump],
+        flora::DOWNY_OAK => &[Forest, Forest, Coppice, Open, Sapling, Snag],
+        flora::BIRCH => &[Forest, Forest, Forest, Sapling, Snag, Fallen],
+        flora::PINE => &[Forest, Forest, Open, Sapling, Snag, Fallen],
+        flora::DOUGLAS => &[Forest, Forest, Sapling, Stump],
+        flora::ALDER | flora::WILLOW => &[Forest, Coppice, Coppice, Sapling],
+        flora::ASH => &[Forest, Forest, Open, Sapling],
+        flora::APPLE | flora::WALNUT => &[Open, Open],
+        flora::MAPLE | flora::CHERRY => &[Forest, Coppice, Sapling],
+        _ => &[Bush, Bush, Bush],
+    }
 }
 
 /// The same library serves every seed: species do not change, forests do.
 pub fn grow_library() -> Library {
-    let grown: Vec<_> = (0..SPECIES * VARIANTS)
-        .into_par_iter()
-        .map(|k| {
-            let sp = k / VARIANTS;
-            let mut rng = Rng::new(0x7ee5, k as u64);
-            let g = if sp == 6 || sp == 7 { conifer(sp, &mut rng) } else { broadleaf(sp, &mut rng) };
-            mesh(g, sp, &mut rng)
-        })
-        .collect();
+    let mut specs = vec![];
     let mut lib = Library::default();
-    for (mut var, v, i, l) in grown {
+    for sp in 0..WOODS.len() {
+        lib.first.push(specs.len());
+        for (k, f) in stock(sp).iter().enumerate() {
+            specs.push(typical(sp, *f, &mut Rng::new(0x7ee5, (sp * 64 + k) as u64)));
+        }
+    }
+    lib.first.push(specs.len());
+    let grown: Vec<Mesh> = specs.par_iter().map(grow).collect();
+    for m in grown {
+        let mut var = m.var;
         var.base_vertex = lib.verts.len() as i32;
         var.first_index = lib.idx.len() as u32;
         var.first_leaf = lib.leaves.len() as u32;
-        lib.verts.extend(v);
-        lib.idx.extend(i);
-        lib.leaves.extend(l);
+        lib.verts.extend(m.verts);
+        lib.idx.extend(m.idx);
+        lib.leaves.extend(m.leaves);
         lib.variants.push(var);
     }
     lib
+}
+
+impl Library {
+    /// The variant closest to a wanted form; `pick` chooses among equals.
+    pub fn choose(&self, species: usize, form: Form, pick: u32) -> usize {
+        let all = self.first[species]..self.first[species + 1];
+        let same: Vec<usize> = all.clone().filter(|&i| self.variants[i].form == form as u8).collect();
+        if !same.is_empty() {
+            return same[pick as usize % same.len()];
+        }
+        // Forms a species lacks fall back on the nearest one it has.
+        let next: &[Form] = match form {
+            Form::Veteran => &[Form::Open, Form::Forest, Form::Bush],
+            Form::Coppice | Form::Open => &[Form::Forest, Form::Bush],
+            Form::Snag | Form::Fallen | Form::Stump => &[Form::Snag, Form::Fallen, Form::Sapling, Form::Bush],
+            _ => &[Form::Forest, Form::Open, Form::Bush],
+        };
+        next.iter()
+            .find_map(|f| all.clone().find(|&i| self.variants[i].form == *f as u8))
+            .unwrap_or(all.start)
+    }
 }

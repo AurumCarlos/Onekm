@@ -1,9 +1,11 @@
 //! Architecture, built the way a mason and a carpenter would: courses of stones cut to
 //! fit around openings, rafters, rows of tiles, planks, hinges and nails.
 
+use crate::flora;
 use crate::plan::{Boundary, Bridge, Fence, Kind, Lot, Plan};
 use crate::terrain::Terrain;
 use crate::util::*;
+use crate::ways::Crossing;
 use crate::world::{INDOOR_N, Lamp, Maps, Part, Place, SPIN, Slab, Solid, mat, shape};
 use glam::{Mat3, Quat, Vec2, Vec3};
 use std::collections::BTreeMap;
@@ -1731,7 +1733,68 @@ fn ruin(out: &mut Out, t: &Terrain, plan: &Plan, seed: u64) {
     k.out.places.insert("ruin", place);
 }
 
+/// Stones laid in the water by hand: slabs from bank to bank, a row to step on, or the
+/// rough paving of a ford.
+fn stepping(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64) {
+    let mut rng = Rng::new(seed, 701);
+    let d = b.b - b.a;
+    let len = d.length();
+    let u = d.normalize_or(Vec2::X);
+    let yaw = (-u.y).atan2(u.x);
+    let mut stone = |p: Vec2, half: Vec3, y: f32, round: f32| {
+        let q = Quat::from_rotation_y(yaw + rng.signed() * 0.35)
+            * Quat::from_rotation_x(rng.signed() * 0.05)
+            * Quat::from_rotation_z(rng.signed() * 0.05);
+        out.parts.push(Part::new(shape::ROCK, mat::ROCK, Vec3::new(p.x, y, p.y), q, half, rng.u32()).p(round, 0.3));
+        rng.f()
+    };
+    match b.kind {
+        Crossing::Clapper => {
+            // Two rows of long slabs on low piers.
+            let n = (len / 1.5).ceil().max(1.0) as i32;
+            for j in 0..n {
+                let c = b.a + u * (j as f32 + 0.5) * len / n as f32;
+                for z in [-0.48f32, 0.48] {
+                    let p = c + u.perp() * z * b.half;
+                    stone(p, Vec3::new(len / n as f32 * 0.56, 0.11, b.half * 0.47), b.deck - 0.07, 0.35);
+                }
+                let foot = c + u * len / n as f32 * 0.5;
+                if j + 1 < n {
+                    let lo = t.height(foot).min(b.water) - 0.2;
+                    stone(foot, Vec3::new(0.32, (b.deck - 0.2 - lo) * 0.5 + 0.05, b.half * 0.9), (b.deck - 0.2 + lo) * 0.5, 0.6);
+                }
+            }
+            out.slabs.push(Slab { centre: (b.a + b.b) * 0.5, right: u, half: Vec2::new(len * 0.5 + 0.3, b.half), top: b.deck + 0.04 });
+        }
+        Crossing::Stones => {
+            // One stride apart, never quite in line.
+            let n = (len / 0.68).ceil() as i32;
+            for j in 0..n {
+                let wob = 0.16 * hash2f(seed as u32, j, 3) - 0.08;
+                let c = b.a + u * (j as f32 + 0.5) * len / n as f32 + u.perp() * wob;
+                let bed = t.height(c).min(b.water);
+                let r = stone(c, Vec3::new(0.27, (b.deck - bed) * 0.5 + 0.12, 0.23), (b.deck + bed) * 0.5 - 0.06, 0.7);
+                let top = b.deck + 0.05 + 0.02 * r;
+                out.slabs.push(Slab { centre: c, right: u, half: Vec2::new(0.24, 0.2), top });
+            }
+        }
+        _ => {
+            let n = (len * 9.0) as i32;
+            for j in 0..n {
+                let c = b.a
+                    + u * hash2f(seed as u32, j, 1) * len
+                    + u.perp() * (hash2f(seed as u32, j, 2) * 2.0 - 1.0) * (b.half + 0.5);
+                let r = 0.08 + 0.16 * hash2f(seed as u32, j, 4).powi(2);
+                stone(c, Vec3::new(r, r * 0.45, r * 0.8), t.height(c) + r * 0.08, 0.6);
+            }
+        }
+    }
+}
+
 fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
+    if matches!(b.kind, Crossing::Stones | Crossing::Ford | Crossing::Clapper) {
+        return stepping(out, t, b, seed);
+    }
     let d = b.b - b.a;
     let len = d.length() + 2.4;
     let u = d.normalize();
@@ -1740,7 +1803,7 @@ fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
     let mut k = Kit { out, rng: Rng::new(seed, 700), o: v3(mid.x, b.deck, mid.y), r: Quat::from_rotation_y(yaw) };
     let (hl, hw) = (len * 0.5, b.half);
     k.slab(v3(0.0, 0.03, 0.0), hl + 0.4, hw);
-    if b.small {
+    if b.kind == Crossing::Planks {
         for z in [-hw * 0.6, hw * 0.6] {
             let p =
                 k.put(shape::CYL, mat::BARK, v3(0.0, -0.14, z), Quat::from_rotation_z(FRAC_PI_2), v3(0.13, hl, 0.13));
@@ -1755,6 +1818,25 @@ fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
             p.p1 = 0.004;
             for z in [-hw * 0.6, hw * 0.6] {
                 k.put(shape::LATHE, mat::IRON, v3(x, 0.025, z), Quat::IDENTITY, Vec3::splat(0.008)).p0 = 5.0;
+            }
+        }
+        // A handrail of split poles once there is water enough to fall into.
+        if len > 6.0 {
+            let posts = (len / 1.9).ceil() as i32;
+            for s in [-1.0f32, 1.0] {
+                let z = s * (hw + 0.05);
+                for j in 0..=posts {
+                    let x = -hl + len * j as f32 / posts as f32;
+                    let (lx, lz) = (k.rng.signed() * 0.03, k.rng.signed() * 0.03);
+                    let q = Quat::from_rotation_z(lx) * Quat::from_rotation_x(lz);
+                    k.put(shape::CYL, mat::BARK, v3(x, 0.42, z), q, v3(0.045, 0.60, 0.045)).p0 = 0.9;
+                }
+                for y in [0.55f32, 0.98] {
+                    let tilt = k.rng.signed() * 0.006;
+                    let q = Quat::from_rotation_z(FRAC_PI_2 + tilt);
+                    k.put(shape::CYL, mat::BARK, v3(0.0, y, z - s * 0.06), q, v3(0.036, hl + 0.1, 0.036)).p0 = 0.8;
+                }
+                k.solid(v3(-hl, 0.0, z), v3(hl, 0.0, z), 0.06, 1.0);
             }
         }
         return;
@@ -2005,7 +2087,14 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
             let c = (len / 1.25).ceil() as i32;
             for k in 0..c {
                 let p = b.a + d * (k as f32 + 0.5) / c as f32 + n * rng.signed() * 0.25;
-                let s = if rng.chance(0.05) { (1, 0.55) } else { (8, rng.range(0.34, 0.52)) };
+                let s = match rng.below(20) {
+                    0 => (flora::OAK, 0.55),
+                    1 => (flora::MAPLE, 0.6),
+                    2..=6 => (flora::HAZEL, rng.range(0.40, 0.65)),
+                    7..=12 => (flora::HAWTHORN, rng.range(0.40, 0.65)),
+                    13 => (flora::ELDER, rng.range(0.4, 0.6)),
+                    _ => (flora::BLACKTHORN, rng.range(0.7, 1.0)),
+                };
                 out.plants.push((p, s.0, s.1));
             }
         }
@@ -2075,7 +2164,7 @@ pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
     let mut longest: Vec<usize> = (0..plan.bridges.len()).collect();
     longest.sort_by(|a, b| {
         let f =
-            |i: &usize| if plan.bridges[*i].small { 0.0 } else { 1000.0 - (plan.bridges[*i].a.distance(plan.centre)) };
+            |i: &usize| if plan.bridges[*i].kind != Crossing::Arch { 0.0 } else { 1000.0 - (plan.bridges[*i].a.distance(plan.centre)) };
         f(b).total_cmp(&f(a))
     });
     for (i, b) in plan.bridges.iter().enumerate() {
@@ -2091,7 +2180,7 @@ pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
         r: Quat::from_rotation_y(0.4),
         out: &mut out,
     });
-    out.plants.push((plan.centre + Vec2::new(4.9, -4.4), 1, 0.72));
+    out.plants.push((plan.centre + Vec2::new(4.9, -4.4), flora::WALNUT, 0.72));
     // Cameras in the village.
     let at = |p: Vec2, h: f32| v3(p.x, t.height(p) + h, p.y);
     if let Some(p) = plan.paths.first().filter(|p| p.pts.len() > 60) {

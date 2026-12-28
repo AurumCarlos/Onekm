@@ -216,19 +216,73 @@ fn mat_cloth(lp: vec3f, n: vec3f, q: vec4f, base: vec3f, fp: f32) -> Surf {
     return Surf(c, 0.95, bump(n, quat_rot(q, fold.xyz + vec3f(cos(u.x), 0.0, cos(u.z)) * 0.22 * w)), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
 }
 
-fn foliage_colour(sp: u32, r: vec4f) -> vec3f {
-    var c: vec3f;
-    switch sp {
-        case 0u: { c = vec3f(0.055, 0.115, 0.018); } case 1u: { c = vec3f(0.060, 0.100, 0.020); }
-        case 2u: { c = vec3f(0.095, 0.145, 0.022); } case 3u: { c = vec3f(0.042, 0.088, 0.020); }
-        case 4u: { c = vec3f(0.115, 0.150, 0.065); } case 5u: { c = vec3f(0.070, 0.115, 0.030); }
-        case 6u: { c = vec3f(0.020, 0.048, 0.017); } case 7u: { c = vec3f(0.036, 0.066, 0.027); }
-        default: { c = vec3f(0.070, 0.125, 0.022); }
+// Bark. `turn` runs once around the limb, `y` along it. Ridges are counted around the limb, so
+// they stay vertical, split and merge as the girth changes, and never close into loops.
+struct Ridges { h: f32, dt: f32, dy: f32 }
+fn ridges(turn: f32, p: vec3f, y: f32, rad: f32, wide: f32, long_: f32, s: u32) -> Ridges {
+    let c = 2.0 * PI * rad; let lv = max(log2(c / wide), 2.0); let l0 = floor(lv); let k = smoothstep(0.35, 0.65, lv - l0);
+    let w1 = noise3d(vec3f(p.x / wide * 0.36, y / long_, p.z / wide * 0.36), s); let w2 = noise3d(vec3f(p.x / wide * 0.8, y / long_ * 2.7, p.z / wide * 0.8), s + 1u);
+    let warp = 0.95 * w1.w + 0.42 * w2.w; let wy = (0.95 * w1.y + 0.42 * 2.7 * w2.y) / long_;
+    var o = Ridges(0.0, 0.0, 0.0);
+    for (var i = 0; i < 2; i++) {
+        let amt = select(1.0 - k, k, i == 1); if (amt < 0.01) { continue; }
+        let n = exp2(l0 + f32(i)); let q = turn * n + warp; let f = fract(q) - 0.5;
+        let tri = 1.0 - 2.0 * abs(f); let h = smoothstep(0.06, 0.62, tri); let dh = 6.0 * sat((tri - 0.06) / 0.56) * (1.0 - sat((tri - 0.06) / 0.56)) / 0.56 * -2.0 * sign(f);
+        o.h += amt * h; o.dt += amt * dh * n / c; o.dy += amt * dh * wy;
     }
-    // A few leaves have turned already.
-    let turn = smoothstep(0.93, 1.0, r.x) * select(1.0, 0.15, sp == 6u || sp == 7u);
-    c = mix(c, vec3f(0.30, 0.19, 0.025), turn);
-    return c * (0.72 + 0.56 * r.y) * mix(vec3f(1.12, 1.0, 0.8), vec3f(0.9, 1.0, 1.1), r.z);
+    return o;
+}
+fn bark_surface(sp: u32, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) -> Surf {
+    let look = W_BARK[sp]; let rad = max(aux.z, 0.003); let y = aux.x + seed.x * 9.0; let turn = fract(aux.y); let ph = turn * 2.0 * PI;
+    let p = vec3f(cos(ph) * rad, y, sin(ph) * rad) + vec3f(seed.y, 0.0, seed.z) * 11.0;
+    // Limbs that are not upright still have a tangent; it only orients the relief.
+    let tang = normalize(cross(vec3f(0.02, 1.0, 0.01), ng) + vec3f(1e-4, 0.0, 0.0)); let up = cross(ng, tang);
+    let old = smoothstep(0.02, 0.16, rad); var c = look.rgb; var gr = vec3f(0.0); var occ = 1.0; var ro = 0.90;
+    let big = noise3d(vec3f(p.x * 2.6, y * 0.9, p.z * 2.6), 151u).w;
+    if (look.w < 0.5) { // smooth: fine wrinkles, lenticels, scars of old branches
+        let b = fbm3(vec3f(p.x, y * 3.0, p.z), 9.0, 0.0030, 7u, fp, 131u); let f = grit(p, fp, 133u);
+        c *= (1.0 + 70.0 * b.w) * (1.0 + 0.22 * f.tone) * (1.0 + 0.22 * big); gr = b.xyz * vec3f(1.0, 0.4, 1.0) * 0.9 + f.gr * 0.5;
+        let ln = noise3d(vec3f(p.x * 26.0, y * 120.0, p.z * 26.0), 132u); let on = smoothstep(0.52, 0.72, ln.w) * vis(120.0, fp); c *= 1.0 - 0.30 * on; gr += vec3f(0.0, ln.y * 0.10 * on, 0.0);
+        let sc = cells(vec2f(turn * max(floor(6.28 * rad / 0.22), 1.0), y * 1.7), u32(seed.w * 255.0), 0.9); let eye = smoothstep(0.17, 0.05, abs(sc.d1 - 0.20) + 0.06 * big) * step(u01(hash_u(sc.h)), 0.35) * old; c *= 1.0 - 0.38 * eye;
+        c = mix(c, vec3f(0.33, 0.335, 0.30), 0.38 * smoothstep(0.05, 0.45, noise3d(vec3f(p.x, y, p.z) * 3.7, 134u).w + 0.3 * big) * old); // grey crusts
+        ro = 0.72;
+    } else if (look.w < 1.5) { // birch
+        let b = fbm3(vec3f(p.x, y * 6.0, p.z), 8.0, 0.0016, 6u, fp, 135u); let dash = noise3d(vec3f(p.x * 9.0, y * 85.0, p.z * 9.0), 133u);
+        let foot = smoothstep(1.6, 0.0, aux.w) * old; let di = ridges(turn, p, y, rad, 0.06, 0.16, 136u); let crag = foot * smoothstep(0.25, 0.65, 0.5 + 0.6 * big + 0.5 * foot - 0.2);
+        let peel = smoothstep(0.30, 0.55, noise3d(vec3f(p.x * 5.0, y * 16.0, p.z * 5.0), 137u).w) * vis(16.0, fp);
+        c = mix(c, vec3f(0.44, 0.27, 0.17), peel * 0.45); c = mix(c, vec3f(0.06, 0.05, 0.045), smoothstep(0.44, 0.62, dash.w) * vis(85.0, fp) * 0.85);
+        let scar = smoothstep(0.42, 0.55, noise3d(vec3f(p.x * 4.0, y * 5.5, p.z * 4.0), 138u).w); c = mix(c, vec3f(0.05, 0.045, 0.04), scar * old);
+        c = mix(c, vec3f(0.075, 0.065, 0.055) * (0.6 + di.h), crag); gr = b.xyz * vec3f(1.0, 0.3, 1.0) + (tang * di.dt + up * di.dy) * 0.012 * crag;
+        c *= 1.0 + 40.0 * b.w + 0.15 * big; c = mix(vec3f(0.20, 0.115, 0.075), c, smoothstep(0.012, 0.045, rad)); ro = 0.62; occ = 1.0 - 0.5 * crag * (1.0 - di.h);
+    } else { // furrowed: 2 lattice of ridges, 3 plates, 4 strips
+        let plates = step(2.5, look.w) * step(look.w, 3.5); let strips = step(3.5, look.w);
+        let wide = mix(clamp(0.012 + 0.16 * rad, 0.010, 0.055), 0.011, strips); let long_ = wide * mix(mix(5.2, 3.0, plates), 14.0, strips);
+        let a = ridges(turn + select(0.0, y * 0.05, sp == 0u), p, y, rad, wide, long_, 136u); let v1 = vis(1.4 / wide, fp);
+        // Cross cracks cut ridges into plates.
+        let q = noise3d(vec3f(p.x / wide * 0.7, y / wide * mix(0.42, 0.55, plates), p.z / wide * 0.7), 139u); let cut = (1.0 - smoothstep(0.03, 0.16, abs(q.w))) * mix(0.55, 0.95, plates) * (1.0 - strips);
+        let h = a.h * (1.0 - cut * smoothstep(0.3, 0.8, a.h)); let deep = wide * mix(0.30, 0.18, plates) * old;
+        // Fibres, flakes and grit on the plates.
+        let fi = fbm3(vec3f(p.x, y * 0.22, p.z), 95.0, 0.0024, 5u, fp, 138u); let fl = crease3(vec3f(p.x, y * 0.4, p.z), 48.0, 0.0050, 6u, fp, 140u); let gt = grit(p, fp, 141u);
+        let top = mix(1.0, 0.22 + 0.92 * smoothstep(0.0, 0.85, h), v1 * (0.35 + 0.65 * old));
+        c *= top * (1.0 + 58.0 * fi.w) * (1.0 + 40.0 * fl.w) * (1.0 + 0.45 * gt.tone) * (1.0 + 0.28 * big);
+        c = mix(c, vec3f(0.30, 0.285, 0.245), 0.42 * smoothstep(0.55, 0.95, h) * smoothstep(-0.1, 0.45, big) * old);
+        if (sp == 16u) { c = mix(c, vec3f(0.42, 0.185, 0.075) * (0.8 + 0.5 * h), smoothstep(3.5, 9.0, aux.w) * 0.8); }
+        gr = (tang * a.dt + up * a.dy) * deep * v1 + up * (q.y / wide * 0.42 * -sign(q.w)) * deep * 0.5 * cut * v1 + (fi.xyz + fl.xyz * 1.1 + gt.gr * 1.1) * mix(0.5, 1.0, old);
+        occ = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, h), v1 * old);
+    }
+    // Young wood is thin-skinned and warm brown.
+    let young = 1.0 - smoothstep(0.006, 0.03, rad);
+    if (look.w > 1.5 || look.w < 0.5) { c = mix(c, vec3f(0.135, 0.098, 0.066) * (0.8 + 0.5 * seed.w), young * 0.7); }
+    return Surf(c, ro, bump(ng, gr), 0.0, vec3f(0.0), 0.0, occ, 0.03);
+}
+
+// Leaf colour: low bits hold how far this leaf has turned (see `leaf_seed`).
+fn foliage_colour(sp: u32, low: u32, r: vec4f) -> vec3f {
+    let turn = f32((low >> 14u) & 63u) / 63.0;
+    var c = W_GREEN[sp] * (0.74 + 0.52 * r.y) * mix(vec3f(1.10, 1.0, 0.82), vec3f(0.92, 1.0, 1.08), r.z);
+    c = mix(c, W_GOLD[sp] * (0.75 + 0.45 * r.y), smoothstep(0.30, 0.68, turn));
+    c = mix(c, W_RUST[sp] * (0.70 + 0.55 * r.z), smoothstep(0.72, 1.0, turn + 0.10 * (r.w - 0.5)));
+    return c;
 }
 // Midrib and side veins as a height field; returns (height, d/du, d/dv).
 fn veins(u: f32, v: f32, fp_uv: f32) -> vec3f {

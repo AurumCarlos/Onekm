@@ -42,34 +42,33 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
     return gout(select(-v.n, v.n, ff), v.uv, v.id);
 }
 
-// Small plants: templates grown on the CPU, one draw per species.
+// Undergrowth: templates grown on the CPU at real size, one draw per stage of each entry.
+// uv.z packs the organ in its low four bits and the outline of the blade above them.
 @vertex fn vs_plant(@builtin(instance_index) ii: u32, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) uv: vec4f) -> VOut {
     let c = cover[ii];
-    let ys = unpack2x16float(c.yaw_scale);
+    let ys = unpack2x16float(c.yaw_scale); let gr = unpack2x16float(c.normal);
     let r = u01x4(hash_u(c.seed)) - 0.5;
-    var q = p; q.y *= 1.0 + 0.4 * r.x;
-    q += vec3f(r.y, 0.0, r.z) * p.y * p.y * 1.2;
+    var q = p; q.y *= 1.0 + 0.35 * r.x;
+    q += vec3f(r.y, 0.0, r.z) * p.y * 0.30 + vec3f(sin(p.y * 7.0 + r.w * 9.0), 0.0, cos(p.y * 6.0 + r.x * 9.0)) * 0.02 * min(p.y, 0.5);
     let base = vec3f(c.x, c.y, c.z);
     // Foliage parts around the lens instead of wrapping it.
-    q = rot_y(q, ys.x) * ys.y * smoothstep(0.12, 0.34, length(base + vec3f(0.0, 0.16, 0.0) - g.cam));
-    q += breeze(base, p.y * p.y * ys.y * 0.5);
+    q = rot_y(q, ys.x) * ys.y * mix(1.0, smoothstep(0.10, 0.42, length(base + vec3f(0.0, 0.16, 0.0) - g.cam)), step(0.05, p.y));
+    // What lies on the ground follows its slope; what stands does not.
+    q.y += dot(gr, q.xz) * exp(-max(p.y, 0.0) * 9.0);
+    q += breeze(base, min(p.y * p.y, p.y * 0.6) * ys.y * 0.5);
     let rel = base + q - g.cam;
-    return VOut(view.vp * vec4f(rel, 1.0), rot_y(n, ys.x), uv, (K_PLANT << 28u) | ii);
+    return VOut(view.vp * vec4f(rel, 1.0), rot_y(n, ys.x), vec4f(uv.xyz, uv.w * ys.y), (K_PLANT << 28u) | ii);
 }
 @fragment fn fs_plant(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
-    // uv.z is the organ: 1 leaf blade, 2 petal, others solid.
-    if (v.uv.z > 0.5 && v.uv.z < 1.5) {
-        var d = leaf_sdf(9u, v.uv.x, v.uv.y, 0.0); let sp = cover[v.id & 0xfffffffu].kind >> 8u;
-        // Fern leaflets are cut again into pinnules; broad leaves have a toothed edge.
-        if (sp == 4u) { d += 0.42 * (1.0 - v.uv.y * 0.5) * pow(abs(sin((v.uv.y - abs(v.uv.x) * 0.10) * 34.0)), 3.0) * smoothstep(0.15, 0.6, abs(v.uv.x) + 0.2); }
-        else if (sp != 7u && sp != 8u) { d += 0.10 * fract(v.uv.y * 19.0); }
-        if (d > 0.0) { discard; }
+    let k = u32(v.uv.z + 0.5); let organ = k & 15u;
+    if (organ == 1u || organ == 7u || organ == 9u || organ == 11u || organ == 12u || organ == 14u) {
+        if (k >= 16u && leaf_sdf(k >> 4u, v.uv.x, v.uv.y, f32(v.id & 15u)) > 0.0) { discard; }
+    } else if (organ == 2u && k < 16u) {
+        let w = pow(sat(v.uv.y + 0.02), 0.55) * sqrt(sat(1.0 - pow(v.uv.y, 6.0)));
+        if (abs(v.uv.x) > w && v.uv.x < 0.0) { discard; }
+        if (abs(v.uv.x) > w && abs(v.uv.y - 0.5) < 0.5) { discard; }
     }
-    if (v.uv.z > 1.5 && v.uv.z < 2.5) {
-        let w = pow(sat(v.uv.y), 0.55) * sqrt(sat(1.0 - pow(v.uv.y, 6.0)));
-        if (abs(v.uv.x) > w) { discard; }
-    }
-    return gout(select(-v.n, v.n, ff), v.uv, v.id);
+    return gout(select(-v.n, v.n, ff), vec4f(v.uv.xy, f32(organ), v.uv.w), v.id);
 }
 
 // Fallen leaves: a curled 2 x 3 sheet lying on the ground.
@@ -81,7 +80,8 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
     let ys = unpack2x16float(c.yaw_scale); let gr = unpack2x16float(c.normal);
     let r = u01x4(hash_u(c.seed));
     let cu = r.x * 1.3; let cv = r.y * 1.5 - 0.5;
-    var p = vec3f(u * 0.32 * cos(u * cu), 0.32 * abs(u) * sin(abs(u) * cu) * 0.8 + (v - 0.5) * (v - 0.5) * cv * 0.7, v - 0.5);
+    let sp = c.kind >> 8u; let form = W_LEAF[sp]; let hw = select(form.y * 0.5, 0.32, form.z == 6.0);
+    var p = vec3f(u * hw * cos(u * cu), hw * abs(u) * sin(abs(u) * cu) * 0.8 + (v - 0.5) * (v - 0.5) * cv * 0.7, v - 0.5);
     p.y += (r.z - 0.5) * u * 0.25 + (r.w - 0.5) * (v - 0.5) * 0.5;
     p = rot_y(p, ys.x) * ys.y;
     p.y += dot(gr, p.xz) + 0.004 + 0.012 * r.w;
@@ -92,7 +92,7 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
 @fragment fn fs_litter(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
     let c = cover[v.id & 0xfffffffu];
     let sp = c.kind >> 8u;
-    if (sp == 6u || sp == 7u) {
+    if (W_LEAF[sp].z == 6.0) {
         // A pinch of fallen needles, crossed at random.
         let q = vec2f(v.uv.x * 0.32, v.uv.y - 0.5); var d = 1.0;
         for (var i = 0u; i < 5u; i++) {
@@ -101,6 +101,6 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
         }
         if (d > 0.35 * fwidth(v.uv.y)) { discard; }
     }
-    else if (leaf_sdf(sp, v.uv.x, v.uv.y, f32(c.seed & 1023u)) > 0.0) { discard; }
+    else if (leaf_sdf(u32(W_LEAF[sp].z), v.uv.x, v.uv.y, f32(c.seed & 1023u)) > 0.0) { discard; }
     return gout(select(-v.n, v.n, ff), v.uv, v.id);
 }

@@ -4,7 +4,7 @@ fn grass_density(p: vec2f, m: Ground) -> f32 {
     let patchy = 0.5 + 0.5 * noise2(p * 0.45, g.seed ^ 201u) + 0.35 * noise2(p * 2.1, g.seed ^ 202u);
     var d = (1.0 - smoothstep(0.15, 0.6, m.rock)) * (1.0 - 0.92 * m.scree) * (1.0 - 0.93 * smoothstep(0.2, 0.7, m.alluv));
     d *= smoothstep(-0.25, 0.9, m.path + 0.5 * noise2(p * 1.7, g.seed ^ 203u));
-    d *= 1.0 - 0.80 * smoothstep(0.25, 0.8, m.canopy) * (1.0 - 0.6 * smoothstep(0.55, 0.9, patchy));
+    d *= 1.0 - 0.97 * smoothstep(0.25, 0.72, m.canopy) * (1.0 - 0.35 * smoothstep(0.75, 1.1, patchy));
     d *= smoothstep(0.0, 0.5, m.water);
     d *= 1.0 - 0.75 * smoothstep(0.55, 1.0, m.wear);
     switch m.use_ {
@@ -15,6 +15,16 @@ fn grass_density(p: vec2f, m: Ground) -> f32 {
         default: {}
     }
     return d * smoothstep(0.05, 0.35, patchy + 0.25);
+}
+// Share of the ground hidden under fallen leaves.
+fn leaf_cover(p: vec2f, m: Ground) -> f32 {
+    let fallen = f32(m.leaf.z + m.leaf.w) / 255.0;
+    let heap = 0.55 * noise2(p * 0.55, g.seed ^ 231u) + 0.35 * noise2(p * 2.3, g.seed ^ 232u);
+    var d = sat(fallen * 1.5 + 0.5 * heap * fallen) * smoothstep(-0.1, 0.5, m.water);
+    // Feet and water push them aside; they gather along the edges.
+    d *= mix(1.0, 0.42 + 0.5 * heap, smoothstep(0.45, -0.35, m.path)) * (1.0 - 0.55 * smoothstep(0.3, 0.8, m.rock));
+    if (m.use_ == 2u || m.use_ == 3u) { d *= 0.15; } else if (m.use_ != 0u) { d *= 0.5; }
+    return sat(d);
 }
 fn grass_height(p: vec2f, m: Ground) -> f32 {
     var h = 0.24 + 0.16 * noise2(p * 0.23, g.seed ^ 211u) + 0.10 * noise2(p * 1.3, g.seed ^ 212u);

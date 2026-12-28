@@ -131,6 +131,112 @@ fn ambient(n: vec3f) -> vec3f {
     return mix(mix(g.sky_ground, g.sky_side, sat(up * 2.0)), g.sky_up, sat(up * 2.0 - 1.0) * 0.8);
 }
 
+// Skin of a leaf on the ground. Just fallen, some weeks old, or last year's: each species
+// browns its own way, rot spreads from the edges and leaves dark specks.
+fn fallen_leaf(sp: u32, r: vec4f, uv: vec2f, ng: vec3f, fpu: f32, moist: f32) -> Surf {
+    var c = mix(W_GOLD[sp], W_RUST[sp], smoothstep(0.02, 0.35, r.x)) * (0.70 + 0.5 * r.w);
+    c = mix(c, mix(W_RUST[sp], vec3f(0.150, 0.098, 0.060), 0.7), smoothstep(0.30, 0.70, r.y)); c = mix(c, vec3f(0.070, 0.048, 0.034), smoothstep(0.62, 1.0, r.z));
+    if (W_LEAF[sp].z == 6.0) { return Surf(mix(vec3f(0.19, 0.105, 0.045), vec3f(0.10, 0.06, 0.035), r.x), 0.8, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.03); }
+    let near = 1.0 - smoothstep(0.03, 0.14, fpu); var n = ng;
+    if (near > 0.0) {
+        let ve = veins(uv.x, uv.y, fpu); let rot = noise2(uv * vec2f(3.0, 5.0) + r.zw * 90.0, 6u) + 0.5 * noise2(uv * vec2f(9.0, 14.0) + r.zw * 30.0, 7u);
+        c = mix(c, c * (1.0 + 0.55 * ve.x) * (1.0 + 0.3 * noise2(uv * vec2f(6.0, 11.0) + r.xy * 50.0, 5u)) * mix(1.0, 0.45, smoothstep(0.05, 0.5, rot + 0.5 * r.w - 0.2)), near);
+        c *= 1.0 - 0.55 * smoothstep(0.42, 0.6, noise2(uv * vec2f(22.0, 34.0) + r.yz * 70.0, 8u)) * near;
+        let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.35 * near);
+    }
+    let wet = sat(0.75 * g.damp * moist + 0.35 * g.damp * r.w + g.wet);
+    return Surf(c * (1.0 - 0.38 * wet), mix(0.72, 0.36, wet), n, 0.0, vec3f(0.0), 0.12, 1.0, 0.038);
+}
+
+// The carpet: layers of whole leaves, each cut to its outline, turned and tilted on its own,
+// with the shadow of those above. Far away it melts into its mean colour.
+fn leaf_floor(s: ptr<function, Surf>, p: vec2f, m: Ground, fp: f32, ng: vec3f) -> f32 {
+    let cov = leaf_cover(p, m); if (cov < 0.02) { return 0.0; }
+    let total = f32(m.leaf.z + m.leaf.w) + 0.001; let sp0 = m.leaf.x; let sp1 = m.leaf.y; let share = f32(m.leaf.w) / total;
+    let mean0 = mix(mix(W_GOLD[sp0], W_RUST[sp0], 0.62), vec3f(0.105, 0.070, 0.045), 0.52); let mean1 = mix(mix(W_GOLD[sp1], W_RUST[sp1], 0.62), vec3f(0.105, 0.070, 0.045), 0.52);
+    let blot = noise2(p * 5.0, 71u) + 0.6 * noise2(p * 14.0, 72u) * vis(14.0, fp);
+    let mean = mix(mean0, mean1, share) * (0.80 + 0.30 * blot) * (1.0 - 0.30 * g.damp * m.moist);
+    let fade = 1.0 - smoothstep(0.010, 0.030, fp); let lay = smoothstep(0.25, 0.75, cov * 1.25 + 0.30 * noise2(p * 7.0, 73u) - 0.05);
+    if (fade <= 0.0 || g.quality == 0u) {
+        (*s).alb = mix((*s).alb, mean, lay * 0.95); (*s).rough = mix((*s).rough, 0.8, lay); return lay;
+    }
+    var best = -1.0; var hit: Surf = *s; var shade = 1.0; let count = select(3u, 4u, g.quality > 2u);
+    for (var i = 0u; i < count; i++) {
+        let sz = 0.105 * (1.0 - 0.10 * f32(i)); let q = rot2(p, f32(i) * 1.1 + 0.4) / sz + f32(i) * 17.3; let b = floor(q);
+        for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+            let ci = vec2i(b) + vec2i(x, y); let h = hash2(ci, 801u + i); let r = u01x4(h);
+            if (r.w > cov * 1.35 - 0.10 * f32(i)) { continue; }
+            let r2 = u01x4(hash_u(h ^ 0x77u)); let z = f32(i) + r2.w; let sp = select(sp0, sp1, r2.x < share);
+            let form = W_LEAF[sp]; if (form.z == 6.0) { continue; }
+            let len = clamp(form.x, 0.045, 0.17) * (0.75 + 0.45 * r2.y); let o = (q - vec2f(ci) - r.xy) * sz; if (dot(o, o) > len * len * 0.36) { continue; }
+            let a = r.z * 6.2832; let ax = vec2f(cos(a), sin(a)); let along = dot(o, ax) / len + 0.5; let cross_ = dot(o, vec2f(-ax.y, ax.x)) / len;
+            // Curled rims foreshorten the blade.
+            let u = cross_ / (form.y * 0.5 * (0.72 + 0.28 * r2.z)); let d = leaf_sdf(u32(form.z), u, along, r2.x * 9.0);
+            if (d < 0.0) {
+                if (z > best) {
+                    best = z; let tilt = (r2.yz - 0.5) * 0.55; let cu = (r2.x - 0.35) * 0.9;
+                    var nn = ng + vec3f(tilt.x, 0.0, tilt.y); let sd = rot2(vec2f(-ax.y, ax.x), -(f32(i) * 1.1 + 0.4)); let fw = rot2(ax, -(f32(i) * 1.1 + 0.4));
+                    nn += vec3f(sd.x, 0.0, sd.y) * u * cu * 0.8 + vec3f(fw.x, 0.0, fw.y) * (along - 0.5) * (r2.w - 0.4) * 0.9;
+                    hit = fallen_leaf(sp, u01x4(hash_u(h ^ 0x1234u)), vec2f(u, along), normalize(nn), fp / len, m.moist);
+                }
+            } else if (d < 0.35 && z > best) { shade = min(shade, mix(0.55, 1.0, d / 0.35)); }
+        } }
+    }
+    // Leaves above throw a soft contact shadow on those below.
+    let under = select(1.0, 0.62 + 0.38 * sat((best + 0.6) / f32(count)), best >= 0.0) * mix(1.0, shade, 0.65);
+    var alb = (*s).alb * 0.62; var nn = (*s).n; var ro = (*s).rough; var on = 0.0;
+    if (best >= 0.0) { alb = hit.alb; nn = hit.n; ro = hit.rough; on = 1.0; }
+    (*s).alb = mix(mix((*s).alb, mean, lay * 0.95), alb, fade); (*s).n = normalize(mix((*s).n, nn, fade)); (*s).rough = mix((*s).rough, ro, on * fade); (*s).occ *= mix(1.0, under, fade);
+    return max(lay * (1.0 - fade), on);
+}
+fn rot2(p: vec2f, a: f32) -> vec2f { let c = cos(a); let s = sin(a); return vec2f(c * p.x - s * p.y, s * p.x + c * p.y); }
+
+// Organs of the undergrowth, coloured from the table. aux: position on the organ, organ, size.
+fn plant_surface(k: u32, r: vec4f, tint: vec4f, aux: vec4f, ng: vec3f, wp: vec3f, up: f32, fp: f32) -> Surf {
+    let organ = u32(aux.z + 0.5); let c0 = HERB_COL[k * 4u]; let fresh = c0.rgb; let old = HERB_COL[k * 4u + 1u].rgb; let c2 = HERB_COL[k * 4u + 2u].rgb; let c3 = HERB_COL[k * 4u + 3u].rgb;
+    let going = smoothstep(-0.18, 0.18, c0.w - tint.z); let vary = 0.76 + 0.48 * r.x; var c: vec3f; var tr = 0.0; var ro = 0.65; var n = ng; var occ = 0.45 + 0.55 * smoothstep(0.0, 0.16, up);
+    switch organ {
+        case 0u: { c = mix(fresh * 1.25, c3, 0.35 + 0.5 * going) * vary; ro = 0.6; tr = 0.1; }
+        case 1u: {
+            let len = max(aux.w, 0.006); let near = 1.0 - smoothstep(0.02, 0.09, fp / len); let ve = veins(aux.x, aux.y, fp / len); let q2 = aux.xy * vec2f(3.0, 7.0) + r.xy * 60.0 + floor(wp.xz * 9.0);
+            let blot = noise2(q2, 143u) + 0.5 * noise2(q2 * 3.1, 144u);
+            // The tip and the margin turn first, the midrib last.
+            let part_ = sat(going * 1.4 + 0.45 * (aux.y - 0.5) + 0.35 * abs(aux.x) - 0.35 + 0.35 * blot) * step(0.02, c0.w);
+            c = mix(fresh * vary * (1.0 + 0.18 * blot), old * (0.8 + 0.4 * r.y), smoothstep(0.35, 0.65, part_)); c = mix(c, c * 1.55 + vec3f(0.01, 0.012, 0.002), ve.x * 0.45 * near);
+            let bite = smoothstep(0.55, 0.62, noise2(q2 * 1.4, 146u)) * step(0.5, r.w); c = mix(c, vec3f(0.12, 0.070, 0.030), bite * 0.8 * near);
+            let tt = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (tt * ve.y + cross(ng, tt) * ve.z) * 0.32 * near); tr = 0.55; ro = 0.50 + 0.2 * going;
+        }
+        case 2u: { c = c2 * (0.72 + 0.40 * aux.y) * (0.9 + 0.2 * r.x); tr = 0.5; ro = 0.6; }
+        case 3u: { c = c3 * (0.75 + 0.5 * r.y) * (0.7 + 0.5 * aux.y); ro = 0.28; tr = 0.15; }
+        case 4u: { return cap_surface(k, r, aux, ng, wp, c2, c3, fp); }
+        case 5u: { let l = abs(fract(aux.x * 46.0) - 0.5) * 2.0; let v = vis(46.0 / 0.12, fp); c = mix(c3, c2, 0.15) * mix(0.72, 0.35 + 0.65 * smoothstep(0.1, 0.7, l), v); ro = 0.75; tr = 0.15; occ = 0.35 + 0.4 * aux.y; }
+        case 6u: { let f = noise2(vec2f(aux.x * 34.0, aux.y * 7.0) + r.xy * 9.0, 171u) * vis(700.0, fp); c = mix(c3, c2 * 0.8 + c3 * 0.2, 0.25 * smoothstep(0.5, 0.0, aux.y)) * (0.86 + 0.22 * f + 0.2 * r.x); ro = 0.75; tr = 0.08; }
+        case 7u: { c = fresh * (0.55 + 0.75 * aux.y) * vary * (0.85 + 0.4 * noise2(wp.xz * 60.0, 172u)); c = mix(c, old, 0.35 * smoothstep(0.3, 0.8, tint.x)); ro = 0.85; tr = 0.35; occ = 0.35 + 0.65 * aux.y; }
+        case 8u: { c = c3 * (0.8 + 0.35 * noise2(wp.xz * 220.0, 173u)); ro = 0.92; }
+        case 9u: { c = mix(c3, old, 0.35) * (0.7 + 0.6 * r.y); ro = 0.8; tr = 0.2; }
+        case 10u: { // polished shell, with the pale scar at its foot
+            let str_ = noise2(vec2f(aux.x * 30.0, aux.y * 1.5) + r.xy * 7.0, 174u); c = c2 * (0.85 + 0.35 * str_) * (0.8 + 0.4 * r.x); c = mix(c, c3, smoothstep(0.24, 0.16, aux.y)); ro = mix(0.22, 0.6, smoothstep(0.24, 0.16, aux.y)); }
+        case 11u: { c = mix(fresh, old, sat(going + 0.3 * r.y)) * (0.6 + 0.6 * aux.y); if (aux.w > 0.3) { c = old * 0.55; } ro = 0.75; tr = 0.1; }
+        case 12u: { let b = abs(fract((aux.y - abs(aux.x) * 0.3) * 34.0) - 0.5); c = mix(c2, c3, step(0.5, fract(aux.y * 4.0 + 0.3)) * 0.7) * (0.75 + 0.5 * b); c = mix(c, vec3f(0.5, 0.45, 0.36), step(abs(aux.x), 0.05)); ro = 0.6; tr = 0.4; }
+        case 13u: { c = c3 * (0.75 + 0.6 * noise2(wp.xz * 300.0, 175u)); ro = 0.42; }
+        default: { // twigs, cones, flakes of bark
+            let f = noise3d(wp * vec3f(130.0, 60.0, 130.0), 176u).w * vis(130.0, fp); c = c3 * (0.75 + 0.5 * r.z) * (1.0 + 0.5 * f); c = mix(c, vec3f(0.24, 0.25, 0.20), 0.45 * smoothstep(0.15, 0.4, noise3d(wp * 38.0, 177u).w) * vis(38.0, fp)); ro = 0.88; occ = 0.8; }
+    }
+    return Surf(c, ro, n, 0.0, vec3f(0.0), tr, occ, 0.035);
+}
+// Skin of a cap: aux.w is 0 smooth, 1 warty, 2 scaly, 3 zoned.
+fn cap_surface(k: u32, r: vec4f, aux: vec4f, ng: vec3f, wp: vec3f, c2: vec3f, c3: vec3f, fp: f32) -> Surf {
+    let a = aux.x * 2.0 * PI; let q = vec2f(cos(a), sin(a)) * (1.0 - aux.y); let m = noise2(q * 3.0 + r.xy * 40.0, 181u); let fine = noise2(q * 26.0 + r.zw * 30.0, 182u);
+    var c = c2 * (0.78 + 0.3 * r.x) * (1.0 + 0.22 * m + 0.10 * fine) * mix(1.12, 0.9, aux.y); var ro = mix(0.55, 0.30, 0.6 * g.damp); let kind = u32(aux.w / 0.75);
+    if (all(c2 < vec3f(0.02))) { let y = smoothstep(0.10, 0.22, noise2(vec2f(aux.y * 60.0, aux.x * 5.0) + r.xy * 20.0, 183u)); return Surf(mix(c2, c3, y), 0.16, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.05); }
+    if (aux.w > 0.5 && aux.w < 1.5) { let w = cells(q * 7.0 + r.xy * 9.0, 184u, 0.9); let on = smoothstep(0.30, 0.22, w.d1) * step(u01(w.h), 0.75) * smoothstep(0.02, 0.2, 1.0 - aux.y + 0.3); c = mix(c, c3 * 0.95, on); ro = mix(ro, 0.8, on); }
+    else if (aux.w >= 1.5 && aux.w < 2.6) { let w = cells(vec2f(aux.x * 26.0, aux.y * 7.0) + r.xy * 9.0, 185u, 0.9); let on = smoothstep(0.45, 0.25, w.d1) * smoothstep(0.0, 0.5, aux.y + 0.35 * u01(w.h)); c = mix(c3 * 0.95, c * 0.75, max(on, smoothstep(0.86, 0.95, aux.y))); ro = 0.85; }
+    else if (aux.w >= 2.6) { let z = sin((1.0 - aux.y) * 34.0 + 2.0 * m); c *= 0.72 + 0.45 * smoothstep(-0.4, 0.5, z); c = mix(c, c3 * 1.4, smoothstep(0.10, 0.02, aux.y)); ro = 0.75; }
+    // A crumb of leaf or soil sticks to most of them.
+    let dirt = smoothstep(0.42, 0.55, noise2(q * 6.0 + r.zw * 50.0, 186u)); c = mix(c, vec3f(0.10, 0.07, 0.045), dirt * 0.7 * step(0.35, r.y));
+    return Surf(c, ro, ng, 0.0, vec3f(0.0), 0.10, 1.0, 0.04);
+}
+
 fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     let p = wp.xz;
     let rl = ground_relief(p, m, fp * 1.5);
@@ -214,6 +320,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     s.trans = 0.25 * gd * far;
     s.n = normalize(mix(s.n, ng, 0.75 * far * gd));
     overgrow(&s, wp, ng, m.moist - 0.25, sat(0.25 + m.rock + 0.5 * m.canopy - on_path), fp);
+    leaf_floor(&s, p, m, fp, ng);
     return s;
 }
 
@@ -399,48 +506,39 @@ struct Out { @location(0) hdr: vec4f }
         } }
         case K_PART: { if (GROUP == 1u) { s = part_surface(parts[low], wp, ng, fp, ma.z + 0.35 * exp(-max(wp.y - hg, 0.0) * 1.4) - 0.1, inside, low); } }
         case K_WOOD: { if (GROUP == 2u) {
-            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu)); let rad = max(aux.z, 0.004);
-            let ph = aux.y * 2.0 * PI; let bp = vec3f(cos(ph) * rad, aux.x, sin(ph) * rad) + r.xyz * 17.0;
-            var c: vec3f; var gr = vec3f(0.0); var occ = 1.0;
-            let young = 1.0 - smoothstep(0.012, 0.07, rad);
-            if (sp == 0u || sp == 8u) { // beech and hazel, smooth and grey
-                let b = fbm3(vec3f(bp.x, bp.y * 2.6, bp.z), 7.0, 0.004, 6u, fp, 131u);
-                c = vec3f(0.235, 0.225, 0.200) * (1.0 + 60.0 * b.w); gr = b.xyz;
-                let eye = noise3d(vec3f(bp.x * 9.0, bp.y * 34.0, bp.z * 9.0), 132u).w; c *= 1.0 - 0.35 * smoothstep(0.35, 0.6, eye) * vis(34.0, fp);
-            } else if (sp == 2u) { // birch, papery with dark lenticels
-                let b = noise3d(vec3f(bp.x * 7.0, bp.y * 46.0, bp.z * 7.0), 133u); let big = noise3d(vec3f(bp.x * 3.0, bp.y * 3.2, bp.z * 3.0), 134u).w;
-                let dark = max(smoothstep(0.42, 0.62, b.w) * vis(46.0, fp), smoothstep(0.38, 0.62, big - 0.10 * aux.w * 0.3 + 0.12));
-                c = mix(vec3f(0.62, 0.60, 0.55), vec3f(0.045, 0.040, 0.035), dark); gr = vec3f(0.0, b.y * 0.05, 0.0) + fbm3(bp, 60.0, 0.001, 4u, fp, 135u).xyz;
-            } else { // furrowed plates
-                let deep = select(0.022, 0.014, sp >= 6u); let st = select(0.15, 0.36, sp >= 6u);
-                let w = noise3d(vec3f(bp.x * 9.0, bp.y * 2.0, bp.z * 9.0), 136u);
-                let a = noise3d(vec3f(bp.x, bp.y * st, bp.z) * 26.0 + w.xyz * 0.12 + 0.16 * noise3d(TURN * bp * 58.0, 142u).xyz * vis(58.0, fp) + 0.09 * noise3d(TURN * bp * 150.0, 143u).xyz * vis(150.0, fp), 137u);
-                // Finer cracks split the plates; flakes and grit cover them.
-                let a2 = noise3d(TURN * vec3f(bp.x, bp.y * st * 1.6, bp.z) * 71.0 + a.xyz * 0.10, 139u); let v2 = vis(71.0, fp);
-                let fl = crease3(vec3f(bp.x, bp.y * 0.45, bp.z), 95.0, 0.0034, 5u, fp, 140u); let gt = grit(bp, fp, 141u);
-                let av = vis(26.0, fp); let ridge = 1.0 - min(abs(a.w) + 0.10 * a2.w * v2, 1.6 * abs(a2.w) * v2 + 0.16 + 9.0 * (1.0 - v2));
-                let b = fbm3(vec3f(bp.x, bp.y * 0.5, bp.z), 70.0, 0.0030, 4u, fp, 138u);
-                let base = select(select(vec3f(0.150, 0.122, 0.090), vec3f(0.185, 0.115, 0.072), sp == 7u), vec3f(0.120, 0.090, 0.068), sp == 6u);
-                c = base * mix(1.0, 0.40 + 0.80 * smoothstep(0.0, 0.62, 1.45 - 1.4 * ridge), av) * (1.0 + 60.0 * b.w) * (1.0 + 46.0 * fl.w) * (1.0 + 0.5 * gt.tone);
-                c = mix(c, vec3f(0.24, 0.225, 0.19), 0.35 * smoothstep(0.1, 0.5, w.w) * (1.0 - smoothstep(0.6, 0.9, ridge)));
-                gr = (sign(a.w) * a.xyz * vec3f(1.0, st, 1.0) * 26.0 * deep * av * smoothstep(0.008, 0.05, rad) * 0.8 + b.xyz + fl.xyz + gt.gr); occ = mix(1.0, 1.0 - 0.5 * smoothstep(0.75, 1.0, ridge), av);
+            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu)); let tissue = u32(aux.y * 0.5 + 0.001);
+            if (tissue == 0u) {
+                s = bark_surface(sp, r, aux, ng, fp);
+                let old = smoothstep(0.012, 0.07, aux.z);
+                overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.34 * exp(-aux.w * 0.75) - 0.10, old, fp);
+            } else if (tissue == 1u) { // broken or sawn wood: rings, rays, checks, rot from the middle
+                let q = aux.x; let a = fract(aux.y) * 2.0 * PI; let pp = vec3f(cos(a) * q, 0.0, sin(a) * q);
+                let w = 0.010 * noise3d(pp * 9.0 + r.xyz * 9.0, 161u).w; let ring = fract((q + w) / 0.0045); let b = fbm3(pp + r.xyz * 5.0, 60.0, 0.0030, 6u, fp, 162u);
+                var c = mix(vec3f(0.27, 0.185, 0.105), vec3f(0.17, 0.115, 0.070), r.x) * (1.0 - 0.35 * smoothstep(0.4, 0.95, ring) * vis(220.0, fp)) * (1.0 + 60.0 * b.w);
+                let ck = noise2(vec2f(a * 3.2 + r.y * 40.0, q * 3.0), 163u); c *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.05, abs(ck))) * smoothstep(0.2, 0.9, q / max(aux.z, 0.01));
+                c = mix(c, vec3f(0.12, 0.10, 0.085), 0.55 * r.z); s = Surf(c, 0.92, bump(ng, b.xyz * 1.6), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
+                overgrow(&s, wp, ng, ma.z + 0.05, 1.0, fp);
+            } else { // earth held by torn roots
+                let b = fbm3(wp, 14.0, 0.016, 8u, fp, 164u); let gt = grit(wp, fp, 165u);
+                s = Surf(vec3f(0.135, 0.092, 0.058) * (1.0 + 22.0 * b.w) * (1.0 + 0.6 * gt.tone), 0.96, bump(ng, b.xyz + gt.gr * 1.4), 0.0, vec3f(0.0), 0.0, sat(0.8 + 20.0 * b.w), 0.03);
             }
-            c = mix(c, vec3f(0.115, 0.080, 0.050), young * 0.6);
-            s = Surf(c, 0.92, bump(ng, gr), 0.0, vec3f(0.0), 0.0, occ, 0.03);
-            overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.28 * exp(-aux.w * 0.55) - 0.08, 1.0 - young, fp);
         } }
         case K_LEAF: { if (GROUP == 2u) {
-            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu));
-            if (sp >= 10u) { s = fauna_surface(sp - 10u, low & 0xfffffu, ng, aux); break; }
-            var c = foliage_colour(sp, r); var n = ng; let size = max(aux.w, 0.01);
-            if (sp != 6u && sp != 7u) {
-                let ve = veins(aux.x, aux.y, fp / size); let blotch = noise2(aux.xy * vec2f(5.0, 9.0) + r.xy * 30.0, 141u) * (1.0 - smoothstep(0.02, 0.1, fp / size));
-                c = mix(c, c * 1.7 + vec3f(0.02, 0.025, 0.004), ve.x * 0.45) * (1.0 + 0.22 * blotch);
-                let bite = smoothstep(0.55, 0.62, noise2(aux.xy * vec2f(4.0, 8.0) + r.zw * 90.0, 142u)) * step(0.7, r.w); c = mix(c, vec3f(0.16, 0.085, 0.03), bite * 0.8);
-                let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.30 * (1.0 - smoothstep(0.03, 0.2, fp / size)));
-            } else { c *= 0.8 + 0.5 * aux.y; }
-            s = Surf(c, select(0.48, 0.55, sp >= 6u), n, 0.0, vec3f(0.0), 0.62, 0.45 + 0.55 * aux.z, 0.035);
-            droplets(&s, aux.xy * size, fp, g.wet);
+            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0x3fffu));
+            if (sp >= 64u) { s = fauna_surface(sp - 64u, low & 0xfffffu, ng, aux); break; }
+            var c = foliage_colour(sp, low, r); var n = ng; let size = max(aux.w, 0.004); let form = W_LEAF[sp]; let turn = f32((low >> 14u) & 63u) / 63.0; var occ = 1.0; var ro = 0.50; var tr = 0.62;
+            if (form.z != 6.0) {
+                let near = 1.0 - smoothstep(0.02, 0.10, fp / size); let ve = veins(aux.x, aux.y, fp / size); let blotch = noise2(aux.xy * vec2f(4.0, 8.0) + r.xy * 30.0, 141u);
+                c = mix(c, c * 1.55 + vec3f(0.015, 0.02, 0.004), ve.x * 0.45 * near) * (1.0 + 0.20 * blotch * near);
+                // Autumn starts at the edge and between the veins; green lasts along them.
+                let edge = smoothstep(0.35, 0.95, abs(aux.x) + 0.35 * aux.y) + 0.5 * blotch - 0.6 * ve.x; let going = smoothstep(0.15, 0.5, turn) * smoothstep(0.95, 0.6, turn);
+                c = mix(c, mix(W_GOLD[sp], W_RUST[sp], smoothstep(0.6, 1.0, edge)), going * smoothstep(0.35, 0.9, edge) * 0.75 * near);
+                let spot = smoothstep(0.50, 0.60, noise2(aux.xy * vec2f(9.0, 17.0) + r.zw * 90.0, 142u) + 0.12 * turn) * step(0.45, r.w); c = mix(c, vec3f(0.085, 0.045, 0.020), spot * 0.75 * near);
+                let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.30 * near);
+                if (sp == 11u || sp == 12u) { ro = 0.30; tr = 0.15; } else { ro = 0.46 + 0.25 * turn; }
+            } else { c *= 0.75 + 0.5 * aux.y; ro = 0.55; tr = 0.30; }
+            s = Surf(c, ro, n, 0.0, vec3f(0.0), tr, mix(0.62, 1.0, aux.z), 0.035);
+            droplets(&s, aux.xy * size, fp, max(g.wet, 0.35 * g.damp));
         } }
         case K_BLADE: { if (GROUP == 2u) {
             let c0 = cover[low]; let t = unpack4x8unorm(c0.tint); let r = u01x4(hash_u(c0.seed ^ 77u));
@@ -453,41 +551,12 @@ struct Out { @location(0) hdr: vec4f }
             droplets(&s, vec2f(aux.x * 0.004, aux.y * aux.z), fp, max(g.wet, g.fog * 260.0)); contact_len = 0.06;
         } }
         case K_PLANT: { if (GROUP == 2u) {
-            let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); let sp = c0.kind >> 8u; var c: vec3f; var tr = 0.5; var ro = 0.55; var n = ng;
-            if (aux.z < 0.5) { c = vec3f(0.070, 0.115, 0.028); }                                   // stem
-            else if (aux.z < 1.5) { // leaf
-                c = select(vec3f(0.050, 0.105, 0.020), vec3f(0.085, 0.150, 0.050), sp == 7u) * (0.75 + 0.5 * r.x); let ve = veins(aux.x, aux.y, fp / 0.05); c = mix(c, c * 1.8, ve.x * 0.4);
-                let near = 1.0 - smoothstep(0.0006, 0.0025, fp); let q2 = aux.xy * vec2f(3.0, 7.0) + r.xy * 60.0;
-                let blot = noise2(q2, 143u) + 0.5 * noise2(q2 * 3.1, 144u); let cell = cells(aux.xy * vec2f(60.0, 130.0), 145u, 1.0);
-                // Tissue: mottling, stomata-sized cells, insect bites and dry tips.
-                c *= (1.0 + 0.20 * blot) * (1.0 + (0.35 * (0.5 - cell.d1) + 0.12 * (u01(cell.h) - 0.5)) * near);
-                let bite = smoothstep(0.52, 0.60, noise2(q2 * 1.4, 146u)) * step(0.45, r.w); c = mix(c, vec3f(0.17, 0.095, 0.035), bite * 0.85);
-                c = mix(c, vec3f(0.22, 0.16, 0.05), smoothstep(0.80, 1.0, aux.y + 0.12 * blot) * step(0.35, r.z) * 0.7);
-                // The blade swells between its side veins.
-                let ph = (aux.y - abs(aux.x) * 0.42) * 9.0 * 2.0 * PI; let tt = normalize(cross(ng, vec3f(0.31, 0.77, 0.55)));
-                n = normalize(ng + ((tt * ve.y + cross(ng, tt) * (ve.z + 0.35 * sin(ph))) * 0.32 + (tt * cell.dir.x + cross(ng, tt) * cell.dir.y) * 0.12 * near) * (1.0 - smoothstep(0.004, 0.012, fp)));
-            } else if (aux.z < 2.5) { // petal
-                c = array<vec3f, 4>(vec3f(0.78, 0.78, 0.74), vec3f(0.80, 0.56, 0.02), vec3f(0.42, 0.11, 0.40), vec3f(0.72, 0.045, 0.02))[min(sp, 3u)];
-                c *= 0.75 + 0.35 * aux.y + 0.12 * sin(aux.x * 14.0) * vis(700.0, fp); if (sp == 3u) { c *= mix(0.12, 1.0, smoothstep(0.05, 0.3, aux.y)); } tr = 0.6;
-            } else if (aux.z < 3.5) { // heart
-                let k = cells(aux.xy * 9.0, 9u, 0.7); c = select(vec3f(0.62, 0.36, 0.02), vec3f(0.05, 0.05, 0.03), sp == 3u) * (1.25 - 0.8 * k.d1); tr = 0.0; ro = 0.85;
-            } else if (aux.z < 4.5) { c = vec3f(0.45, 0.32, 0.12) * (0.75 + 0.5 * aux.y); ro = 0.7; } // ear
-            else if (aux.z < 5.5) { // cap
-                c = mix(vec3f(0.30, 0.13, 0.05), vec3f(0.52, 0.40, 0.26), r.x) * (0.8 + 0.3 * noise2(aux.xy * 20.0, 3u)); tr = 0.05; ro = 0.45;
-            } else { c = vec3f(0.62, 0.56, 0.44) * (0.85 + 0.15 * sin(aux.x * 200.0) * vis(900.0, fp)); tr = 0.1; } // stipe and gills
-            s = Surf(c, ro, n, 0.0, vec3f(0.0), tr, 0.4 + 0.6 * smoothstep(0.0, 0.25, wp.y - c0.y), 0.035);
-            droplets(&s, wp.xz, fp, max(g.wet, g.fog * 260.0));
+            let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); s = plant_surface(c0.kind >> 8u, r, unpack4x8unorm(c0.tint), aux, ng, wp, wp.y - c0.y, fp);
+            droplets(&s, wp.xz, fp, max(max(g.wet, 0.4 * g.damp), g.fog * 260.0));
         } }
         case K_LITTER: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); let sp = c0.kind >> 8u;
-            var c = mix(vec3f(0.205, 0.092, 0.026), vec3f(0.33, 0.185, 0.052), r.x); c = mix(c, vec3f(0.115, 0.070, 0.040), r.y * r.y); c = mix(c, vec3f(0.42, 0.31, 0.045), step(0.93, r.z));
-            let ve = veins(aux.x, aux.y, fp / 0.07); c *= 1.0 + 0.55 * ve.x; c *= 1.0 + 0.3 * noise2(aux.xy * vec2f(6.0, 11.0) + r.xy * 50.0, 5u);
-            // Rot spreads from the edges and leaves dark specks.
-            let rot = noise2(aux.xy * vec2f(3.0, 5.0) + r.zw * 90.0, 6u) + 0.5 * noise2(aux.xy * vec2f(9.0, 14.0) + r.zw * 30.0, 7u); c *= mix(1.0, 0.42, smoothstep(0.05, 0.5, rot + 0.5 * r.w - 0.2));
-            c *= 1.0 - 0.6 * smoothstep(0.42, 0.6, noise2(aux.xy * vec2f(22.0, 34.0) + r.yz * 70.0, 8u)) * vis(500.0, fp);
-            if (sp == 6u || sp == 7u) { c = vec3f(0.19, 0.105, 0.045); }
-            let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55)));
-            s = Surf(c * mix(1.0, 0.6, unpack4x8unorm(c0.tint).y), 0.68, normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.35), 0.0, vec3f(0.0), 0.25, 0.8, 0.035);
+            s = fallen_leaf(sp, r, aux.xy, ng, fp / max(aux.w, 0.02), unpack4x8unorm(c0.tint).y); s.occ = 0.9;
         } }
         case K_PEBBLE: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u));
@@ -535,7 +604,9 @@ struct Out { @location(0) hdr: vec4f }
     }
     let rd = reflect(-v, s.n); let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(1.0 - sat(dot(s.n, v)), 5.0);
     let env = mix(mix(sky_clear(normalize(rd + vec3f(0.0, 0.02, 0.0))), ambient(rd), smoothstep(0.1, 0.6, s.rough)), g.sky_ground, smoothstep(0.05, -0.15, rd.y));
-    c += env * fr * indoor * mix(0.25, 1.0, under) * ao * (1.0 - 0.6 * s.rough);
+    // Rough and leafy things seen at a low angle mirror their neighbours, not the sky.
+    let veil = select(1.0, 0.30, kind == K_WOOD || kind == K_LEAF || kind == K_PLANT || kind == K_LITTER || kind == K_BLADE || kind == K_TERRAIN && s.rough > 0.2);
+    c += env * fr * veil * indoor * mix(0.15, 1.0, under) * ao * (1.0 - 0.6 * s.rough);
     for (var i = 0u; i < g.nlights; i++) {
         let l = g.lights[i]; let d = l.pos - rel; let d2 = dot(d, d);
         if (d2 > l.radius * l.radius) { continue; }

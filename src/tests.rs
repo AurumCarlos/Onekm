@@ -2,6 +2,7 @@
 use crate::plan::{self, Plan};
 use crate::terrain::{self, Terrain};
 use crate::trees::grow_library;
+use crate::ways::{self, Way};
 use crate::world::{Maps, World};
 use glam::Vec2;
 
@@ -13,16 +14,32 @@ fn valley(seed: u64) -> (Terrain, Maps, Plan) {
 }
 
 fn check_valley(seed: u64) {
-    let (t, _, p) = valley(seed);
+    let (t, maps, p) = valley(seed);
     assert!(t.h.d.iter().all(|h| h.is_finite()), "seed {seed}: broken relief");
     for s in &t.streams {
         assert!(s.level.windows(2).all(|w| w[1] <= w[0] + 1e-3), "seed {seed}: water flows uphill");
     }
     let n = p.lots.len();
-    assert!((30..=60).contains(&n), "seed {seed}: {n} buildings");
+    assert!((12..=20).contains(&n), "seed {seed}: {n} buildings");
     let open = p.lots.iter().filter(|l| l.open).count();
     assert!(open >= 5, "seed {seed}: {open} open interiors");
     assert!(!p.bridges.is_empty(), "seed {seed}: no bridge");
+    // Paths: enough of them, a two-kilometre walk, and no dead end that leads nowhere.
+    let kept = |w: &ways::Path| !matches!(w.kind, Way::Lost | Way::Run);
+    let total: f32 = p.paths.iter().filter(|w| kept(w)).map(|w| w.length()).sum();
+    assert!(total >= 6000.0, "seed {seed}: only {total:.0} m of paths");
+    let walk: f32 = p.paths.iter().filter(|w| w.looped).map(|w| w.length()).sum();
+    assert!((1700.0..=2300.0).contains(&walk), "seed {seed}: the loop is {walk:.0} m long");
+    for (i, w) in p.paths.iter().enumerate().filter(|(_, w)| kept(w)) {
+        for e in [w.pts[0], *w.pts.last().unwrap()] {
+            let on = |q: &Vec2| q.distance(e) < 9.0;
+            let joins = p.paths.iter().enumerate().any(|(k, o)| k != i && kept(o) && o.pts.iter().any(on));
+            let edge = e.abs().max_element() > terrain::HALF - 9.0;
+            let site = p.lots.iter().any(|l| l.centre.distance(e) < 22.0) || p.ruin.distance(e) < 22.0 || p.landing.distance(e) < 9.0;
+            let field = maps.parcel[t.h.index(e)][0] != 0;
+            assert!(joins || edge || site || field, "seed {seed}: path {i} ({:?}) ends nowhere at {e}", w.kind);
+        }
+    }
     for (i, a) in p.lots.iter().enumerate() {
         assert!(
             a.kind == plan::Kind::Mill || t.water_dist.d[t.h.index(a.centre)] > 0.0,
@@ -38,13 +55,23 @@ fn check_valley(seed: u64) {
 }
 
 #[test]
-fn valleys_1_to_4_are_sound() {
-    (1..=4).for_each(check_valley);
+fn valleys_1_to_2_are_sound() {
+    (1..=2).for_each(check_valley);
 }
 
 #[test]
-fn valleys_5_to_8_are_sound() {
-    (5..=8).for_each(check_valley);
+fn valleys_3_to_4_are_sound() {
+    (3..=4).for_each(check_valley);
+}
+
+#[test]
+fn valleys_5_to_6_are_sound() {
+    (5..=6).for_each(check_valley);
+}
+
+#[test]
+fn valleys_7_to_8_are_sound() {
+    (7..=8).for_each(check_valley);
 }
 
 #[test]
@@ -75,7 +102,7 @@ fn walls_stop_the_walker() {
     for _ in 0..400 {
         let next = p + Vec2::new(0.04, 0.02);
         let feet = w.footing(next, w.ground(next));
-        let q = w.collide(next, feet, &lib);
+        let q = w.collide(next, feet);
         assert!(q.is_finite() && q.distance(next) < 3.0);
         p = q;
     }

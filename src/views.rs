@@ -1,8 +1,8 @@
 //! Fixed cameras of the forest and the countryside, chosen by rule from the generated world.
 
-use crate::plan::Path;
 use crate::terrain::{HALF, N, Terrain};
 use crate::util::*;
+use crate::ways::{Path, Way};
 use crate::world::{Maps, Place, Tree};
 use glam::{Vec2, Vec3};
 use std::collections::BTreeMap;
@@ -152,10 +152,10 @@ pub fn find(
         taken.push(b.1);
         out.insert(name, Place { pos: at(b.1, 1.62), look: at(b.2, 0.7) });
     };
-    lane("lane_track", &|_, p| if p.half > 1.3 { 3.0 } else { 0.0 });
-    lane("lane_sunken", &|_, p| if p.half > 0.9 && p.half < 1.3 { 3.0 } else { 0.0 });
-    lane("lane_trail", &|_, p| if p.half < 0.7 { 3.0 } else { 0.0 });
-    lane("lane_lost", &|_, p| if p.half < 0.7 { 2.0 } else { 0.0 });
+    lane("lane_track", &|_, p| if p.kind == Way::Track { 9.0 } else { 0.0 });
+    lane("lane_sunken", &|_, p| if p.kind == Way::Sunken { 9.0 } else { 0.0 });
+    lane("lane_trail", &|_, p| if p.kind == Way::Trail { 9.0 } else { 0.0 });
+    lane("lane_lost", &|_, p| if p.kind == Way::Lost { 9.0 } else { 0.0 });
     // Hamlet from the slope above it, open country from its highest open edge.
     let mut far = |name: &'static str, r: (f32, f32), up: f32, goal: Vec2| {
         let mut b = (f32::MIN, Vec2::ZERO);

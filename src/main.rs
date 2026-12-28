@@ -12,7 +12,11 @@ mod shapes;
 mod terrain;
 #[cfg(test)]
 mod tests;
+mod flora;
+mod history;
 mod trees;
+mod undergrowth;
+mod ways;
 mod util;
 mod views;
 mod world;

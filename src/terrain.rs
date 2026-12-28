@@ -692,7 +692,22 @@ pub fn generate(seed: u64) -> Terrain {
         let axis = streams[0].pts.iter().copied().min_by(|a, b| a.distance(end).total_cmp(&b.distance(end)));
         line.extend(axis);
         let pts = resample(&line.iter().step_by(4).cloned().chain([*line.last().unwrap()]).collect::<Vec<_>>(), 2.0, 3);
-        let mut level: Vec<f32> = pts.iter().map(|p| filled.cubic(*p) - 0.12).collect();
+        // Steepest descent on a grid runs dead straight on even slopes; water does not.
+        let n = pts.len();
+        let bent: Vec<Vec2> = (0..n)
+            .map(|k| {
+                let q = pts[k];
+                let d = (pts[(k + 1).min(n - 1)] - pts[k.saturating_sub(1)]).normalize_or(Vec2::X).perp();
+                let ease = smooth(0.0, 12.0, k.min(n - 1 - k) as f32);
+                q + d * ease
+                    * (7.0 * noise(s ^ 83, q.x / 37.0, q.y / 37.0)
+                        + 3.2 * noise(s ^ 84, q.x / 13.0, q.y / 13.0)
+                        + 0.9 * noise(s ^ 85, q.x / 4.5, q.y / 4.5))
+            })
+            .collect();
+        let mut level: Vec<f32> =
+            (0..n).map(|k| filled.cubic(bent[k]).min(filled.cubic(pts[k]) + 0.5) - 0.12).collect();
+        let pts = bent;
         for k in 1..level.len() {
             level[k] = level[k].min(level[k - 1] - 0.002);
         }

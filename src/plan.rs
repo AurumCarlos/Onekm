@@ -3,12 +3,13 @@
 
 use crate::terrain::{HALF, SIZE, Terrain};
 use crate::util::*;
+use crate::ways::{self, Crossing, Path, Way};
 use crate::world::{Maps, land};
 use glam::Vec2;
 use std::collections::BinaryHeap;
 use std::f32::consts::{FRAC_PI_6, PI, TAU};
 
-const G: usize = 250;
+pub const G: usize = 250;
 const CELL: f32 = SIZE / G as f32;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -56,18 +57,13 @@ impl Lot {
     }
 }
 
-pub struct Path {
-    pub pts: Vec<Vec2>,
-    pub half: f32,
-}
-
 pub struct Bridge {
     pub a: Vec2,
     pub b: Vec2,
     pub half: f32,
     pub deck: f32,
     pub water: f32,
-    pub small: bool,
+    pub kind: Crossing,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -91,32 +87,39 @@ pub struct Plan {
     pub bridges: Vec<Bridge>,
     pub bounds: Vec<Boundary>,
     pub ruin: Vec2,
+    /// Where the forest track ends and the timber is stacked.
+    pub landing: Vec2,
     pub mill_axis: Option<(Vec2, Vec2, f32)>,
     pub orchard: Vec<Vec2>,
     /// Slate or canal tiles dominate, depending on the valley.
     pub slate: bool,
 }
 
-struct Field {
-    h: Vec<f32>,
-    side: Vec<f32>,
-    river: Vec<bool>,
-    stream: Vec<bool>,
-    bad: Vec<bool>,
-    used: Vec<bool>,
+/// What a walker looking for a way knows of the ground.
+pub struct Field {
+    pub h: Vec<f32>,
+    pub side: Vec<f32>,
+    pub river: Vec<bool>,
+    pub stream: Vec<bool>,
+    pub bad: Vec<bool>,
+    pub used: Vec<bool>,
+    /// Cost of walking on an existing path, relative to open ground.
+    pub pull: f32,
+    /// Small obstacles nobody maps: thickets, hollows, a neighbour's wall.
+    pub rough: Vec<f32>,
 }
 
-fn cell_pos(i: usize) -> Vec2 {
+pub fn cell_pos(i: usize) -> Vec2 {
     Vec2::new((i % G) as f32 + 0.5, (i / G) as f32 + 0.5) * CELL - HALF
 }
-fn cell_of(p: Vec2) -> usize {
+pub fn cell_of(p: Vec2) -> usize {
     let q = ((p + HALF) / CELL).clamp(Vec2::ZERO, Vec2::splat(G as f32 - 1.0));
     q.y as usize * G + q.x as usize
 }
 
 /// Cheapest walk between two cells. Climbing costs far more than distance, wading more
 /// still, and an existing path is always tempting, which merges routes into a network.
-fn route(f: &mut Field, from: Vec2, to: impl Fn(usize) -> bool) -> Vec<Vec2> {
+pub fn route(f: &mut Field, from: Vec2, to: impl Fn(usize) -> bool) -> Vec<Vec2> {
     let s = cell_of(from);
     let mut dist = vec![f32::MAX; G * G];
     let mut prev = vec![usize::MAX; G * G];
@@ -162,9 +165,9 @@ fn route(f: &mut Field, from: Vec2, to: impl Fn(usize) -> bool) -> Vec<Vec2> {
             let grade = (f.h[j] - f.h[i]).abs() / l;
             let mid = (y + dy / 2) as usize * G + (x + dx / 2) as usize;
             let wet = f.river[j] || f.river[mid];
-            let mut c = l * (1.0 + (grade / 0.10).powi(2) + (f.side[j] / 0.5).powi(2) * 1.5);
+            let mut c = l * (f.rough[j] + (grade / 0.10).powi(2) + (f.side[j] / 0.5).powi(2) * 1.5);
             if f.used[j] && f.used[i] {
-                c *= 0.30;
+                c *= f.pull;
             } else if wet {
                 c += 60.0;
             } else if f.stream[j] {
@@ -209,6 +212,14 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         stream: vec![false; G * G],
         bad: vec![false; G * G],
         used: vec![false; G * G],
+        pull: 0.3,
+        rough: (0..G * G)
+            .map(|i| {
+                let p = cell_pos(i);
+                1.0 + 1.3 * noise(s ^ 21, p.x / 46.0, p.y / 46.0).max(-0.6) + 0.5 * noise(s ^ 22, p.x / 15.0, p.y / 15.0)
+            })
+            .map(|r| r.max(0.35))
+            .collect(),
     };
     for i in 0..G * G {
         let p = cell_pos(i);
@@ -289,11 +300,10 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         b.1
     };
     let c0 = cell_of(centre);
-    let road_half = 1.55;
     for up in [true, false] {
         let g = gate(&f, up);
         let r = route(&mut f, g, |i| i == c0);
-        paths.push(Path { pts: r, half: road_half });
+        paths.push(Path { pts: r, half: Way::Road.half(), kind: Way::Road, looped: false });
     }
     // Lanes leave the square toward the gentlest ground around it.
     let mut dirs: Vec<(f32, Vec2)> = (0..24)
@@ -312,10 +322,10 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     let mut lanes: Vec<Vec2> = vec![];
     for (_, q) in dirs {
         let on_road = paths.iter().flat_map(|p| &p.pts).any(|p| p.distance(q) < 30.0);
-        if lanes.len() < 4 && !on_road && lanes.iter().all(|l| l.distance(q) > 62.0) {
+        if lanes.len() < 2 && !on_road && lanes.iter().all(|l| l.distance(q) > 62.0) {
             lanes.push(q);
             let r = route(&mut f, q, |i| i == c0);
-            paths.push(Path { pts: r, half: 1.15 });
+            paths.push(Path { pts: r, half: 1.1, kind: Way::Road, looped: false });
         }
     }
 
@@ -395,12 +405,6 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         }
     }
     let hut = hut.1;
-    for (q, half) in [(mill_door, 1.15), (across.1, 1.05), (hut, 0.55), (ruin, 0.50)] {
-        let used = f.used.clone();
-        let r = route(&mut f, q, |i| used[i]);
-        paths.push(Path { pts: r, half });
-    }
-
     // Straight cells become walked lines.
     for p in &mut paths {
         if p.pts.len() > 2 {
@@ -410,11 +414,18 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
             p.pts = resample(&q, 1.4, 3);
         }
     }
+    let goals = [(mill_door, Way::Road), (across.1, Way::Track), (hut, Way::Trail), (ruin, Way::Trail)];
+    ways::network(seed, t, &mut f, centre, &goals, &mut paths);
     paths.retain(|p| p.pts.len() > 3);
 
     let bridges = find_bridges(t, &paths, &river);
-    grade_paths(t, &paths, &bridges);
-    stamp_paths(maps, &paths);
+    ways::grade(seed, t, &paths, |q, z| {
+        bridges.iter().filter(|b| b.kind == Crossing::Arch).fold(z, |z, b| {
+            let d = q.distance(b.a).min(q.distance(b.b));
+            z.max(lerp(b.deck - 0.02, z, smooth(0.5, 16.0, d)))
+        })
+    });
+    ways::stamp(seed, t, maps, &paths);
 
     // Buildings along the streets, dense at the square, sparse at the ends.
     let square = 9.5;
@@ -463,26 +474,27 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
             break;
         }
     }
-    let streets = paths.len().min(6);
-    // Narrow valleys need the later passes, which build further out, to reach a village.
+    // Roads and lanes only: the paths beyond have no houses.
+    let streets = paths.iter().take_while(|p| p.kind == Way::Road).count().min(4);
+    // Narrow valleys need the later passes, which build further out, to reach a hamlet.
     for pass in 0..5 {
-        if pass > 1 && lots.len() >= 36 {
+        if pass > 1 && lots.len() >= 14 {
             break;
         }
-        let reach = [135.0, 135.0, 190.0, 250.0, 330.0][pass];
+        let reach = [62.0, 85.0, 130.0, 200.0, 330.0][pass];
         for path in &paths[..streets] {
             for sd in [-1.0f32, 1.0] {
                 let mut k = 0usize;
                 while k + 1 < path.pts.len() {
                     let p = path.pts[k];
                     let d = p.distance(centre);
-                    if d > reach || lots.len() >= if pass > 1 { 38 } else { 54 } {
+                    if d > reach || lots.len() >= 16 {
                         k += 1;
                         continue;
                     }
                     let dir = (path.pts[k + 1] - p).normalize_or(Vec2::X);
                     let out = dir.perp() * sd;
-                    let barn = rng.chance(0.10 + 0.30 * smooth(50.0, 110.0, d));
+                    let barn = rng.chance(0.30 + 0.25 * smooth(30.0, 80.0, d));
                     let half = if barn {
                         Vec2::new(rng.range(4.2, 6.0), rng.range(3.4, 4.3))
                     } else {
@@ -590,17 +602,20 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         }
     }
     let mill_axis = Some((river.pts[mk], flow, river.level[mk]));
-    Plan { centre, square, paths, lots, bridges, bounds, ruin, mill_axis, orchard, slate: rng.chance(0.5) }
+    Plan { centre, square, paths, lots, bridges, bounds, ruin, landing: across.1, mill_axis, orchard, slate: true }
 }
 
 fn find_bridges(t: &Terrain, paths: &[Path], river: &crate::terrain::Stream) -> Vec<Bridge> {
     let mut out: Vec<Bridge> = vec![];
-    for p in paths {
+    // The widest user decides what is built, so he comes first.
+    let mut order: Vec<&Path> = paths.iter().filter(|p| p.kind != Way::Run).collect();
+    order.sort_by(|a, b| b.half.total_cmp(&a.half));
+    for p in order {
         let mut start: Option<usize> = None;
         for k in 0..p.pts.len() {
             let i = t.h.index(p.pts[k]);
             let main = river.pts.iter().map(|q| q.distance(p.pts[k])).fold(f32::MAX, f32::min) < 9.0;
-            let over = t.water_dist.d[i] < if main { 1.6 } else { 0.7 };
+            let over = t.water_dist.d[i] < if main { 1.6 } else { 0.5 };
             match (over, start) {
                 (true, None) => start = Some(k),
                 (false, Some(s)) => {
@@ -610,84 +625,27 @@ fn find_bridges(t: &Terrain, paths: &[Path], river: &crate::terrain::Stream) -> 
                     if out.iter().any(|x| ((x.a + x.b) * 0.5).distance(m) < 7.0) || a.distance(b) > 42.0 {
                         continue;
                     }
+                    let main = main || river.pts.iter().map(|q| q.distance(m)).fold(f32::MAX, f32::min) < 7.0;
                     let wl = t.water_level.d[t.h.index(m)].max(t.water_level.d[t.h.index(p.pts[(s + k) / 2])]);
-                    let small = !main;
-                    let deck = t.height(a).max(t.height(b)).max(wl + if small { 0.45 } else { 2.1 });
-                    out.push(Bridge { a, b, half: p.half + 0.25, deck, water: wl, small });
+                    let kind = ways::crossing(p.kind, main, a.distance(b));
+                    let up = match kind {
+                        Crossing::Arch => 2.1,
+                        Crossing::Planks if main => 1.0,
+                        Crossing::Planks | Crossing::Clapper => 0.42,
+                        _ => 0.12,
+                    };
+                    let deck = match kind {
+                        Crossing::Stones | Crossing::Ford => wl + up,
+                        _ => t.height(a).max(t.height(b)).max(wl + up),
+                    };
+                    let half = if p.kind == Way::Trail { 0.48 } else { p.half + 0.25 };
+                    out.push(Bridge { a, b, half, deck, water: wl, kind });
                 }
                 _ => {}
             }
         }
     }
     out
-}
-
-/// Cuts and fills a smooth longitudinal profile, and raises the banks to bridge decks.
-fn grade_paths(t: &mut Terrain, paths: &[Path], bridges: &[Bridge]) {
-    let mut target = t.h.like(0.0);
-    let mut weight = t.h.like(0.0);
-    for p in paths {
-        let mut z: Vec<f32> = p.pts.iter().map(|q| t.height(*q)).collect();
-        for _ in 0..24 {
-            let c = z.clone();
-            for k in 1..z.len() - 1 {
-                z[k] = (c[k - 1] + c[k] + c[k + 1]) / 3.0;
-            }
-        }
-        for (k, q) in p.pts.iter().enumerate() {
-            for b in bridges.iter().filter(|b| !b.small) {
-                let d = q.distance(b.a).min(q.distance(b.b));
-                z[k] = z[k].max(lerp(b.deck - 0.02, z[k], smooth(0.5, 16.0, d)));
-            }
-        }
-        let r = p.half + 2.6;
-        let n = (r / t.h.step).ceil() as i32 + 1;
-        for (k, w) in p.pts.windows(2).enumerate() {
-            let c = (w[0] - t.h.origin) / t.h.step;
-            for y in c.y as i32 - n..=c.y as i32 + n {
-                for x in c.x as i32 - n..=c.x as i32 + n {
-                    if x < 0 || y < 0 || x >= t.h.n as i32 || y >= t.h.n as i32 {
-                        continue;
-                    }
-                    let i = y as usize * t.h.n + x as usize;
-                    let (d, s) = seg_dist(t.h.pos(i), w[0], w[1]);
-                    let wt = 1.0 - smooth(p.half + 0.4, r, d);
-                    if wt > weight.d[i] {
-                        weight.d[i] = wt;
-                        target.d[i] = lerp(z[k], z[k + 1], s);
-                    }
-                }
-            }
-        }
-    }
-    for i in 0..t.h.d.len() {
-        if weight.d[i] > 0.0 && t.water_dist.d[i] > -0.2 {
-            let bank = smooth(-0.2, 0.9, t.water_dist.d[i]);
-            t.h.d[i] = lerp(t.h.d[i], target.d[i], weight.d[i] * bank);
-        }
-    }
-}
-
-fn stamp_paths(maps: &mut Maps, paths: &[Path]) {
-    for p in paths {
-        let r = 9.0;
-        let g = &mut maps.path;
-        let n = (r / g.step).ceil() as i32;
-        for w in p.pts.windows(2) {
-            let c = (w[0] - g.origin) / g.step;
-            for y in c.y as i32 - n..=c.y as i32 + n {
-                for x in c.x as i32 - n..=c.x as i32 + n {
-                    if x < 0 || y < 0 || x >= g.n as i32 || y >= g.n as i32 {
-                        continue;
-                    }
-                    let i = y as usize * g.n + x as usize;
-                    let d = seg_dist(g.pos(i), w[0], w[1]).0 - p.half;
-                    g.d[i] = g.d[i].min(d);
-                    maps.wear.d[i] = maps.wear.d[i].max(1.0 - smooth(-0.5, 1.8, d));
-                }
-            }
-        }
-    }
 }
 
 /// A building stands on a cut-and-fill platform; its floor clears the highest corner.
@@ -763,7 +721,7 @@ fn parcels(
             }
             continue;
         }
-        let (mut sl, mut good, mut wet, mut n) = (0.0, 0.0, 0.0, 0.0);
+        let (mut sl, mut good, mut n) = (0.0, 0.0, 0.0);
         for y in 0..7 {
             for x in 0..7 {
                 let q = world(a + sz * Vec2::new(x as f32 + 0.5, y as f32 + 0.5) / 7.0);
@@ -773,43 +731,31 @@ fn parcels(
                 }
                 let i = t.h.index(q);
                 sl += t.h.slope(q);
-                wet += t.moisture.d[i];
                 good += (t.rock.d[i] < 0.25 && t.scree.d[i] < 0.3 && t.water_dist.d[i] > 3.0 && t.h.slope(q) < 0.36)
                     as u8 as f32;
             }
         }
-        let (sl, good, wet) = (sl / n, good / n, wet / n);
+        let (sl, good) = (sl / n, good / n);
         let d = c.length();
         let r = rng.f();
-        let farm = good > 0.72 && sl < 0.27 - 0.00022 * d && d < 400.0 - 130.0 * r;
+        // Crops went with the last horse: grass, hay and a few old orchards remain.
+        let farm = good > 0.70 && sl < 0.30 - 0.00026 * d && d < 430.0 - 120.0 * r;
         let kind = if !farm {
             land::WILD
-        } else if d < 105.0 {
-            if r < 0.42 {
-                land::GARDEN
-            } else if r < 0.80 {
+        } else if d < 48.0 {
+            if r < 0.45 { land::GARDEN } else { land::ORCHARD }
+        } else if d < 120.0 {
+            if r < 0.30 {
                 land::ORCHARD
+            } else if r < 0.70 {
+                land::PASTURE
             } else {
-                land::PASTURE
-            }
-        } else if sl > 0.17 || wet > 0.62 {
-            if r < 0.5 {
-                land::PASTURE
-            } else if r < 0.75 {
                 land::HAY
-            } else {
-                land::ORCHARD
             }
-        } else if r < 0.36 {
-            land::WHEAT
-        } else if r < 0.55 {
-            land::PLOUGHED
-        } else if r < 0.76 {
-            land::HAY
-        } else if r < 0.88 {
+        } else if r < 0.60 || sl > 0.17 {
             land::PASTURE
         } else {
-            land::ORCHARD
+            land::HAY
         };
         // Rows run along the long side, which here is also across the slope.
         let dir = if sz.x > sz.y { v } else { u };

@@ -1,9 +1,9 @@
 //! The contract between generation and rendering: maps, parts, trees, lights, hash.
 
 use crate::terrain::{self, HALF, N, Terrain};
-use crate::trees::{Library, VARIANTS};
+use crate::trees::{self, Form, Library, Spec};
 use crate::util::*;
-use crate::{build, plan};
+use crate::{build, flora, plan};
 use glam::{Quat, Vec2, Vec3};
 use rayon::prelude::*;
 use std::f32::consts::TAU;
@@ -97,10 +97,76 @@ pub struct Solid {
 #[derive(Clone, Copy)]
 pub struct Tree {
     pub pos: Vec3,
-    pub scale: f32,
-    pub yaw: f32,
+    pub species: u8,
+    pub form: Form,
+    /// Height, or length when it lies on the ground; crown radius; trunk radius; lowest branch.
+    pub height: f32,
+    pub radius: f32,
+    pub bole: f32,
+    pub base: f32,
+    pub sides: [f32; 8],
     pub seed: u32,
+    pub yaw: f32,
+    /// How far into autumn, 0 to 1.
+    pub phase: f32,
+    /// Horizontal drift per metre of height.
+    pub lean: Vec2,
+    pub slope: Vec2,
+    /// Library tree that stands in from afar, and its vertical and horizontal scale.
     pub variant: u32,
+    pub scale: f32,
+    pub wide: f32,
+}
+
+impl Tree {
+    pub fn new(s: &Spec, pos: Vec3, lib: &Library) -> Tree {
+        let seed = s.seed as u32;
+        let variant = lib.choose(s.species, s.form, seed >> 7);
+        let v = &lib.variants[variant];
+        let lying = s.form == Form::Fallen;
+        let (scale, wide) = if lying {
+            let k = s.height / v.radius.max(0.1);
+            (k, k)
+        } else {
+            let k = s.height / v.height.max(0.05);
+            (k, (s.radius * 1.12 / v.radius.max(0.05)).clamp(0.5 * k, 1.9 * k))
+        };
+        Tree {
+            pos,
+            species: s.species as u8,
+            form: s.form,
+            height: s.height,
+            radius: s.radius,
+            bole: s.bole,
+            base: s.base,
+            sides: s.sides,
+            seed,
+            yaw: (seed & 0xffff) as f32 / 65536.0 * TAU,
+            phase: 0.5,
+            lean: Vec2::ZERO,
+            slope: Vec2::ZERO,
+            variant: variant as u32,
+            scale,
+            wide,
+        }
+    }
+    /// What `trees::grow` needs to grow this very tree.
+    pub fn spec(&self) -> Spec {
+        Spec {
+            species: self.species as usize,
+            form: self.form,
+            height: self.height,
+            radius: self.radius,
+            bole: self.bole,
+            base: self.base,
+            sides: self.sides,
+            fine: true,
+            seed: self.seed as u64,
+        }
+    }
+    pub fn alive(&self) -> bool {
+        !matches!(self.form, Form::Snag | Form::Fallen | Form::Stump)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -128,6 +194,8 @@ pub struct Maps {
     pub wear: Grid,
     pub canopy: Grid,
     pub conifer: Grid,
+    /// `history::Stand` of each cell.
+    pub stand: Vec<u8>,
     /// Height of the tree tops above the ground, metres.
     pub top: Grid,
     /// use, id, row angle
@@ -149,6 +217,7 @@ impl Maps {
             wear: g.like(0.0),
             canopy: g.like(0.0),
             conifer: g.like(0.0),
+            stand: vec![0; N * N],
             top: g.like(0.0),
             parcel: vec![[0; 3]; N * N],
             litter: vec![[0; 4]; N * N],
@@ -200,6 +269,19 @@ impl World {
         let mut places = std::mem::take(&mut built.places);
         let mill = places.remove("mill axis").map_or((Vec3::ZERO, Vec3::X), |p| (p.pos, p.look));
         log(&format!("{} buildings, {} bridges, {} built parts", plan.lots.len(), plan.bridges.len(), parts.len()));
+        let km = |f: &dyn Fn(&crate::ways::Path) -> bool| plan.paths.iter().filter(|p| f(p)).map(|p| p.length()).sum::<f32>() / 1000.0;
+        use crate::ways::Way;
+        log(&format!(
+            "paths {:.2} km (loop {:.2}, road {:.2}, track {:.2}, sunken {:.2}, trail {:.2}), lost {:.2}, game {:.2}",
+            km(&|p| !matches!(p.kind, Way::Lost | Way::Run)),
+            km(&|p| p.looped),
+            km(&|p| p.kind == Way::Road),
+            km(&|p| p.kind == Way::Track),
+            km(&|p| p.kind == Way::Sunken),
+            km(&|p| p.kind == Way::Trail),
+            km(&|p| p.kind == Way::Lost),
+            km(&|p| p.kind == Way::Run)
+        ));
         lap("buildings");
         let mut reserved: Vec<(Vec2, f32)> = plan.lots.iter().map(|l| (l.centre, l.half.length() + 2.6)).collect();
         reserved.push((plan.centre, plan.square + 1.0));
@@ -208,20 +290,18 @@ impl World {
         for p in places.values() {
             reserved.push((Vec2::new(p.pos.x, p.pos.z), 4.5));
         }
-        let mut trees = plant(seed, &terrain, &mut maps, &reserved, lib);
+        conifer_map(seed, &terrain, &mut maps);
+        let forest = crate::history::run(seed, &terrain, &maps, &reserved, lib);
+        let mut trees = forest.trees;
+        maps.stand = forest.stand;
+        lap("history");
         let mut rng = Rng::new(seed, 60);
-        for (p, sp, scale) in plan.orchard.iter().map(|p| (*p, 5, 0.95)).chain(built.plants.iter().copied()) {
-            let variant = (sp * VARIANTS + rng.below(VARIANTS)) as u32;
-            trees.push(Tree {
-                pos: Vec3::new(p.x, terrain.height(p) - 0.06, p.y),
-                scale: scale * rng.range(0.85, 1.15),
-                yaw: rng.f() * TAU,
-                seed: rng.u32(),
-                variant,
-            });
+        let orchard = plan.orchard.iter().map(|p| (*p, flora::APPLE, 0.95));
+        for (p, sp, scale) in orchard.chain(built.plants.iter().copied()) {
+            trees.push(lone(p, sp, scale, &terrain, &mut rng, lib));
         }
-        shade(&trees, &mut maps, lib);
-        let trees = plant_outside(seed, &terrain, trees);
+        shade(&trees, &mut maps);
+        let trees = plant_outside(seed, &terrain, trees, lib);
         lap("trees");
         scatter_rocks(seed, &terrain, &maps, &mut parts);
         dead_wood(seed, &terrain, &maps, &mut parts);
@@ -289,7 +369,7 @@ impl World {
     }
 
     /// Pushes a walker out of walls, fences and trunks.
-    pub fn collide(&self, mut p: Vec2, feet: f32, lib: &Library) -> Vec2 {
+    pub fn collide(&self, mut p: Vec2, feet: f32) -> Vec2 {
         const R: f32 = 0.24;
         for _ in 0..2 {
             for s in &self.solids {
@@ -305,8 +385,10 @@ impl World {
             }
             for t in &self.trees {
                 let c = Vec2::new(t.pos.x, t.pos.z);
-                let v = &lib.variants[t.variant as usize];
-                let r = 0.012 * v.height * t.scale + R;
+                if t.form == Form::Fallen || t.form == Form::Bush || t.bole < 0.03 {
+                    continue;
+                }
+                let r = t.bole * if t.form == Form::Coppice { 5.0 } else { 1.15 } + R;
                 let d = c.distance(p);
                 if d < r && d > 1e-5 {
                     p = c + (p - c) / d * r;
@@ -328,125 +410,33 @@ fn ground_quat(t: &Terrain, p: Vec2, yaw: f32) -> Quat {
     Quat::from_rotation_arc(Vec3::Y, Vec3::new(-g.x, 1.0, -g.y).normalize()) * Quat::from_rotation_y(yaw)
 }
 
-/// Forest where the ground is steep, far from the village or unused; species by water,
-/// altitude and exposure. Trees compete for room, so spacing follows crown size.
-fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib: &Library) -> Vec<Tree> {
+fn conifer_map(seed: u64, t: &Terrain, maps: &mut Maps) {
     let s = mix64(seed ^ 0x9a) as u32;
-    let top = t.h.d.iter().cloned().fold(0.0, f32::max);
     for i in 0..N * N {
         let p = t.h.pos(i);
-        let g = t.h.gradient(p);
-        let north = sat(0.5 + 0.9 * g.y);
-        maps.conifer.d[i] = sat(0.10
-            + 0.75 * smooth(0.25, 0.85, t.h.d[i] / top.max(80.0))
-            + 0.40 * (north - 0.5)
-            + 0.45 * fbm(s ^ 3, p.x / 140.0, p.y / 140.0, 3));
+        maps.conifer.d[i] = sat(0.25 + 0.45 * fbm(s ^ 3, p.x / 140.0, p.y / 140.0, 3));
     }
-    let cell = 1.9;
-    let m = (terrain::SIZE / cell) as i32;
-    let mut cand: Vec<(u32, Vec2, u32)> = (0..m * m)
-        .into_par_iter()
-        .map(|k| {
-            let (x, y) = (k % m, k / m);
-            let h = hash2(s ^ 17, x, y);
-            let p = Vec2::new(x as f32 + (h & 0xffff) as f32 / 65536.0, y as f32 + (h >> 16) as f32 / 65536.0) * cell
-                - HALF;
-            (hash2(s ^ 18, x, y), p, h)
-        })
-        .collect();
-    cand.sort_by_key(|c| (c.0, c.2));
-    let gcell = 8.0;
-    let gn = (terrain::SIZE / gcell) as usize + 1;
-    let mut occ: Vec<Vec<(Vec2, f32)>> = vec![vec![]; gn * gn];
-    let mut out = vec![];
-    for (prio, p, h) in cand {
-        let i = t.h.index(p);
-        let r = u01x4(mix64(h as u64 ^ prio as u64) as u32);
-        let use_ = maps.parcel[i][0];
-        let sl = t.h.slope(p);
-        let wd = t.water_dist.d[i];
-        if t.rock.d[i] > 0.45
-            || wd < 0.6
-            || t.scree.d[i] > 0.75
-            || maps.path.d[i] < 1.3
-            || t.alluvium.d[i] > 0.5 && r[0] > 0.06
-        {
-            continue;
-        }
-        if reserved.iter().any(|(c, rad)| c.distance_squared(p) < rad * rad) {
-            continue;
-        }
-        let clear = fbm(s ^ 21, p.x / 95.0, p.y / 95.0, 4);
-        let wood = smooth(-0.12, 0.10, clear + 1.1 * (sl - 0.22) + 0.25 * maps.conifer.d[i] - 0.06);
-        let bank = (1.0 - smooth(2.0, 11.0, wd)) * smooth(-0.15, 0.2, noise(s ^ 23, p.x / 28.0, p.y / 28.0));
-        let open = use_ != land::WILD;
-        let (sp, scale, want) = if open {
-            // Orchard rows are planted by the plan; fields keep only a rare lone tree.
-            if use_ == land::PASTURE && r[1] < 0.004 {
-                (if r[2] < 0.6 { 1 } else { 0 }, 0.85 + 0.3 * r[3], 1.0)
-            } else {
-                continue;
-            }
-        } else if bank > 0.3 && wd < 13.0 {
-            (
-                if r[2] < 0.55 {
-                    3
-                } else if r[2] < 0.85 {
-                    4
-                } else {
-                    2
-                },
-                0.6 + 0.5 * r[3],
-                bank * 0.9,
-            )
-        } else if r[2] < maps.conifer.d[i] {
-            (if r[1] < 0.22 + 0.5 * smooth(0.45, 0.8, sl) { 7 } else { 6 }, 0.5 + 0.62 * r[3], wood)
-        } else if r[1] < 0.16 {
-            (2, 0.6 + 0.5 * r[3], wood)
-        } else if r[1] < 0.36 {
-            // Shrubs like the edge.
-            (8, 0.55 + 0.6 * r[3], smooth(0.1, 0.5, wood) * (1.2 - 0.8 * wood))
-        } else {
-            (if clear > 0.1 || r[1] > 0.78 { 0 } else { 1 }, 0.5 + 0.6 * r[3] * r[3] + 0.1, wood)
-        };
-        if r[0] > want {
-            continue;
-        }
-        let v = (sp * VARIANTS) as u32 + (mix64(prio as u64) % VARIANTS as u64) as u32;
-        let var = &lib.variants[v as usize];
-        let need = var.radius * scale * if sp == 6 || sp == 7 { 0.62 } else { 0.70 };
-        let (cx, cy) = (((p.x + HALF) / gcell) as i32, ((p.y + HALF) / gcell) as i32);
-        let mut free = true;
-        'o: for y in cy - 1..=cy + 1 {
-            for x in cx - 1..=cx + 1 {
-                if x < 0 || y < 0 || x >= gn as i32 || y >= gn as i32 {
-                    continue;
-                }
-                for (q, rq) in &occ[y as usize * gn + x as usize] {
-                    if q.distance(p) < (need + rq) * 0.80 {
-                        free = false;
-                        break 'o;
-                    }
-                }
-            }
-        }
-        if !free {
-            continue;
-        }
-        occ[cy as usize * gn + cx as usize].push((p, need));
-        out.push(Tree {
-            pos: Vec3::new(p.x, t.height(p) - 0.10, p.y),
-            scale,
-            yaw: r[1] * 40.0 + r[3] * 6.0,
-            seed: h ^ prio,
-            variant: v,
-        });
-    }
-    out
+}
+
+/// A tree set by hand of man: orchards, hedges, squares.
+fn lone(p: Vec2, sp: usize, scale: f32, t: &Terrain, rng: &mut Rng, lib: &Library) -> Tree {
+    let form = if flora::WOODS[sp].kind == flora::Kind::Shrub { Form::Bush } else { Form::Open };
+    let mut s = trees::typical(sp, form, rng);
+    let k = scale * rng.range(0.85, 1.15);
+    s.height *= k;
+    s.radius *= k;
+    s.bole *= k;
+    s.base *= k;
+    s.fine = true;
+    let mut o = Tree::new(&s, Vec3::new(p.x, t.height(p) - 0.03, p.y), lib);
+    o.slope = t.h.gradient(p);
+    o.phase = sat(0.45 + 0.4 * rng.signed());
+    o.lean = Vec2::new(rng.signed(), rng.signed()) * 0.04;
+    o
 }
 
 /// Woods go on past the edge of the square, on the mask the far shader paints with.
-fn plant_outside(seed: u64, t: &Terrain, mut trees: Vec<Tree>) -> Vec<Tree> {
+fn plant_outside(seed: u64, t: &Terrain, mut trees: Vec<Tree>, lib: &Library) -> Vec<Tree> {
     let out = HALF + 260.0;
     let cell = 5.2;
     let m = (2.0 * out / cell) as i32;
@@ -468,20 +458,18 @@ fn plant_outside(seed: u64, t: &Terrain, mut trees: Vec<Tree>) -> Vec<Tree> {
             continue;
         }
         let r2 = u01x4(mix64(h as u64) as u32);
-        let sp = if r2[0] < 0.55 {
-            6
-        } else if r2[0] < 0.85 {
-            0
-        } else {
-            1
-        };
-        trees.push(Tree {
-            pos: Vec3::new(p.x, t.far_height(p) - 0.4, p.y),
-            scale: 0.6 + 0.5 * r2[1],
-            yaw: r2[2] * TAU,
-            seed: h,
-            variant: (sp * VARIANTS + (h % VARIANTS as u32) as usize) as u32,
-        });
+        let mix = [flora::OAK, flora::CHESTNUT, flora::BEECH, flora::DOWNY_OAK, flora::ASH, flora::BIRCH, flora::PINE];
+        let sp = mix[(r2[0] * r2[0].sqrt() * 6.99) as usize];
+        let mut rng = Rng::new(h as u64, 7);
+        let mut s = trees::typical(sp, Form::Forest, &mut rng);
+        let k = 0.6 + 0.45 * r2[1];
+        s.height *= k;
+        s.radius *= k * 1.25;
+        s.bole *= k;
+        s.base *= k;
+        let mut o = Tree::new(&s, Vec3::new(p.x, t.far_height(p) - 0.4, p.y), lib);
+        o.phase = sat(0.5 + 0.4 * rng.signed());
+        trees.push(o);
     }
     trees
 }
@@ -504,13 +492,15 @@ pub fn u01x4(h: u32) -> [f32; 4] {
 }
 
 /// Splats crowns into the canopy map.
-fn shade(trees: &[Tree], maps: &mut Maps, lib: &Library) {
+fn shade(trees: &[Tree], maps: &mut Maps) {
     let g = &mut maps.canopy;
     let mut shed = vec![[(0u8, 0.0f32); 2]; g.d.len()];
     for t in trees {
-        let var = &lib.variants[t.variant as usize];
-        let (sp, tall) = (var.species as u8, var.height * t.scale);
-        let r = var.radius * t.scale * 1.15;
+        if !t.alive() {
+            continue;
+        }
+        let (sp, tall) = (t.species, t.height);
+        let r = t.radius * 1.15;
         let p = Vec2::new(t.pos.x, t.pos.z);
         let c = (p - g.origin) / g.step;
         let k = (r / g.step).ceil() as i32;
@@ -521,7 +511,7 @@ fn shade(trees: &[Tree], maps: &mut Maps, lib: &Library) {
                 }
                 let i = y as usize * g.n + x as usize;
                 let d = g.pos(i).distance(p) / r;
-                g.d[i] = g.d[i].max(1.0 - smooth(0.55, 1.05, d));
+                g.d[i] = g.d[i].max((1.0 - smooth(0.55, 1.05, d)) * smooth(0.8, 4.0, tall));
                 if d < 1.0 {
                     maps.top.d[i] = maps.top.d[i].max(tall * (1.0 - 0.3 * d));
                 }

@@ -10,6 +10,37 @@ struct Ring {
 @group(1) @binding(1) var<storage, read_write> args: array<Args>;
 @group(1) @binding(2) var<storage, read_write> cover: array<Cover>;
 @group(1) @binding(3) var<storage, read> region: array<vec2u>; // base, capacity
+struct Herb {
+    light: vec2f, moist: vec2f, size: vec2f, lime: f32, colony: f32,
+    fill: f32, rate: f32, edge: f32, rock: f32, water: f32, host: u32, ground: u32, bucket: u32,
+}
+@group(1) @binding(4) var<storage, read> herbs: array<Herb>;
+@group(1) @binding(5) var<storage, read> picks: array<u32>;
+
+fn band(x: f32, r: vec2f) -> f32 {
+    return select(smoothstep(r.x - 0.08, r.x + 0.08, x), 1.0, r.x <= 0.0) * select(1.0 - smoothstep(r.y - 0.08, r.y + 0.08, x), 1.0, r.y >= 1.0);
+}
+// How welcome an entry of the table is at a place, 0 to 1.
+fn welcome(k: u32, h: Herb, p: vec2f, m: Ground) -> f32 {
+    let here = select(select(2u, 4u, m.use_ == 5u), 1u, m.use_ == 0u);
+    if ((h.ground & here) == 0u || m.use_ == 2u || m.use_ == 3u) { return 0.0; }
+    var f = band(1.0 - m.canopy, h.light) * band(m.moist, h.moist);
+    if (f < 0.01) { return 0.0; }
+    f *= select(1.0 + h.lime * m.lime, 1.0 - h.lime * (1.0 - m.lime), h.lime > 0.0);
+    if (h.host != 0u) {
+        f *= max(f32((h.host >> m.leaf.x) & 1u) * f32(m.leaf.z), f32((h.host >> m.leaf.y) & 1u) * f32(m.leaf.w)) / 255.0;
+    }
+    if (h.water > 0.0) { f *= 1.0 - smoothstep(0.5 * h.water, h.water, m.water); }
+    let hard = max(max(m.rock, m.scree), m.stony);
+    f *= mix(1.0 - 0.9 * smoothstep(0.35, 0.65, m.rock), 0.06 + 1.6 * smoothstep(0.10, 0.45, hard), h.rock);
+    // Feet and wheels keep the middle bare; light and seeds favour the sides.
+    let n = 0.35 * noise2(p * 2.1, 61u);
+    f *= mix(smoothstep(0.05, 0.75, m.path + n), smoothstep(-0.9, -0.2, m.path + n), sat(h.edge * 1.2 - 0.3)) * mix(1.0, 0.35 + 1.5 * smoothstep(3.5, 0.6, m.path), h.edge);
+    if (f < 0.01) { return 0.0; }
+    let q = p / h.colony + vec2f(f32(k) * 7.31, f32(k) * 3.77);
+    let c = noise2(q, g.seed ^ 331u) + 0.45 * noise2(q * 2.9, g.seed ^ 332u);
+    return f * smoothstep(h.fill - 0.13, h.fill + 0.13, c) * smoothstep(0.05, 0.3, m.water);
+}
 
 fn emit(b: u32, c: Cover) {
     let slot = atomicAdd(&args[b].instance_count, 1u);
@@ -19,12 +50,10 @@ fn outside(c: vec3f, r: f32) -> bool {
     for (var i = 0u; i < 6u; i++) { if (dot(ring.planes[i], vec4f(c, 1.0)) < -r) { return true; } }
     return false;
 }
+// Leaves lie under the trees that shed them.
 fn species_at(m: Ground, r: f32) -> u32 {
-    // Matches the tree mix: conifers high and north, broadleaves elsewhere, alder by the water.
-    if (m.water < 7.0) { return select(3u, 4u, r > 0.6); }
-    if (r < m.conifer) { return select(6u, 7u, r < m.conifer * 0.3); }
-    if (m.use_ == 4u) { return 5u; }
-    return select(select(1u, 0u, r > 0.45), 2u, r > 0.86);
+    let a = f32(m.leaf.z); let b = f32(m.leaf.w);
+    return select(m.leaf.x, m.leaf.y, r * (a + b) > a);
 }
 
 @compute @workgroup_size(8, 8) fn cs(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_id) l: vec3u) {
@@ -69,10 +98,10 @@ fn species_at(m: Ground, r: f32) -> u32 {
         }
         case 1u: { // fallen leaves and needles
             let hollow = 0.5 + 0.5 * noise2(p * 0.9, g.seed ^ 301u);
-            let q = smoothstep(0.1, 0.75, m.canopy) * (0.25 + 0.9 * hollow) * (1.0 - 0.8 * m.rock) * smoothstep(0.0, 0.6, m.water);
+            let q = leaf_cover(p, m) * (0.30 + 0.8 * hollow) * (1.0 - 0.5 * m.rock);
             if (r2.x > q) { return; }
             let sp = species_at(m, r2.y);
-            size = select(0.055 + 0.05 * r2.z, 0.05, sp >= 6u && sp < 8u) * ring.width;
+            size = W_LEAF[sp].x * (0.75 + 0.4 * r2.z) * ring.width;
             kind = sp << 8u;
         }
         case 2u: { // pebbles
@@ -86,36 +115,25 @@ fn species_at(m: Ground, r: f32) -> u32 {
             // Angular on scree, rolled by the river.
             kind = u32(255.0 * smoothstep(0.2, 0.6, m.alluv)) << 8u;
         }
-        default: { // flowers and small plants
-            let grass = grass_density(p, m);
-            let field = noise2(p * 0.11, g.seed ^ 321u); let clump = noise2(p * 0.7, g.seed ^ 322u);
-            let shade = smoothstep(0.3, 0.7, m.canopy);
-            var s = 99u; let x = r2.y;
-            if (m.use_ == 2u) {
-                if (m.path > 0.8 && x < 0.75) { s = 6u; size = 0.85 + 0.12 * r2.z; }       // wheat ears
-                else if (x > 0.985) { s = 3u; size = 0.55; }                               // poppies
-            } else if (m.use_ == 5u) {
-                let row = dot(p, vec2f(cos(m.row), sin(m.row))) / 0.75;
-                if (abs(fract(row - 0.25) - 0.5) < 0.16 && x < 0.5 && m.path > 0.8) { s = 7u + (u32(floor(row)) + m.id) % 2u; size = 0.16 + 0.16 * r2.z; }
-            } else if (shade > 0.5) {
-                if (x < 0.10 * smoothstep(-0.05, 0.55, clump) * (0.4 + m.moist)) { s = 4u; size = 0.45 + 0.4 * r2.z; }  // fern
-                else if (x > 0.975) { s = 9u; size = 0.06 + 0.07 * r2.z; }                 // mushroom
-                else if (x > 0.80 && field > -0.15) { s = 5u; size = 0.07 + 0.11 * r2.z * r2.z; }   // broad herb
-            } else if (grass > 0.25) {
-                let gh = grass_height(p, m);
-                if (x < 0.10 + 0.20 * smoothstep(0.0, 0.5, field)) { s = 0u; size = gh * 0.95; }          // daisy
-                else if (x < 0.33 + 0.12 * smoothstep(0.0, -0.4, field)) { s = 1u; size = gh * 1.05; }    // buttercup
-                else if (x < 0.50 && clump > 0.0) { s = 2u; size = gh * 1.1; }                            // knapweed
-                else if (x < 0.75) { s = 5u; size = 0.07 + 0.09 * r2.z; }                                 // plantain
-                else if (x < 0.78 && m.moist > 0.5) { s = 4u; size = 0.5; }
-                if (r2.x > 0.55 * grass) { return; }
+        default: { // undergrowth, see undergrowth.rs
+            var q = h ^ 0x3c6ef372u; var found = 999u;
+            for (var i = 0u; i < 8u; i++) {
+                q = hash_u(q + i); let id = picks[(ring.layer - 3u) * 512u + (q & 511u)];
+                let e = herbs[id];
+                if (u01(hash_u(q ^ 0x11u)) < welcome(id, e, p, m) * e.rate * 0.125) { found = id; break; }
             }
-            if (s == 99u) { return; }
-            bucket = ring.bucket + s; kind = s << 8u;
+            if (found == 999u) { return; }
+            let e = herbs[found]; let stages = e.bucket >> 16u;
+            // Stages come in groups, young ones together.
+            let st = u32(sat(r2.w * 0.6 + 0.2 + 0.7 * noise2(p * 0.6, g.seed ^ 341u)) * 0.999 * f32(stages));
+            bucket = (e.bucket & 0xffffu) + st; kind = found << 8u;
+            size = mix(e.size.x, e.size.y, r2.z) * ring.width;
+            tint = vec4f(dry, m.moist, sat(0.5 + 0.55 * noise2(p * 0.35, g.seed ^ 342u) + 0.5 * (r3.w - 0.5)), m.canopy);
         }
     }
     size *= k;
     if (size < 0.0012) { return; }
+    if (outside(vec3f(p.x, th + 0.3 * size, p.y) - g.cam, select(0.6, 1.6 * size + 0.3, ring.layer >= 3u))) { return; }
     let hg = terrain_hg(p);
     let rel = ground_relief(p, m, max(0.02, d * 0.004));
     o.y = hg.x + rel.x - select(0.004, size * 0.18, ring.layer == 2u);

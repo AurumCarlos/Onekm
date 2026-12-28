@@ -103,7 +103,7 @@ fn pose(kind: u32, i: u32, h0: u32, base: vec2f, m: Ground, dt: f32) -> Beast {
     }
     let rel = a.p + p * a.size - g.cam;
     o.pos = view.vp * vec4f(rel, 1.0); o.n = n; o.uv = uv;
-    o.id = (K_LEAF << 28u) | ((10u + kind) << 20u) | (h0 & 0xfffffu);
+    o.id = (K_LEAF << 28u) | ((64u + kind) << 20u) | (h0 & 0xfffffu);
     return o;
 }
 @fragment fn fs(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
