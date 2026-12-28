@@ -68,7 +68,16 @@ struct Habit {
 
 fn habit(sp: usize) -> Habit {
     let h = |h, crown_base, crown_r, belly, points, step, leaf, per_twig, droop, trunks| Habit {
-        h, crown_base, crown_r, belly, points, step, leaf, per_twig, droop, trunks,
+        h,
+        crown_base,
+        crown_r,
+        belly,
+        points,
+        step,
+        leaf,
+        per_twig,
+        droop,
+        trunks,
     };
     match sp {
         0 => h(21.0, 0.26, 5.6, 0.40, 2100, 0.34, 0.110, 14, 0.02, 1),
@@ -125,7 +134,8 @@ fn broadleaf(sp: usize, rng: &mut Rng) -> Grown {
     let step = hb.step;
     for _ in 0..hb.trunks {
         let mut p = if hb.trunks == 1 { Vec3::ZERO } else { Vec3::new(rng.signed(), 0.0, rng.signed()) * 0.22 };
-        let mut d = if hb.trunks == 1 { Vec3::Y } else { (Vec3::Y + 0.35 * unit(rng) * Vec3::new(1.0, 0.0, 1.0)).normalize() };
+        let mut d =
+            if hb.trunks == 1 { Vec3::Y } else { (Vec3::Y + 0.35 * unit(rng) * Vec3::new(1.0, 0.0, 1.0)).normalize() };
         let mut par = usize::MAX;
         let top = if hb.trunks == 1 { base + 0.22 * (h - base) } else { h * rng.range(0.4, 0.7) };
         while p.y < top {
@@ -139,7 +149,13 @@ fn broadleaf(sp: usize, rng: &mut Rng) -> Grown {
     let (reach, kill) = (step * 11.0, step * 2.0);
     let mut near: Vec<(f32, usize)> = attract
         .iter()
-        .map(|a| node.iter().enumerate().map(|(i, n)| (n.distance_squared(*a), i)).min_by(|x, y| x.0.total_cmp(&y.0)).unwrap())
+        .map(|a| {
+            node.iter()
+                .enumerate()
+                .map(|(i, n)| (n.distance_squared(*a), i))
+                .min_by(|x, y| x.0.total_cmp(&y.0))
+                .unwrap()
+        })
         .collect();
     let mut alive = vec![true; attract.len()];
     for _ in 0..130 {
@@ -184,7 +200,15 @@ fn broadleaf(sp: usize, rng: &mut Rng) -> Grown {
 }
 
 /// Radii, smoothing, chains, twigs and leaves from a bare node graph.
-fn finish(mut node: Vec<Vec3>, parent: Vec<usize>, rng: &mut Rng, leaf: f32, per_twig: usize, h: f32, droop: f32) -> Grown {
+fn finish(
+    mut node: Vec<Vec3>,
+    parent: Vec<usize>,
+    rng: &mut Rng,
+    leaf: f32,
+    per_twig: usize,
+    h: f32,
+    droop: f32,
+) -> Grown {
     let n = node.len();
     let mut area = vec![0.0f32; n];
     let mut kids: Vec<Vec<usize>> = vec![vec![]; n];
@@ -220,7 +244,9 @@ fn finish(mut node: Vec<Vec3>, parent: Vec<usize>, rng: &mut Rng, leaf: f32, per
             // Root flare.
             let flare = if radius[s] > 0.06 { 1.0 + 0.75 * exp(-node[i].y / 0.32) } else { 1.0 };
             c.push((node[i], radius[i] * flare));
-            let Some(&k) = kids[i].iter().max_by(|a, b| radius[**a].total_cmp(&radius[**b]).then(b.cmp(a))) else { break };
+            let Some(&k) = kids[i].iter().max_by(|a, b| radius[**a].total_cmp(&radius[**b]).then(b.cmp(a))) else {
+                break;
+            };
             starts.extend(kids[i].iter().filter(|&&x| x != k));
             i = k;
         }
@@ -275,16 +301,31 @@ fn conifer(sp: usize, rng: &mut Rng) -> Grown {
     let bend = [rng.signed() * 0.10, rng.signed() * 0.10];
     let at = |y: f32| {
         let t = y / h;
-        Vec3::new(bend[0] * h * 0.25 * t * t + if pine { 0.18 * sin(y * 0.7 + bend[0] * 40.0) } else { 0.0 }, y, bend[1] * h * 0.25 * t * t)
+        Vec3::new(
+            bend[0] * h * 0.25 * t * t + if pine { 0.18 * sin(y * 0.7 + bend[0] * 40.0) } else { 0.0 },
+            y,
+            bend[1] * h * 0.25 * t * t,
+        )
     };
     let trunk_r = |y: f32| r0 * pow(1.0 - y / h * 0.985, 0.85) * (1.0 + 0.75 * exp(-y / 0.35));
-    chains.push((0..=44).map(|k| { let y = h * pow(k as f32 / 44.0, 1.25); (at(y), trunk_r(y)) }).collect::<Vec<_>>());
+    chains.push(
+        (0..=44)
+            .map(|k| {
+                let y = h * pow(k as f32 / 44.0, 1.25);
+                (at(y), trunk_r(y))
+            })
+            .collect::<Vec<_>>(),
+    );
     let crown = if pine { h * rng.range(0.42, 0.58) } else { h * rng.range(0.06, 0.16) };
     let mut y = crown;
     let mut turn = rng.f() * 6.0;
     while y < h - 0.25 {
         let t = (y - crown) / (h - crown);
-        let prof = if pine { (1.0 - t * t).max(0.0).sqrt() * smooth(-0.35, 0.3, t) } else { pow(1.0 - t, 0.82) * smooth(-0.30, 0.10, t) };
+        let prof = if pine {
+            (1.0 - t * t).max(0.0).sqrt() * smooth(-0.35, 0.3, t)
+        } else {
+            pow(1.0 - t, 0.82) * smooth(-0.30, 0.10, t)
+        };
         let n = if pine { 4 } else { 6 };
         turn += 0.7;
         for k in 0..n {
@@ -293,7 +334,8 @@ fn conifer(sp: usize, rng: &mut Rng) -> Grown {
             }
             let a = turn + (k as f32 + rng.signed() * 0.25) / n as f32 * std::f32::consts::TAU;
             let len = (reach * prof * rng.range(0.72, 1.12)).max(0.22);
-            let mut d = Vec3::new(cos(a), if pine { 0.35 + 0.5 * t } else { lerp(-0.05, 0.85, t * t) }, sin(a)).normalize();
+            let mut d =
+                Vec3::new(cos(a), if pine { 0.35 + 0.5 * t } else { lerp(-0.05, 0.85, t * t) }, sin(a)).normalize();
             let p0 = at(y + rng.signed() * 0.12);
             let br = (0.0075 * len + 0.004).min(trunk_r(y) * 0.6);
             let m = ((len / 0.24) as usize).clamp(3, 16);
@@ -312,7 +354,9 @@ fn conifer(sp: usize, rng: &mut Rng) -> Grown {
                     // Side shoots, each clothed in sprigs.
                     for w in [-1.0f32, 1.0] {
                         let sl = (len * 0.42 * (1.12 - s)).clamp(0.16, 0.95) * rng.range(0.7, 1.15);
-                        let sd = (d * 0.75 + side * w - Vec3::Y * if pine { -0.25 } else { 0.24 * (1.0 - t) } + 0.2 * unit(rng)).normalize();
+                        let sd = (d * 0.75 + side * w - Vec3::Y * if pine { -0.25 } else { 0.24 * (1.0 - t) }
+                            + 0.2 * unit(rng))
+                        .normalize();
                         let cnt = ((sl / 0.095) as usize).max(2);
                         if sl > 0.3 {
                             chains.push(vec![(p, 0.0042), (p + sd * sl * 0.5, 0.003), (p + sd * sl, 0.0014)]);
@@ -320,9 +364,16 @@ fn conifer(sp: usize, rng: &mut Rng) -> Grown {
                         for q in 0..cnt {
                             let f = q as f32 / cnt as f32;
                             let z = if q % 2 == 0 { 0.55 } else { -0.55 };
-                            let ax = (sd + sd.cross(Vec3::Y).normalize_or_zero() * z + 0.22 * unit(rng) - Vec3::Y * if pine { -0.3 } else { 0.12 }).normalize();
+                            let ax = (sd + sd.cross(Vec3::Y).normalize_or_zero() * z + 0.22 * unit(rng)
+                                - Vec3::Y * if pine { -0.3 } else { 0.12 })
+                            .normalize();
                             let up = (Vec3::Y + 0.45 * unit(rng)).normalize();
-                            leaves.push(Leaf { p: p + sd * sl * f, axis: ax, n: (up - ax * up.dot(ax)).normalize_or_zero(), size: sprig * rng.range(0.75, 1.15) });
+                            leaves.push(Leaf {
+                                p: p + sd * sl * f,
+                                axis: ax,
+                                n: (up - ax * up.dot(ax)).normalize_or_zero(),
+                                size: sprig * rng.range(0.75, 1.15),
+                            });
                         }
                     }
                 }
@@ -342,7 +393,11 @@ fn conifer(sp: usize, rng: &mut Rng) -> Grown {
         let a = rng.f() * std::f32::consts::TAU;
         let d = Vec3::new(cos(a), -0.12, sin(a));
         let l = rng.range(0.25, 1.1);
-        chains.push(vec![(at(y), 0.012), (at(y) + d * l * 0.5 + unit(rng) * 0.05, 0.008), (at(y) + d * l + unit(rng) * 0.12, 0.003)]);
+        chains.push(vec![
+            (at(y), 0.012),
+            (at(y) + d * l * 0.5 + unit(rng) * 0.05, 0.008),
+            (at(y) + d * l + unit(rng) * 0.12, 0.003),
+        ]);
     }
     Grown { chains, leaves }
 }
@@ -358,7 +413,17 @@ fn mesh(g: Grown, sp: usize, rng: &mut Rng) -> (Variant, Vec<WoodVertex>, Vec<u3
         while thr.peek().is_some_and(|t| r < *t) {
             cuts.push((thr.next().unwrap(), idx.len() as u32));
         }
-        let seg = if r > 0.12 { 16 } else if r > 0.05 { 10 } else if r > 0.018 { 7 } else if r > 0.006 { 5 } else { 3 };
+        let seg = if r > 0.12 {
+            16
+        } else if r > 0.05 {
+            10
+        } else if r > 0.018 {
+            7
+        } else if r > 0.006 {
+            5
+        } else {
+            3
+        };
         let b0 = v.len() as u32;
         let mut side = any_perp((c[1].0 - c[0].0).normalize_or_zero());
         let mut along = 0.0;
@@ -378,7 +443,8 @@ fn mesh(g: Grown, sp: usize, rng: &mut Rng) -> (Variant, Vec<WoodVertex>, Vec<u3
                 let an = t * std::f32::consts::TAU;
                 let dir = side * cos(an) + bi * sin(an);
                 // Old trunks are fluted, more so at the foot.
-                let flute = if r > 0.08 { 1.0 + (0.05 + 0.16 * exp(-p.y / 0.5)) * sin(an * 5.0 + p.y * 0.4) } else { 1.0 };
+                let flute =
+                    if r > 0.08 { 1.0 + (0.05 + 0.16 * exp(-p.y / 0.5)) * sin(an * 5.0 + p.y * 0.4) } else { 1.0 };
                 let o = oct(dir);
                 let flex = sat(1.0 - rad / 0.03);
                 v.push(WoodVertex {
@@ -406,8 +472,16 @@ fn mesh(g: Grown, sp: usize, rng: &mut Rng) -> (Variant, Vec<WoodVertex>, Vec<u3
         lv.swap(i, rng.below(i + 1));
     }
     lv.truncate(64_000);
-    let leaves: Vec<[u32; 4]> = lv.iter().map(|l| [half2(l.p.x, l.p.y), half2(l.p.z, l.size), oct16(l.axis), oct16(l.n)]).collect();
-    let var = Variant { species: sp as u32, height: top, radius: wide, cuts, leaf_count: leaves.len() as u32, ..Default::default() };
+    let leaves: Vec<[u32; 4]> =
+        lv.iter().map(|l| [half2(l.p.x, l.p.y), half2(l.p.z, l.size), oct16(l.axis), oct16(l.n)]).collect();
+    let var = Variant {
+        species: sp as u32,
+        height: top,
+        radius: wide,
+        cuts,
+        leaf_count: leaves.len() as u32,
+        ..Default::default()
+    };
     (var, v, idx, leaves)
 }
 

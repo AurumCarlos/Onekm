@@ -160,11 +160,7 @@ impl Grid {
         let f = q.floor();
         let t = q - f;
         let (x, y) = (f.x as i32, f.y as i32);
-        lerp(
-            lerp(self.at(x, y), self.at(x + 1, y), t.x),
-            lerp(self.at(x, y + 1), self.at(x + 1, y + 1), t.x),
-            t.y,
-        )
+        lerp(lerp(self.at(x, y), self.at(x + 1, y), t.x), lerp(self.at(x, y + 1), self.at(x + 1, y + 1), t.x), t.y)
     }
     /// Uniform cubic B-spline. The terrain shader uses the same filter.
     pub fn cubic(&self, p: Vec2) -> f32 {

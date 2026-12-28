@@ -2,8 +2,8 @@
 
 use crate::audio::{Audio, Scene};
 use crate::gfx::{Camera, Env, Gpu, Renderer};
-use crate::util::smooth;
 use crate::trees::{self, Library};
+use crate::util::smooth;
 use crate::world::{World, log};
 use crate::{ViewArgs, capture, quality};
 use anyhow::{Context, Result};
@@ -77,7 +77,9 @@ pub fn run(args: ViewArgs) -> Result<()> {
         error: None,
         audio: Audio::open(),
     };
-    println!("WASD move, mouse look, Shift faster, Space/C up/down, F walk or fly, H overlay, T day cycle, R rain, wheel fly speed, Esc release or quit");
+    println!(
+        "WASD move, mouse look, Shift faster, Space/C up/down, F walk or fly, H overlay, T day cycle, R rain, wheel fly speed, Esc release or quit"
+    );
     el.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
 }
@@ -85,7 +87,9 @@ pub fn run(args: ViewArgs) -> Result<()> {
 impl App {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<State> {
         let size = capture::parse_size(&self.args.size)?;
-        let attr = Window::default_attributes().with_title("onekm").with_inner_size(winit::dpi::PhysicalSize::new(size.x, size.y));
+        let attr = Window::default_attributes()
+            .with_title("onekm")
+            .with_inner_size(winit::dpi::PhysicalSize::new(size.x, size.y));
         let window = Arc::new(el.create_window(attr)?);
         let instance = Gpu::instance(Some(el.owned_display_handle()));
         let surface = instance.create_surface(window.clone())?;
@@ -94,7 +98,9 @@ impl App {
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = caps.formats.iter().copied().find(|f| *f != f.remove_srgb_suffix()).unwrap_or(caps.formats[0]);
         let s = window.inner_size();
-        let mut config = surface.get_default_config(&gpu.adapter, s.width.max(1), s.height.max(1)).context("surface not supported")?;
+        let mut config = surface
+            .get_default_config(&gpu.adapter, s.width.max(1), s.height.max(1))
+            .context("surface not supported")?;
         config.format = format;
         config.present_mode = wgpu::PresentMode::AutoVsync;
         surface.configure(&gpu.device, &config);
@@ -106,7 +112,10 @@ impl App {
     fn grab(&mut self, on: bool) {
         if let Some(s) = &self.state {
             if on {
-                let _ = s.window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| s.window.set_cursor_grab(CursorGrabMode::Confined));
+                let _ = s
+                    .window
+                    .set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| s.window.set_cursor_grab(CursorGrabMode::Confined));
             } else {
                 let _ = s.window.set_cursor_grab(CursorGrabMode::None);
             }
@@ -169,7 +178,12 @@ impl App {
         let near = (-above / 25.0).exp();
         let roof = w.indoor(p);
         let inside = roof[0] > 0.5 && c.y < roof[1];
-        let fire = w.lamps.iter().filter(|l| l.portal < 0.5 && !l.night_only && l.radius > 7.0).map(|l| l.pos.distance(c)).fold(f32::MAX, f32::min);
+        let fire = w
+            .lamps
+            .iter()
+            .filter(|l| l.portal < 0.5 && !l.night_only && l.radius > 7.0)
+            .map(|l| l.pos.distance(c))
+            .fold(f32::MAX, f32::min);
         let feet = c.y - 1.68;
         let floor = if w.footing(p, feet) > w.ground(p) + 0.02 {
             if inside { 3 } else { 2 }
@@ -214,10 +228,27 @@ impl App {
         if self.overlay && self.text_at.elapsed().as_secs_f32() > 0.25 {
             self.text_at = Instant::now();
             let p = self.cam.pos;
-            s.r.set_text(&format!("seed {}  {:.0} fps  {:.1} {:.1} {:.1}  {:02}:{:02}", self.world.seed, self.fps, p.x, p.y, p.z, self.env.hour as u32, (self.env.hour.fract() * 60.0) as u32));
+            s.r.set_text(&format!(
+                "seed {}  {:.0} fps  {:.1} {:.1} {:.1}  {:02}:{:02}",
+                self.world.seed,
+                self.fps,
+                p.x,
+                p.y,
+                p.z,
+                self.env.hour as u32,
+                (self.env.hour.fract() * 60.0) as u32
+            ));
         }
         let view = frame.texture.create_view(&Default::default());
-        s.r.draw(&self.world, &self.lib, &self.cam, &self.env, &view, UVec2::new(s.config.width, s.config.height), self.overlay);
+        s.r.draw(
+            &self.world,
+            &self.lib,
+            &self.cam,
+            &self.env,
+            &view,
+            UVec2::new(s.config.width, s.config.height),
+            self.overlay,
+        );
         s.window.pre_present_notify();
         s.gpu.queue.present(frame);
         s.window.request_redraw();

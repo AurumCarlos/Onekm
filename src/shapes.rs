@@ -66,7 +66,9 @@ fn boxy(lod: usize) -> (Vec<ShapeVertex>, Vec<u32>) {
     let mut m = (vec![], vec![]);
     // Grid lines across a face: bevel edge, flat part, bevel edge.
     let line: Vec<(f32, f32)> = match lod {
-        0 => vec![(-1.0, -1.0), (-1.0, -0.4), (-1.0, 0.0), (-0.33, 0.0), (0.33, 0.0), (1.0, 0.0), (1.0, 0.4), (1.0, 1.0)],
+        0 => {
+            vec![(-1.0, -1.0), (-1.0, -0.4), (-1.0, 0.0), (-0.33, 0.0), (0.33, 0.0), (1.0, 0.0), (1.0, 0.4), (1.0, 1.0)]
+        }
         1 => vec![(-1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (1.0, 1.0)],
         _ => vec![(-1.0, -1.0), (1.0, 1.0)],
     };
@@ -99,10 +101,13 @@ fn tube(seg: usize, taper_caps: bool) -> (Vec<ShapeVertex>, Vec<u32>) {
     });
     if taper_caps {
         for s in [1.0f32, -1.0] {
-            join(&mut m, grid(seg, 1, |x, y| {
-                let d = ring(if s > 0.0 { x } else { seg - x });
-                (d * (1.0 - y as f32) + Vec3::Y * s, Vec3::Y * s)
-            }));
+            join(
+                &mut m,
+                grid(seg, 1, |x, y| {
+                    let d = ring(if s > 0.0 { x } else { seg - x });
+                    (d * (1.0 - y as f32) + Vec3::Y * s, Vec3::Y * s)
+                }),
+            );
         }
     }
     m
@@ -111,15 +116,43 @@ fn tube(seg: usize, taper_caps: bool) -> (Vec<ShapeVertex>, Vec<u32>) {
 fn sphere(sub: usize) -> (Vec<ShapeVertex>, Vec<u32>) {
     let t = (1.0 + 5f32.sqrt()) / 2.0;
     let mut v: Vec<Vec3> = [
-        (-1.0, t, 0.0), (1.0, t, 0.0), (-1.0, -t, 0.0), (1.0, -t, 0.0), (0.0, -1.0, t), (0.0, 1.0, t),
-        (0.0, -1.0, -t), (0.0, 1.0, -t), (t, 0.0, -1.0), (t, 0.0, 1.0), (-t, 0.0, -1.0), (-t, 0.0, 1.0),
+        (-1.0, t, 0.0),
+        (1.0, t, 0.0),
+        (-1.0, -t, 0.0),
+        (1.0, -t, 0.0),
+        (0.0, -1.0, t),
+        (0.0, 1.0, t),
+        (0.0, -1.0, -t),
+        (0.0, 1.0, -t),
+        (t, 0.0, -1.0),
+        (t, 0.0, 1.0),
+        (-t, 0.0, -1.0),
+        (-t, 0.0, 1.0),
     ]
     .iter()
     .map(|p| Vec3::new(p.0, p.1, p.2).normalize())
     .collect();
     let mut f: Vec<[u32; 3]> = vec![
-        [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-        [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
     ];
     for _ in 0..sub {
         let mut mid = std::collections::BTreeMap::new();
@@ -147,10 +180,13 @@ fn lathe(seg: usize, rows: usize) -> (Vec<ShapeVertex>, Vec<u32>) {
     };
     let mut m = grid(seg, rows, |x, y| (dir(x) + Vec3::Y * (y as f32 / rows as f32), dir(x)));
     for (s, t) in [(1.0f32, 1.0f32), (-1.0, 0.0)] {
-        join(&mut m, grid(seg, 3, |x, y| {
-            let d = dir(if s > 0.0 { x } else { seg - x });
-            (d * [1.0, 0.86, 0.80, 0.0][y] + Vec3::Y * t, Vec3::Y * s)
-        }));
+        join(
+            &mut m,
+            grid(seg, 3, |x, y| {
+                let d = dir(if s > 0.0 { x } else { seg - x });
+                (d * [1.0, 0.86, 0.80, 0.0][y] + Vec3::Y * t, Vec3::Y * s)
+            }),
+        );
     }
     m
 }
@@ -161,10 +197,13 @@ fn tile(seg: usize) -> (Vec<ShapeVertex>, Vec<u32>) {
         join(&mut m, grid(seg, 1, |x, y| (Vec3::new(x as f32 / seg as f32, 0.0, y as f32 * 2.0 - 1.0), Vec3::ZERO)));
         // The lower lip shows the thickness of the clay.
         for s in [1.0f32, -1.0] {
-            join(&mut m, grid(seg, 1, |x, y| {
-                let t = x as f32 / seg as f32;
-                (Vec3::new(if s > 0.0 { 1.0 - t } else { t }, 0.0, s), Vec3::new(1.0 - y as f32, 0.0, s))
-            }));
+            join(
+                &mut m,
+                grid(seg, 1, |x, y| {
+                    let t = x as f32 / seg as f32;
+                    (Vec3::new(if s > 0.0 { 1.0 - t } else { t }, 0.0, s), Vec3::new(1.0 - y as f32, 0.0, s))
+                }),
+            );
         }
     }
     m
@@ -210,7 +249,11 @@ impl Pb {
         for (p, s, t) in pts {
             for u in [-1.0f32, 0.0, 1.0] {
                 let nn = (n + s.normalize_or_zero() * u * 0.35).normalize();
-                self.m.v.push(PlantVertex { p: (*p + *s * u + n * u.abs() * s.length() * 0.25).to_array(), n: nn.to_array(), uv: [u, *t, organ, 0.0] });
+                self.m.v.push(PlantVertex {
+                    p: (*p + *s * u + n * u.abs() * s.length() * 0.25).to_array(),
+                    n: nn.to_array(),
+                    uv: [u, *t, organ, 0.0],
+                });
             }
         }
         for k in 0..pts.len() as u32 - 1 {
@@ -241,7 +284,11 @@ impl Pb {
             for s in 0..seg {
                 let a = s as f32 / seg as f32 * std::f32::consts::TAU;
                 let d = Vec3::new(a.cos(), 0.0, a.sin());
-                self.m.v.push(PlantVertex { p: (*q + d * lerp(r0, r1, t)).to_array(), n: d.to_array(), uv: [a / std::f32::consts::TAU, t, organ, 0.0] });
+                self.m.v.push(PlantVertex {
+                    p: (*q + d * lerp(r0, r1, t)).to_array(),
+                    n: d.to_array(),
+                    uv: [a / std::f32::consts::TAU, t, organ, 0.0],
+                });
             }
         }
         for k in 0..p.len() as u32 - 1 {
@@ -258,7 +305,11 @@ impl Pb {
             for s in 0..=seg {
                 let a = s as f32 / seg as f32 * std::f32::consts::TAU;
                 let d = Vec3::new(a.cos() * t.cos(), t.sin(), a.sin() * t.cos());
-                self.m.v.push(PlantVertex { p: (c + d * Vec3::new(r, h, r)).to_array(), n: d.to_array(), uv: [d.x, d.z, organ, 0.0] });
+                self.m.v.push(PlantVertex {
+                    p: (c + d * Vec3::new(r, h, r)).to_array(),
+                    n: d.to_array(),
+                    uv: [d.x, d.z, organ, 0.0],
+                });
             }
         }
         let w = seg + 1;
@@ -298,12 +349,25 @@ pub fn plants() -> (Mesh<PlantVertex>, [Range; PLANTS]) {
                         .collect();
                     pb.stem(&pts, 0.0060, 0.0040, 0.0);
                     let top = *pts.last().unwrap();
-                    let (np, len, wid, up) = [(17, 0.052, 0.018, 0.12), (5, 0.040, 0.040, 0.75), (22, 0.045, 0.012, 0.7), (5, 0.088, 0.105, 0.55)][s];
+                    let (np, len, wid, up) = [
+                        (17, 0.052, 0.018, 0.12),
+                        (5, 0.040, 0.040, 0.75),
+                        (22, 0.045, 0.012, 0.7),
+                        (5, 0.088, 0.105, 0.55),
+                    ][s];
                     for k in 0..np {
                         let b = k as f32 / np as f32 * std::f32::consts::TAU + rng.f() * 0.15;
                         let d = polar(b, up + 0.12 * rng.signed());
                         let n = (Vec3::Y - d * d.y).normalize();
-                        pb.leaf(top + d * 0.008, d, n, len * rng.range(0.88, 1.1), wid, if s == 0 { 0.15 } else { -0.25 }, 2.0);
+                        pb.leaf(
+                            top + d * 0.008,
+                            d,
+                            n,
+                            len * rng.range(0.88, 1.1),
+                            wid,
+                            if s == 0 { 0.15 } else { -0.25 },
+                            2.0,
+                        );
                     }
                     let (r, h) = [(0.019, 0.013), (0.011, 0.012), (0.018, 0.022), (0.016, 0.022)][s];
                     pb.dome(top - Vec3::Y * 0.002, r, h, 3.0, 9, 4);
@@ -363,7 +427,15 @@ pub fn plants() -> (Mesh<PlantVertex>, [Range; PLANTS]) {
                 }
                 for k in 0..2 {
                     let a = k as f32 * 2.7 + 0.5;
-                    pb.leaf(Vec3::new(0.005, 0.3 + 0.22 * k as f32, 0.0), polar(a, 1.0), polar(a, -0.8) * -1.0, 0.26, 0.012, 0.7, 4.0);
+                    pb.leaf(
+                        Vec3::new(0.005, 0.3 + 0.22 * k as f32, 0.0),
+                        polar(a, 1.0),
+                        polar(a, -0.8) * -1.0,
+                        0.26,
+                        0.012,
+                        0.7,
+                        4.0,
+                    );
                 }
             }
             7 => {
@@ -409,7 +481,10 @@ pub fn oct(n: Vec3) -> Vec2 {
     if n.z >= 0.0 {
         p
     } else {
-        Vec2::new((1.0 - p.y.abs()) * if p.x >= 0.0 { 1.0 } else { -1.0 }, (1.0 - p.x.abs()) * if p.y >= 0.0 { 1.0 } else { -1.0 })
+        Vec2::new(
+            (1.0 - p.y.abs()) * if p.x >= 0.0 { 1.0 } else { -1.0 },
+            (1.0 - p.x.abs()) * if p.y >= 0.0 { 1.0 } else { -1.0 },
+        )
     }
 }
 pub fn oct16(n: Vec3) -> u32 {

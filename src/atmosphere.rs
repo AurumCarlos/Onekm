@@ -81,7 +81,10 @@ fn radiance(dir: Vec3, sun: Vec3) -> Vec3 {
         let ts = transmittance(r.max(RG + 1.0), mu_s);
         let single = (BR * dr * pr + Vec3::splat(BM * dm * pm)) * ts;
         // Light bounced more than once, taken as isotropic.
-        let ms = (BR * dr + Vec3::splat(BM * dm)) * 0.045 * crate::util::smooth(-0.12, 0.35, mu_s) * (Vec3::splat(0.35) + 0.65 * ts);
+        let ms = (BR * dr + Vec3::splat(BM * dm))
+            * 0.045
+            * crate::util::smooth(-0.12, 0.35, mu_s)
+            * (Vec3::splat(0.35) + 0.65 * ts);
         l += (single + ms) * tr * dt;
         tau += step;
     }

@@ -83,3 +83,9 @@ wall showed the noise lattice. Both fixed.
 - The ruin has little moss and no ivy.
 - Weather is rain and wetness, wind and morning mist. No snow, no storm.
 - Puddles and wet stone are shaded, not simulated. The river surface is a shader, not a fluid.
+
+## Step 11: last round
+A new draw (`probe --count 20 --draw 1`) gave 18 good views out of 20 on seed 1; the other two were
+rock again. Its grain, pits and crystals were strengthened, and both spots were redrawn: better, still
+the weakest. These counts are my own judgement of small captures (480x270).
+In the street at night a lit doorway can draw a hard edge on the ground. Not fixed.

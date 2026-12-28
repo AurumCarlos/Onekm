@@ -2,6 +2,7 @@
 
 mod app;
 mod atmosphere;
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
 mod audio;
 mod build;
 mod capture;
@@ -125,7 +126,9 @@ fn main() -> Result<()> {
     let v = cli.view;
     match cli.cmd.unwrap_or(Cmd::Run) {
         Cmd::Run => app::run(v),
-        Cmd::Shot { cam, at, out, frames, fov, profile } => capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile),
+        Cmd::Shot { cam, at, out, frames, fov, profile } => {
+            capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile)
+        }
         Cmd::Probe { count, out, frames, draw } => capture::probe(&v, count, &out, frames, draw),
         Cmd::Descent { steps, out, frames } => capture::descent(&v, steps, &out, frames),
         Cmd::Bench { seconds } => capture::bench(&v, seconds),

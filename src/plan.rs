@@ -1,12 +1,12 @@
 //! The human layer: where people settled, how they walk, what they farm.
 //! Every choice is a cost or a score read from the terrain.
 
-use std::f32::consts::{FRAC_PI_6, PI, TAU};
 use crate::terrain::{HALF, SIZE, Terrain};
 use crate::util::*;
 use crate::world::{Maps, land};
 use glam::Vec2;
 use std::collections::BinaryHeap;
+use std::f32::consts::{FRAC_PI_6, PI, TAU};
 
 const G: usize = 250;
 const CELL: f32 = SIZE / G as f32;
@@ -134,7 +134,24 @@ fn route(f: &mut Field, from: Vec2, to: impl Fn(usize) -> bool) -> Vec<Vec2> {
         }
         let (x, y) = ((i % G) as i32, (i / G) as i32);
         // Sixteen directions keep routes from following the grid.
-        const D: [(i32, i32); 16] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1), (2, 1), (1, 2), (-2, 1), (-1, 2), (2, -1), (1, -2), (-2, -1), (-1, -2)];
+        const D: [(i32, i32); 16] = [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
+            (2, 1),
+            (1, 2),
+            (-2, 1),
+            (-1, 2),
+            (2, -1),
+            (1, -2),
+            (-2, -1),
+            (-1, -2),
+        ];
         for (dx, dy) in D {
             let (u, v) = (x + dx, y + dy);
             if u < 0 || v < 0 || u >= G as i32 || v >= G as i32 {
@@ -185,7 +202,14 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     let s = mix64(seed ^ 0x51a) as u32;
     let mut rng = Rng::new(seed, 100);
     let river = t.streams[0].clone();
-    let mut f = Field { h: vec![0.0; G * G], side: vec![0.0; G * G], river: vec![false; G * G], stream: vec![false; G * G], bad: vec![false; G * G], used: vec![false; G * G] };
+    let mut f = Field {
+        h: vec![0.0; G * G],
+        side: vec![0.0; G * G],
+        river: vec![false; G * G],
+        stream: vec![false; G * G],
+        bad: vec![false; G * G],
+        used: vec![false; G * G],
+    };
     for i in 0..G * G {
         let p = cell_pos(i);
         let k = t.h.index(p);
@@ -197,7 +221,8 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         f.bad[i] = t.rock.d[k] > 0.5 || f.side[i] > 0.75;
     }
     let river_at = |p: Vec2| {
-        let (k, d) = river.pts.iter().enumerate().map(|(k, q)| (k, q.distance(p))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let (k, d) =
+            river.pts.iter().enumerate().map(|(k, q)| (k, q.distance(p))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
         (k, d, river.level[k])
     };
 
@@ -223,7 +248,12 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
                 n += 1.0;
             }
         }
-        let score = -9.0 * sl / n - 2.6 * bad / n - 1.2 * smooth(2.6, 1.0, up) - 0.06 * (up - 12.0).max(0.0) - 0.0016 * p.length() - 0.004 * (d - 55.0).max(0.0);
+        let score = -9.0 * sl / n
+            - 2.6 * bad / n
+            - 1.2 * smooth(2.6, 1.0, up)
+            - 0.06 * (up - 12.0).max(0.0)
+            - 0.0016 * p.length()
+            - 0.004 * (d - 55.0).max(0.0);
         if score > best.0 {
             best = (score, p);
         }
@@ -233,7 +263,13 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
 
     // Valley road: enters and leaves near the river, wherever the edge is easiest.
     let gate = |f: &Field, upstream: bool| -> Vec2 {
-        let end = if upstream { river.pts.iter().find(|p| p.abs().max_element() < HALF) } else { river.pts.iter().rev().find(|p| p.abs().max_element() < HALF) }.copied().unwrap();
+        let end = if upstream {
+            river.pts.iter().find(|p| p.abs().max_element() < HALF)
+        } else {
+            river.pts.iter().rev().find(|p| p.abs().max_element() < HALF)
+        }
+        .copied()
+        .unwrap();
         let mut b = (f32::MAX, Vec2::ZERO);
         for i in 0..G * G {
             let (x, y) = (i % G, i / G);
@@ -242,7 +278,10 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
             }
             let p = cell_pos(i);
             let d = p.distance(end);
-            let c = (d - 24.0).abs() * 0.5 + f.side[i] * 90.0 + if f.river[i] || f.stream[i] { 500.0 } else { 0.0 } + 0.02 * p.distance(centre);
+            let c = (d - 24.0).abs() * 0.5
+                + f.side[i] * 90.0
+                + if f.river[i] || f.stream[i] { 500.0 } else { 0.0 }
+                + 0.02 * p.distance(centre);
             if c < b.0 {
                 b = (c, p);
             }
@@ -263,7 +302,9 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
             let d = Vec2::new(cos(a), sin(a));
             let q = centre + d * rng.range(62.0, 92.0);
             let (_, dr, _) = river_at(q);
-            let c = f.side[cell_of(q)] * 6.0 + if dr < 16.0 { 9.0 } else { 0.0 } + (t.height(q) - t.height(centre)).abs() * 0.05;
+            let c = f.side[cell_of(q)] * 6.0
+                + if dr < 16.0 { 9.0 } else { 0.0 }
+                + (t.height(q) - t.height(centre)).abs() * 0.05;
             (c, q)
         })
         .collect();
@@ -389,7 +430,11 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
             for x in -nx..=nx {
                 let q = l.to_world(Vec2::new(x as f32 / nx as f32, y as f32 / ny as f32) * l.half);
                 let i = t.h.index(q);
-                if q.abs().max_element() > 480.0 || maps.path.d[i] < 0.15 || t.water_dist.d[i] < 3.0 || t.rock.d[i] > 0.4 {
+                if q.abs().max_element() > 480.0
+                    || maps.path.d[i] < 0.15
+                    || t.water_dist.d[i] < 3.0
+                    || t.rock.d[i] > 0.4
+                {
                     return false;
                 }
                 let h = t.height(q);
@@ -403,7 +448,16 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     for k in 0..36 {
         let a = k as f32 / 36.0 * TAU;
         let d = Vec2::new(cos(a), sin(a));
-        let l = Lot { centre: centre + d * (square + 9.6), front: -d, half: Vec2::new(4.3, 8.6), kind: Kind::Church, floor: 0.0, seed: rng.u32() as u64, open: true, storeys: 1 };
+        let l = Lot {
+            centre: centre + d * (square + 9.6),
+            front: -d,
+            half: Vec2::new(4.3, 8.6),
+            kind: Kind::Church,
+            floor: 0.0,
+            seed: rng.u32() as u64,
+            open: true,
+            storeys: 1,
+        };
         if try_lot(&mut lots, l, t, maps, 1.0) {
             lots.push(l);
             break;
@@ -429,7 +483,11 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
                     let dir = (path.pts[k + 1] - p).normalize_or(Vec2::X);
                     let out = dir.perp() * sd;
                     let barn = rng.chance(0.10 + 0.30 * smooth(50.0, 110.0, d));
-                    let half = if barn { Vec2::new(rng.range(4.2, 6.0), rng.range(3.4, 4.3)) } else { Vec2::new(rng.range(3.3, 5.2), rng.range(3.0, 4.0)) };
+                    let half = if barn {
+                        Vec2::new(rng.range(4.2, 6.0), rng.range(3.4, 4.3))
+                    } else {
+                        Vec2::new(rng.range(3.3, 5.2), rng.range(3.0, 4.0))
+                    };
                     let back = rng.range(0.4, 1.6) + if d > 70.0 { rng.range(0.0, 3.5) } else { 0.0 };
                     let l = Lot {
                         centre: p + out * (path.half + back + half.y),
@@ -439,11 +497,20 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
                         floor: 0.0,
                         seed: rng.u32() as u64,
                         open: false,
-                        storeys: if barn { 1 } else if rng.chance(0.68 - 0.004 * d) { 2 } else { 1 },
+                        storeys: if barn {
+                            1
+                        } else if rng.chance(0.68 - 0.004 * d) {
+                            2
+                        } else {
+                            1
+                        },
                     };
                     let on_square = l.centre.distance(centre) < square + half.y + 0.5;
                     let gap = if rng.chance(0.30) { 0.06 } else { rng.range(1.2, 4.0) };
-                    if !on_square && rng.chance(if pass == 0 { 0.8 - 0.004 * d } else { 0.7 }) && try_lot(&mut lots, l, t, maps, gap) {
+                    if !on_square
+                        && rng.chance(if pass == 0 { 0.8 - 0.004 * d } else { 0.7 })
+                        && try_lot(&mut lots, l, t, maps, gap)
+                    {
                         lots.push(l);
                         k += (half.x * 1.2) as usize;
                     } else {
@@ -459,9 +526,27 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     for i in order.into_iter().take(9) {
         lots[i].open = true;
     }
-    lots.push(Lot { centre: mill_c, front: side, half: mill_half, kind: Kind::Mill, floor: 0.0, seed: rng.u32() as u64, open: true, storeys: 2 });
+    lots.push(Lot {
+        centre: mill_c,
+        front: side,
+        half: mill_half,
+        kind: Kind::Mill,
+        floor: 0.0,
+        seed: rng.u32() as u64,
+        open: true,
+        storeys: 2,
+    });
     let hut_front = (centre - hut).normalize_or(Vec2::X);
-    lots.push(Lot { centre: hut - hut_front * 5.0, front: hut_front, half: Vec2::new(3.0, 2.4), kind: Kind::Hut, floor: 0.0, seed: rng.u32() as u64, open: true, storeys: 1 });
+    lots.push(Lot {
+        centre: hut - hut_front * 5.0,
+        front: hut_front,
+        half: Vec2::new(3.0, 2.4),
+        kind: Kind::Hut,
+        floor: 0.0,
+        seed: rng.u32() as u64,
+        open: true,
+        storeys: 1,
+    });
     level_lots(t, maps, &mut lots);
 
     // The river is led along the back wall of the mill, deep enough for the wheel.
@@ -488,11 +573,18 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         if d > 190.0 {
             continue;
         }
-        let near = lots.iter().map(|l| { let q = l.to_local(p).abs() - l.half; q.max(Vec2::ZERO).length() }).fold(f32::MAX, f32::min);
+        let near = lots
+            .iter()
+            .map(|l| {
+                let q = l.to_local(p).abs() - l.half;
+                q.max(Vec2::ZERO).length()
+            })
+            .fold(f32::MAX, f32::min);
         if maps.parcel[i][0] == land::WILD && (near < 7.0 || d < 30.0) {
             maps.parcel[i] = [land::VILLAGE, 0, 0];
         }
-        maps.wear.d[i] = maps.wear.d[i].max(0.8 * (1.0 - smooth(0.5, 3.5, near))).max(1.0 - smooth(square, square + 5.0, d));
+        maps.wear.d[i] =
+            maps.wear.d[i].max(0.8 * (1.0 - smooth(0.5, 3.5, near))).max(1.0 - smooth(square, square + 5.0, d));
         if d < square + 1.0 {
             maps.path.d[i] = maps.path.d[i].min(d - square);
         }
@@ -622,7 +714,9 @@ fn level_lots(t: &mut Terrain, maps: &mut Maps, lots: &mut [Lot]) {
                 let i = y as usize * t.h.n + x as usize;
                 let q = l.to_local(t.h.pos(i)).abs() - l.half;
                 let d = q.max(Vec2::ZERO).length();
-                let k = (1.0 - smooth(1.0, 4.6, d)) * smooth(0.4, 2.0, t.water_dist.d[i]) * if d > 0.4 { smooth(-0.6, 1.2, maps.path.d[i]).max(0.25) } else { 1.0 };
+                let k = (1.0 - smooth(1.0, 4.6, d))
+                    * smooth(0.4, 2.0, t.water_dist.d[i])
+                    * if d > 0.4 { smooth(-0.6, 1.2, maps.path.d[i]).max(0.25) } else { 1.0 };
                 t.h.d[i] = lerp(t.h.d[i], l.floor - 0.16, k);
             }
         }
@@ -631,7 +725,14 @@ fn level_lots(t: &mut Terrain, maps: &mut Maps, lots: &mut [Lot]) {
 
 /// Fields: the farmable ground is cut again and again along the grain of the valley,
 /// finer near the village. Use follows distance, slope and water.
-fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, lots: &[Lot], centre: Vec2, river: &[Vec2]) -> (Vec<Boundary>, Vec<Vec2>) {
+fn parcels(
+    seed: u64,
+    t: &Terrain,
+    maps: &mut Maps,
+    lots: &[Lot],
+    centre: Vec2,
+    river: &[Vec2],
+) -> (Vec<Boundary>, Vec<Vec2>) {
     let s = mix64(seed ^ 0xfa) as u32;
     let mut rng = Rng::new(seed, 140);
     let near = river.iter().copied().min_by(|a, b| a.distance(centre).total_cmp(&b.distance(centre))).unwrap();
@@ -673,7 +774,8 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, lots: &[Lot], centre: Vec2, 
                 let i = t.h.index(q);
                 sl += t.h.slope(q);
                 wet += t.moisture.d[i];
-                good += (t.rock.d[i] < 0.25 && t.scree.d[i] < 0.3 && t.water_dist.d[i] > 3.0 && t.h.slope(q) < 0.36) as u8 as f32;
+                good += (t.rock.d[i] < 0.25 && t.scree.d[i] < 0.3 && t.water_dist.d[i] > 3.0 && t.h.slope(q) < 0.36)
+                    as u8 as f32;
             }
         }
         let (sl, good, wet) = (sl / n, good / n, wet / n);
@@ -683,9 +785,21 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, lots: &[Lot], centre: Vec2, 
         let kind = if !farm {
             land::WILD
         } else if d < 105.0 {
-            if r < 0.42 { land::GARDEN } else if r < 0.80 { land::ORCHARD } else { land::PASTURE }
+            if r < 0.42 {
+                land::GARDEN
+            } else if r < 0.80 {
+                land::ORCHARD
+            } else {
+                land::PASTURE
+            }
         } else if sl > 0.17 || wet > 0.62 {
-            if r < 0.5 { land::PASTURE } else if r < 0.75 { land::HAY } else { land::ORCHARD }
+            if r < 0.5 {
+                land::PASTURE
+            } else if r < 0.75 {
+                land::HAY
+            } else {
+                land::ORCHARD
+            }
         } else if r < 0.36 {
             land::WHEAT
         } else if r < 0.55 {
@@ -724,7 +838,12 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, lots: &[Lot], centre: Vec2, 
     let mut bounds = vec![];
     for l in &leaves {
         let sz = l.b - l.a;
-        for (p, d, len) in [(l.a, Vec2::X, sz.x), (l.a, Vec2::Y, sz.y), (Vec2::new(l.a.x, l.b.y), Vec2::X, sz.x), (Vec2::new(l.b.x, l.a.y), Vec2::Y, sz.y)] {
+        for (p, d, len) in [
+            (l.a, Vec2::X, sz.x),
+            (l.a, Vec2::Y, sz.y),
+            (Vec2::new(l.a.x, l.b.y), Vec2::X, sz.x),
+            (Vec2::new(l.b.x, l.a.y), Vec2::Y, sz.y),
+        ] {
             // Each edge is owned by the farmed side, or by the lower leaf when both are.
             let inward = if p == l.a { d.perp().abs() } else { -d.perp().abs() };
             let other = at(p + d * len * 0.5 - inward * 0.5);
@@ -732,20 +851,33 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, lots: &[Lot], centre: Vec2, 
                 continue;
             }
             let h = hash2f(s, (p.x * 3.0) as i32, (p.y * 3.0 + d.x * 7.0) as i32);
-            let kind = if h < 0.46 { Fence::DryWall } else if h < 0.70 { Fence::Rails } else { Fence::Hedge };
+            let kind = if h < 0.46 {
+                Fence::DryWall
+            } else if h < 0.70 {
+                Fence::Rails
+            } else {
+                Fence::Hedge
+            };
             // Straight runs are cut into 4 m bays; bays on paths, water and rock are left out,
             // which is where the gates are.
             let bays = (len / 4.0).ceil().max(1.0) as i32;
             for b in 0..bays {
-                let (qa, qb) = (world(p + d * len * b as f32 / bays as f32), world(p + d * len * (b + 1) as f32 / bays as f32));
+                let (qa, qb) =
+                    (world(p + d * len * b as f32 / bays as f32), world(p + d * len * (b + 1) as f32 / bays as f32));
                 let clear = [0.0f32, 0.25, 0.5, 0.75, 1.0].iter().all(|k| {
                     let q = qa.lerp(qb, *k);
                     if q.abs().max_element() > HALF - 6.0 {
                         return false;
                     }
                     let i = t.h.index(q);
-                    maps.path.d[i] > 0.7 && t.water_dist.d[i] > 1.2 && t.rock.d[i] < 0.4 && t.h.slope(q) < 0.55
-                        && lots.iter().all(|l| { let e = l.to_local(q).abs() - l.half; e.max_element() > 0.9 })
+                    maps.path.d[i] > 0.7
+                        && t.water_dist.d[i] > 1.2
+                        && t.rock.d[i] < 0.4
+                        && t.h.slope(q) < 0.55
+                        && lots.iter().all(|l| {
+                            let e = l.to_local(q).abs() - l.half;
+                            e.max_element() > 0.9
+                        })
                 });
                 if clear {
                     bounds.push(Boundary { a: qa, b: qb, kind });
@@ -759,12 +891,17 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, lots: &[Lot], centre: Vec2, 
         let (nx, ny) = (((sz.x - 3.0) / 5.6) as i32, ((sz.y - 3.0) / 5.6) as i32);
         for y in 0..=ny {
             for x in 0..=nx {
-                let q = world(l.a + (sz - Vec2::new(nx as f32, ny as f32) * 5.6) * 0.5 + Vec2::new(x as f32, y as f32) * 5.6) + Vec2::new(rng.signed(), rng.signed()) * 0.35;
+                let q = world(
+                    l.a + (sz - Vec2::new(nx as f32, ny as f32) * 5.6) * 0.5 + Vec2::new(x as f32, y as f32) * 5.6,
+                ) + Vec2::new(rng.signed(), rng.signed()) * 0.35;
                 if q.abs().max_element() > HALF - 6.0 || rng.chance(0.07) {
                     continue;
                 }
                 let i = t.h.index(q);
-                if maps.path.d[i] > 1.4 && maps.parcel[i][0] == land::ORCHARD && lots.iter().all(|l| (l.to_local(q).abs() - l.half).max_element() > 2.2) {
+                if maps.path.d[i] > 1.4
+                    && maps.parcel[i][0] == land::ORCHARD
+                    && lots.iter().all(|l| (l.to_local(q).abs() - l.half).max_element() > 2.2)
+                {
                     orchard.push(q);
                 }
             }

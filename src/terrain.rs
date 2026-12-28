@@ -1,12 +1,12 @@
 //! Relief: a 5 km macro terrain shaped by stream-power erosion, then a 1 km window
 //! around its trunk river refined at 1 m with strata, droplet and thermal erosion.
 
-use std::f32::consts::{SQRT_2, TAU};
 use crate::util::*;
 use glam::Vec2;
 use rayon::prelude::*;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::f32::consts::{SQRT_2, TAU};
 
 pub const SIZE: f32 = 1000.0;
 pub const HALF: f32 = SIZE * 0.5;
@@ -126,8 +126,7 @@ fn flood(h: &mut Grid, outlet: impl Fn(usize, usize) -> bool) -> (Vec<u32>, Vec<
     (steep, order)
 }
 
-const NEIGHBOURS: [(i32, i32); 8] =
-    [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+const NEIGHBOURS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
 
 fn accumulate(recv: &[u32], order: &[u32], cell: f32, inflow: Option<(usize, f32)>) -> Vec<f32> {
     let mut a = vec![cell; recv.len()];
@@ -564,8 +563,7 @@ pub fn generate(seed: u64) -> Terrain {
         let b = smooth_path[(k + 4).min(smooth_path.len() - 1)];
         let t = (b - a).normalize_or_zero();
         let l = k as f32 * 6.0;
-        let off = 11.0 * sin(l / 34.0 + ph1 + 1.4 * noise(s ^ 81, l / 160.0, 0.0))
-            + 5.0 * sin(l / 15.0 + ph2);
+        let off = 11.0 * sin(l / 34.0 + ph1 + 1.4 * noise(s ^ 81, l / 160.0, 0.0)) + 5.0 * sin(l / 15.0 + ph2);
         let flat = 1.0 - smooth(0.12, 0.45, macro_h.slope(*p));
         pts.push(*p + t.perp() * off * (0.35 + 0.65 * flat));
     }
@@ -580,9 +578,7 @@ pub fn generate(seed: u64) -> Terrain {
             level[k] = (c[k - 1] + 2.0 * c[k] + c[k + 1]) * 0.25;
         }
     }
-    let half = (0..pts.len())
-        .map(|k| 4.2 + 1.3 * noise(s ^ 91, k as f32 * 3.0 / 55.0, 3.0))
-        .collect();
+    let half = (0..pts.len()).map(|k| 4.2 + 1.3 * noise(s ^ 91, k as f32 * 3.0 / 55.0, 3.0)).collect();
     let river = Stream { pts, level, half };
     carve(&mut h, &river, 0.85, 7.0, s ^ 1);
 
@@ -594,10 +590,8 @@ pub fn generate(seed: u64) -> Terrain {
     for (i, d, _, w) in (Channel { stream: &river, reach: 9.0 }).cells(&h) {
         near[i] = d < w + 2.0;
     }
-    let mut mouths: Vec<(f32, usize)> = (0..N * N)
-        .filter(|&i| !near[i] && near[recv[i] as usize] && area[i] > 9_000.0)
-        .map(|i| (area[i], i))
-        .collect();
+    let mut mouths: Vec<(f32, usize)> =
+        (0..N * N).filter(|&i| !near[i] && near[recv[i] as usize] && area[i] > 9_000.0).map(|i| (area[i], i)).collect();
     mouths.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut donors: Vec<Vec<u32>> = vec![vec![]; N * N];
     for i in 0..N * N {
@@ -617,9 +611,9 @@ pub fn generate(seed: u64) -> Terrain {
         }
         let mut line = vec![h.pos(recv[m] as usize), pm];
         let mut i = m;
-        while let Some(&j) = donors[i].iter().max_by(|a, b| {
-            area[**a as usize].total_cmp(&area[**b as usize]).then(b.cmp(a))
-        }) {
+        while let Some(&j) =
+            donors[i].iter().max_by(|a, b| area[**a as usize].total_cmp(&area[**b as usize]).then(b.cmp(a)))
+        {
             i = j as usize;
             line.push(h.pos(i));
             if area[i] < 3_000.0 {
@@ -708,8 +702,7 @@ impl Terrain {
                 // North is -z: ground facing it stays damp.
                 let north = sat(0.5 + 0.8 * g.y / (0.4 + sl));
                 let near = 1.0 - smooth(0.0, 16.0, wd);
-                let m = 0.18 + 0.30 * north * smooth(0.05, 0.5, sl) + 0.45 * near + 0.35 * self.flow.d[i]
-                    + 0.18 * n1
+                let m = 0.18 + 0.30 * north * smooth(0.05, 0.5, sl) + 0.45 * near + 0.35 * self.flow.d[i] + 0.18 * n1
                     - 0.25 * rock;
                 [rock, scree, all, sat(m)]
             })

@@ -24,7 +24,10 @@ fn check_valley(seed: u64) {
     assert!(open >= 5, "seed {seed}: {open} open interiors");
     assert!(!p.bridges.is_empty(), "seed {seed}: no bridge");
     for (i, a) in p.lots.iter().enumerate() {
-        assert!(a.kind == plan::Kind::Mill || t.water_dist.d[t.h.index(a.centre)] > 0.0, "seed {seed}: building {i} stands in the water");
+        assert!(
+            a.kind == plan::Kind::Mill || t.water_dist.d[t.h.index(a.centre)] > 0.0,
+            "seed {seed}: building {i} stands in the water"
+        );
         for b in &p.lots[..i] {
             assert!(a.to_local(b.centre).abs().cmpgt(a.half).any(), "seed {seed}: two buildings on one spot");
         }

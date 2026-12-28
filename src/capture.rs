@@ -56,7 +56,7 @@ impl Studio {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
- texture_binding_view_dimension: None,
+            texture_binding_view_dimension: None,
         });
         let env = Env { hour: v.hour, wet: v.rain, wind: v.wind, time: 10.0 };
         Ok(Studio { gpu, world, lib, r, size, target, env })
@@ -80,7 +80,10 @@ impl Studio {
         let mut e = self.gpu.device.create_command_encoder(&Default::default());
         e.copy_texture_to_buffer(
             self.target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+            },
             self.target.size(),
         );
         self.gpu.queue.submit([e.finish()]);
@@ -120,29 +123,52 @@ pub fn cameras(w: &World) -> Vec<(&'static str, Camera)> {
     v
 }
 
-pub fn shot(v: &ViewArgs, cam: &str, at: Option<&str>, out: &Path, frames: u32, fov: Option<f32>, profile: bool) -> Result<()> {
+pub fn shot(
+    v: &ViewArgs,
+    cam: &str,
+    at: Option<&str>,
+    out: &Path,
+    frames: u32,
+    fov: Option<f32>,
+    profile: bool,
+) -> Result<()> {
     let mut s = Studio::new(v, "high")?;
     let mut list = vec![];
     if let Some(at) = at {
-        let n: Vec<f32> = at.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>().context("--at takes five numbers")?;
+        let n: Vec<f32> =
+            at.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>().context("--at takes five numbers")?;
         let [x, h, z, yaw, pitch] = n[..] else { bail!("--at takes x,height,z,yaw,pitch") };
         let pos = Vec3::new(x, s.world.ground(Vec2::new(x, z)) + h, z);
-        list.push((out.to_path_buf(), Camera { pos, yaw: yaw.to_radians(), pitch: pitch.to_radians(), fov: 1.05 }, None));
+        list.push((
+            out.to_path_buf(),
+            Camera { pos, yaw: yaw.to_radians(), pitch: pitch.to_radians(), fov: 1.05 },
+            None,
+        ));
     } else {
         let all = cameras(&s.world);
         for item in cam.split(',') {
             // `name@hour` and `name@hour@rain` override the weather of one view.
             let mut it = item.split('@');
             let name = it.next().unwrap_or("");
-            let set: Vec<f32> = it.map(|x| x.parse()).collect::<Result<_, _>>().context("camera@hour@rain takes numbers")?;
-            let env = (!set.is_empty()).then(|| Env { hour: set[0], wet: set.get(1).copied().unwrap_or(v.rain), ..s.env });
+            let set: Vec<f32> =
+                it.map(|x| x.parse()).collect::<Result<_, _>>().context("camera@hour@rain takes numbers")?;
+            let env =
+                (!set.is_empty()).then(|| Env { hour: set[0], wet: set.get(1).copied().unwrap_or(v.rain), ..s.env });
             if name == "all" {
                 list.extend(all.iter().map(|(n, c)| (out.join(format!("{n}.png")), *c, env)));
             } else {
                 let Some((_, c)) = all.iter().find(|(n, _)| *n == name) else {
                     bail!("unknown camera `{name}`: {}", all.iter().map(|c| c.0).collect::<Vec<_>>().join(", "));
                 };
-                list.push((if cam.contains(',') { out.join(format!("{}.png", item.replace('@', "_"))) } else { out.to_path_buf() }, *c, env));
+                list.push((
+                    if cam.contains(',') {
+                        out.join(format!("{}.png", item.replace('@', "_")))
+                    } else {
+                        out.to_path_buf()
+                    },
+                    *c,
+                    env,
+                ));
             }
         }
     }
@@ -225,7 +251,7 @@ pub fn flight(w: &World, t: f32) -> Camera {
     let p = at(0.04 + 0.80 * t);
     let q = at(0.10 + 0.80 * t);
     let side = (q - p).normalize_or(Vec2::X).perp() * 13.0;
-    let h = 1.6 + 118.0 * (1.0 - smooth(0.0, 0.45, t)) ;
+    let h = 1.6 + 118.0 * (1.0 - smooth(0.0, 0.45, t));
     let pos = p + side;
     let look = q + side * 0.8;
     Camera::look(Vec3::new(pos.x, w.ground(pos) + h, pos.y), Vec3::new(look.x, w.ground(look) + 1.2, look.y), 1.05)
@@ -325,7 +351,10 @@ pub fn map(w: &World, out: &Path) -> Result<()> {
             7 => c3(0.60, 0.56, 0.48),
             _ => c3(0.40, 0.54, 0.28),
         };
-        c = c.lerp(c3(0.6, 0.55, 0.5), t.rock.d[i]).lerp(c3(0.75, 0.68, 0.5), t.scree.d[i]).lerp(c3(0.7, 0.7, 0.6), t.alluvium.d[i]);
+        c = c
+            .lerp(c3(0.6, 0.55, 0.5), t.rock.d[i])
+            .lerp(c3(0.75, 0.68, 0.5), t.scree.d[i])
+            .lerp(c3(0.7, 0.7, 0.6), t.alluvium.d[i]);
         c = c.lerp(c3(0.10, 0.24, 0.10).lerp(c3(0.05, 0.16, 0.12), w.maps.conifer.d[i]), 0.85 * w.maps.canopy.d[i]);
         c = c.lerp(c3(0.85, 0.75, 0.6), 1.0 - smooth(-0.2, 0.8, w.maps.path.d[i]));
         if t.water_level.d[i] > t.h.d[i] {

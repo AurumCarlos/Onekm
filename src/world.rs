@@ -1,12 +1,12 @@
 //! The contract between generation and rendering: maps, parts, trees, lights, hash.
 
-use std::f32::consts::TAU;
 use crate::terrain::{self, HALF, N, Terrain};
 use crate::trees::{Library, VARIANTS};
 use crate::util::*;
 use crate::{build, plan};
 use glam::{Quat, Vec2, Vec3};
 use rayon::prelude::*;
+use std::f32::consts::TAU;
 
 pub const INDOOR_N: usize = 2048;
 
@@ -200,7 +200,13 @@ impl World {
         let mut rng = Rng::new(seed, 60);
         for (p, sp, scale) in plan.orchard.iter().map(|p| (*p, 5, 0.95)).chain(built.plants.iter().copied()) {
             let variant = (sp * VARIANTS + rng.below(VARIANTS)) as u32;
-            trees.push(Tree { pos: Vec3::new(p.x, terrain.height(p) - 0.06, p.y), scale: scale * rng.range(0.85, 1.15), yaw: rng.f() * TAU, seed: rng.u32(), variant });
+            trees.push(Tree {
+                pos: Vec3::new(p.x, terrain.height(p) - 0.06, p.y),
+                scale: scale * rng.range(0.85, 1.15),
+                yaw: rng.f() * TAU,
+                seed: rng.u32(),
+                variant,
+            });
         }
         shade(&trees, &mut maps, lib);
         let trees = plant_outside(seed, &terrain, trees);
@@ -210,7 +216,20 @@ impl World {
         lap("rocks");
         find_places(&terrain, &maps, &trees, &mut places);
         let groups = group(&mut parts);
-        let mut w = World { seed, terrain, maps, parts, groups, trees, lamps: built.lamps, slabs: built.slabs, solids: built.solids, mill, places, hash: String::new() };
+        let mut w = World {
+            seed,
+            terrain,
+            maps,
+            parts,
+            groups,
+            trees,
+            lamps: built.lamps,
+            slabs: built.slabs,
+            solids: built.solids,
+            mill,
+            places,
+            hash: String::new(),
+        };
         w.hash = w.digest();
         lap("done");
         w
@@ -305,7 +324,10 @@ fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib:
         let p = t.h.pos(i);
         let g = t.h.gradient(p);
         let north = sat(0.5 + 0.9 * g.y);
-        maps.conifer.d[i] = sat(0.10 + 0.75 * smooth(0.25, 0.85, t.h.d[i] / top.max(80.0)) + 0.40 * (north - 0.5) + 0.45 * fbm(s ^ 3, p.x / 140.0, p.y / 140.0, 3));
+        maps.conifer.d[i] = sat(0.10
+            + 0.75 * smooth(0.25, 0.85, t.h.d[i] / top.max(80.0))
+            + 0.40 * (north - 0.5)
+            + 0.45 * fbm(s ^ 3, p.x / 140.0, p.y / 140.0, 3));
     }
     let cell = 1.9;
     let m = (terrain::SIZE / cell) as i32;
@@ -314,7 +336,8 @@ fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib:
         .map(|k| {
             let (x, y) = (k % m, k / m);
             let h = hash2(s ^ 17, x, y);
-            let p = Vec2::new(x as f32 + (h & 0xffff) as f32 / 65536.0, y as f32 + (h >> 16) as f32 / 65536.0) * cell - HALF;
+            let p = Vec2::new(x as f32 + (h & 0xffff) as f32 / 65536.0, y as f32 + (h >> 16) as f32 / 65536.0) * cell
+                - HALF;
             (hash2(s ^ 18, x, y), p, h)
         })
         .collect();
@@ -329,7 +352,12 @@ fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib:
         let use_ = maps.parcel[i][0];
         let sl = t.h.slope(p);
         let wd = t.water_dist.d[i];
-        if t.rock.d[i] > 0.45 || wd < 0.6 || t.scree.d[i] > 0.75 || maps.path.d[i] < 1.3 || t.alluvium.d[i] > 0.5 && r[0] > 0.06 {
+        if t.rock.d[i] > 0.45
+            || wd < 0.6
+            || t.scree.d[i] > 0.75
+            || maps.path.d[i] < 1.3
+            || t.alluvium.d[i] > 0.5 && r[0] > 0.06
+        {
             continue;
         }
         if reserved.iter().any(|(c, rad)| c.distance_squared(p) < rad * rad) {
@@ -341,9 +369,23 @@ fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib:
         let open = use_ != land::WILD;
         let (sp, scale, want) = if open {
             // Orchard rows are planted by the plan; fields keep only a rare lone tree.
-            if use_ == land::PASTURE && r[1] < 0.004 { (if r[2] < 0.6 { 1 } else { 0 }, 0.85 + 0.3 * r[3], 1.0) } else { continue }
+            if use_ == land::PASTURE && r[1] < 0.004 {
+                (if r[2] < 0.6 { 1 } else { 0 }, 0.85 + 0.3 * r[3], 1.0)
+            } else {
+                continue;
+            }
         } else if bank > 0.3 && wd < 13.0 {
-            (if r[2] < 0.55 { 3 } else if r[2] < 0.85 { 4 } else { 2 }, 0.6 + 0.5 * r[3], bank * 0.9)
+            (
+                if r[2] < 0.55 {
+                    3
+                } else if r[2] < 0.85 {
+                    4
+                } else {
+                    2
+                },
+                0.6 + 0.5 * r[3],
+                bank * 0.9,
+            )
         } else if r[2] < maps.conifer.d[i] {
             (if r[1] < 0.22 + 0.5 * smooth(0.45, 0.8, sl) { 7 } else { 6 }, 0.5 + 0.62 * r[3], wood)
         } else if r[1] < 0.16 {
@@ -379,7 +421,13 @@ fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib:
             continue;
         }
         occ[cy as usize * gn + cx as usize].push((p, need));
-        out.push(Tree { pos: Vec3::new(p.x, t.height(p) - 0.10, p.y), scale, yaw: r[1] * 40.0 + r[3] * 6.0, seed: h ^ prio, variant: v });
+        out.push(Tree {
+            pos: Vec3::new(p.x, t.height(p) - 0.10, p.y),
+            scale,
+            yaw: r[1] * 40.0 + r[3] * 6.0,
+            seed: h ^ prio,
+            variant: v,
+        });
     }
     out
 }
@@ -397,15 +445,30 @@ fn plant_outside(seed: u64, t: &Terrain, mut trees: Vec<Tree>) -> Vec<Tree> {
             continue;
         }
         let e = 6.0;
-        let g = Vec2::new(t.far_height(p + Vec2::X * e) - t.far_height(p - Vec2::X * e), t.far_height(p + Vec2::Y * e) - t.far_height(p - Vec2::Y * e)) / (2.0 * e);
+        let g = Vec2::new(
+            t.far_height(p + Vec2::X * e) - t.far_height(p - Vec2::X * e),
+            t.far_height(p + Vec2::Y * e) - t.far_height(p - Vec2::Y * e),
+        ) / (2.0 * e);
         let sl = 1.0 - 1.0 / (1.0 + g.length_squared()).sqrt();
         let n = shader_noise(p * 0.011, 5) + 0.5 * shader_noise(p * 0.03, 6);
         if smooth(-0.25, 0.15, n + 1.6 * sl) < 0.25 + 0.6 * r[2] || sl > 0.24 {
             continue;
         }
         let r2 = u01x4(mix64(h as u64) as u32);
-        let sp = if r2[0] < 0.55 { 6 } else if r2[0] < 0.85 { 0 } else { 1 };
-        trees.push(Tree { pos: Vec3::new(p.x, t.far_height(p) - 0.4, p.y), scale: 0.6 + 0.5 * r2[1], yaw: r2[2] * TAU, seed: h, variant: (sp * VARIANTS + (h % VARIANTS as u32) as usize) as u32 });
+        let sp = if r2[0] < 0.55 {
+            6
+        } else if r2[0] < 0.85 {
+            0
+        } else {
+            1
+        };
+        trees.push(Tree {
+            pos: Vec3::new(p.x, t.far_height(p) - 0.4, p.y),
+            scale: 0.6 + 0.5 * r2[1],
+            yaw: r2[2] * TAU,
+            seed: h,
+            variant: (sp * VARIANTS + (h % VARIANTS as u32) as usize) as u32,
+        });
     }
     trees
 }
@@ -474,7 +537,11 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
                 (0.42 * scree * (0.3 + clump), 0.10 + 0.55 * small * small + 0.14 * small, 1.0)
             } else if rock > 0.25 {
                 // Bedrock blocks: they follow the bedding and stay embedded in the slope.
-                let half = Vec3::new(0.55 + 1.5 * small, 0.30 + 0.55 * r2[1] * r2[1], 0.5 + 1.1 * r2[2] * small + 0.25 * r2[2]);
+                let half = Vec3::new(
+                    0.55 + 1.5 * small,
+                    0.30 + 0.55 * r2[1] * r2[1],
+                    0.5 + 1.1 * r2[2] * small + 0.25 * r2[2],
+                );
                 if r[2] > 0.80 * smooth(0.25, 0.7, rock) {
                     return None;
                 }
@@ -491,7 +558,11 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
                 (0.05 * clump, 0.07 + 0.25 * small, 0.5)
             } else {
                 // Glacial blocks, half buried and rare.
-                (0.0020 + 0.020 * smooth(0.72, 0.95, clump) + 0.02 * smooth(0.4, 0.7, t.h.slope(p)), 0.10 + 1.0 * small * small, 0.8)
+                (
+                    0.0020 + 0.020 * smooth(0.72, 0.95, clump) + 0.02 * smooth(0.4, 0.7, t.h.slope(p)),
+                    0.10 + 1.0 * small * small,
+                    0.8,
+                )
             };
             if r[2] > q {
                 return None;
@@ -533,17 +604,57 @@ fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
             let q = Quat::from_rotation_arc(Vec3::Y, (pb - pa).normalize());
             out.push(Part::new(shape::CYL, mat::BARK, c, q, Vec3::new(r, l, r), sd).p(rng.range(0.6, 0.9), 0.05));
             for e in [-1.0f32, 1.0] {
-                out.push(Part::new(shape::CYL, mat::OLD_WOOD, c + q * Vec3::Y * e * l, q, Vec3::new(r * 0.9, 0.012, r * 0.9) * if e > 0.0 { 0.75 } else { 1.0 }, sd).p(1.0, 0.0));
+                out.push(
+                    Part::new(
+                        shape::CYL,
+                        mat::OLD_WOOD,
+                        c + q * Vec3::Y * e * l,
+                        q,
+                        Vec3::new(r * 0.9, 0.012, r * 0.9) * if e > 0.0 { 0.75 } else { 1.0 },
+                        sd,
+                    )
+                    .p(1.0, 0.0),
+                );
             }
         } else if kind < 0.075 {
             let r = rng.range(0.13, 0.32);
             let hh = rng.range(0.12, 0.36);
-            out.push(Part::new(shape::CYL, mat::BARK, Vec3::new(p.x, y + hh - 0.08, p.y), Quat::from_rotation_y(yaw), Vec3::new(r * 1.35, hh, r * 1.35), sd).p(0.78, 0.02));
-            out.push(Part::new(shape::CYL, mat::OLD_WOOD, Vec3::new(p.x, y + 2.0 * hh - 0.08, p.y), Quat::from_rotation_y(yaw), Vec3::new(r * 0.99, 0.012, r * 0.99), sd).p(1.0, 0.0));
+            out.push(
+                Part::new(
+                    shape::CYL,
+                    mat::BARK,
+                    Vec3::new(p.x, y + hh - 0.08, p.y),
+                    Quat::from_rotation_y(yaw),
+                    Vec3::new(r * 1.35, hh, r * 1.35),
+                    sd,
+                )
+                .p(0.78, 0.02),
+            );
+            out.push(
+                Part::new(
+                    shape::CYL,
+                    mat::OLD_WOOD,
+                    Vec3::new(p.x, y + 2.0 * hh - 0.08, p.y),
+                    Quat::from_rotation_y(yaw),
+                    Vec3::new(r * 0.99, 0.012, r * 0.99),
+                    sd,
+                )
+                .p(1.0, 0.0),
+            );
             for k in 0..5 {
                 let a = yaw + k as f32 * 1.26 + rng.signed() * 0.3;
                 let d = Vec3::new(cos(a), -0.38, sin(a)).normalize();
-                out.push(Part::new(shape::CYL, mat::BARK, Vec3::new(p.x, y + 0.05, p.y) + d * r * 1.7, Quat::from_rotation_arc(Vec3::Y, d), Vec3::new(r * 0.36, r * 1.2, r * 0.30), sd ^ k).p(0.35, 0.03));
+                out.push(
+                    Part::new(
+                        shape::CYL,
+                        mat::BARK,
+                        Vec3::new(p.x, y + 0.05, p.y) + d * r * 1.7,
+                        Quat::from_rotation_arc(Vec3::Y, d),
+                        Vec3::new(r * 0.36, r * 1.2, r * 0.30),
+                        sd ^ k,
+                    )
+                    .p(0.35, 0.03),
+                );
             }
         } else {
             let l = rng.range(0.10, 0.62);
@@ -553,9 +664,21 @@ fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
             out.push(Part::new(shape::CYL, mat::BARK, c, q, Vec3::new(r, l, r), sd).p(0.4, 0.05));
             for k in 0..rng.below(4) {
                 let along = rng.range(-0.5, 0.8) * l;
-                let d = q * (Vec3::new(rng.signed(), rng.range(0.5, 1.2), rng.signed()) * Vec3::new(0.3, 1.0, 1.0)).normalize();
+                let d = q
+                    * (Vec3::new(rng.signed(), rng.range(0.5, 1.2), rng.signed()) * Vec3::new(0.3, 1.0, 1.0))
+                        .normalize();
                 let ll = l * rng.range(0.15, 0.35);
-                out.push(Part::new(shape::CYL, mat::BARK, c + q * Vec3::Y * along + d * ll, Quat::from_rotation_arc(Vec3::Y, d), Vec3::new(r * 0.5, ll, r * 0.5), sd ^ k as u32).p(0.4, 0.03));
+                out.push(
+                    Part::new(
+                        shape::CYL,
+                        mat::BARK,
+                        c + q * Vec3::Y * along + d * ll,
+                        Quat::from_rotation_arc(Vec3::Y, d),
+                        Vec3::new(r * 0.5, ll, r * 0.5),
+                        sd ^ k as u32,
+                    )
+                    .p(0.4, 0.03),
+                );
             }
         }
     }
@@ -568,7 +691,13 @@ fn find_places(t: &Terrain, maps: &Maps, trees: &[Tree], out: &mut std::collecti
     let mid = inside[inside.len() / 2];
     let dir = (river.pts[mid + 4] - river.pts[mid]).normalize();
     let bank = river.pts[mid] + dir.perp() * (river.half[mid] + 2.0);
-    out.insert("river", Place { pos: at(bank, 1.5).max(Vec3::new(-1e9, river.level[mid] + 1.4, -1e9)), look: at(river.pts[mid] + dir * 30.0, 0.5) });
+    out.insert(
+        "river",
+        Place {
+            pos: at(bank, 1.5).max(Vec3::new(-1e9, river.level[mid] + 1.4, -1e9)),
+            look: at(river.pts[mid] + dir * 30.0, 0.5),
+        },
+    );
     let best = |f: &dyn Fn(usize) -> f32| -> Vec2 {
         let mut b = (f32::MIN, 0);
         for i in (0..N * N).step_by(7) {
@@ -590,7 +719,9 @@ fn find_places(t: &Terrain, maps: &Maps, trees: &[Tree], out: &mut std::collecti
     }
     let forest = best(&|i| {
         let p = t.h.pos(i);
-        if maps.canopy.d[i] < 0.6 || t.h.slope(p) > 0.35 { return -9.0; }
+        if maps.canopy.d[i] < 0.6 || t.h.slope(p) > 0.35 {
+            return -9.0;
+        }
         let (mut near, mut touch) = (0.0f32, false);
         for q in bins.iter().skip(bin(p.x - 12.0)).take(4).flatten() {
             let d = Vec2::new(q.x, q.z).distance_squared(p);
@@ -603,7 +734,12 @@ fn find_places(t: &Terrain, maps: &Maps, trees: &[Tree], out: &mut std::collecti
     out.insert("forest", Place { pos: at(forest, 1.65), look: at(forest + g * 12.0, 1.9) });
     let meadow = best(&|i| {
         let p = t.h.pos(i);
-        let bad = maps.canopy.d[i] + t.rock.d[i] + t.scree.d[i] + t.alluvium.d[i] + if maps.path.d[i] < 5.0 { 1.0 } else { 0.0 } + if maps.parcel[i][0] > 1 { 2.0 } else { 0.0 };
+        let bad = maps.canopy.d[i]
+            + t.rock.d[i]
+            + t.scree.d[i]
+            + t.alluvium.d[i]
+            + if maps.path.d[i] < 5.0 { 1.0 } else { 0.0 }
+            + if maps.parcel[i][0] > 1 { 2.0 } else { 0.0 };
         smooth(0.0, 0.1, t.h.slope(p)) - 4.0 * bad - if t.water_dist.d[i] < 10.0 { 3.0 } else { 0.0 }
     });
     out.insert("meadow", Place { pos: at(meadow, 0.20), look: at(meadow + Vec2::new(1.3, 0.8), 0.10) });
@@ -619,7 +755,13 @@ fn find_places(t: &Terrain, maps: &Maps, trees: &[Tree], out: &mut std::collecti
     let up = t.h.gradient(cliff).normalize_or(Vec2::X);
     out.insert("cliff", Place { pos: at(cliff - up * 9.0, 2.2), look: at(cliff + up * 14.0, 3.0) });
     let shore = river.pts[mid] + dir.perp() * (river.half[mid] + 0.5) + dir * 9.0;
-    out.insert("gravel", Place { pos: at(shore, 0.20).max(Vec3::new(-1e9, river.level[mid] + 0.12, -1e9)), look: at(shore + dir * 0.9, 0.0) });
+    out.insert(
+        "gravel",
+        Place {
+            pos: at(shore, 0.20).max(Vec3::new(-1e9, river.level[mid] + 0.12, -1e9)),
+            look: at(shore + dir * 0.9, 0.0),
+        },
+    );
 }
 
 /// Sorts parts along a coarse Morton curve and cuts them into culling groups.
@@ -631,7 +773,13 @@ fn group(parts: &mut [Part]) -> Vec<Group> {
             k |= ((x >> b) & 1) << (2 * b) | ((y >> b) & 1) << (2 * b + 1);
         }
         // Big and small things are kept apart so small ones can be skipped far away.
-        let size = if p.max_half() > 0.6 { 0 } else if p.max_half() > 0.12 { 1 } else { 2 };
+        let size = if p.max_half() > 0.6 {
+            0
+        } else if p.max_half() > 0.12 {
+            1
+        } else {
+            2
+        };
         (k, size, (p.pos[1] * 0.6) as i32)
     };
     parts.sort_by_cached_key(|p| (key(p), p.seed, p.pos[0].to_bits(), p.pos[2].to_bits()));
@@ -651,7 +799,13 @@ fn group(parts: &mut [Part]) -> Vec<Group> {
             hi = hi.max(c + r);
             big = big.max(p.max_half());
         }
-        out.push(Group { first: a as u32, count: (b - a) as u32, centre: (lo + hi) * 0.5, radius: (hi - lo).length() * 0.5, biggest: big });
+        out.push(Group {
+            first: a as u32,
+            count: (b - a) as u32,
+            centre: (lo + hi) * 0.5,
+            radius: (hi - lo).length() * 0.5,
+            biggest: big,
+        });
         a = b;
     }
     out

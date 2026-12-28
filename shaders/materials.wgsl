@@ -158,13 +158,15 @@ fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
         let own = on * v * array<f32, 6>(0.42, 0.40, 0.30, 0.26, 0.20, 0.16)[i];
         tilt += (h.xyz * 2.0 - 1.0) * own; c *= 1.0 + 0.30 * (h.w - 0.5) * own * 2.0;
     }
-    let gt = grit(p, fp, 171u); c *= 1.0 + 0.55 * gt.tone + 0.2 * gt.inc;
+    let gt = grit(p, fp, 171u); c *= 1.0 + 1.0 * gt.tone; c = mix(c, vec3f(0.075, 0.070, 0.064), sat(-gt.inc) * 0.7); c = mix(c, vec3f(0.56, 0.53, 0.47), sat(gt.inc) * 0.6);
+    // Weathering pits, a few millimetres to a centimetre, dark at the bottom.
+    let pt = noise3d(TURN * p * 88.0, 172u); let pit = smoothstep(0.34, 0.60, pt.w) * vis(88.0, fp) * smoothstep(-0.2, 0.3, noise3d(p * 3.3, 173u).w); c *= 1.0 - 0.5 * pit;
     c *= 1.0 - 0.46 * crack;
     let streak = smoothstep(0.1, 0.7, noise2(vec2f(p.x + p.z, p.y * 0.06) * 1.7, 68u)) * (1.0 - sat(n.y));
     c = mix(c, c * vec3f(0.42, 0.40, 0.38), streak * (0.35 + 0.5 * moist));
     // Crystals catch the light up close.
     let gv = vis(700.0, fp); if (gv > 0.0) { let k = noise3d(p * 760.0, 70u).w; c *= 1.0 + gv * 0.35 * k; }
-    return Surf(c, 0.86, bump(n, mid.xyz * vec3f(1.0, 1.9, 1.0) * 1.05 + cg + grain.xyz * 1.3 + gt.gr + tilt + vec3f(0.0, lam * 0.22, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.6 * crack + min((mid.w - 0.02) * 6.0, 0.0)), 0.035);
+    return Surf(c, 0.86, bump(n, mid.xyz * vec3f(1.0, 1.9, 1.0) * 1.05 + cg * 1.3 + grain.xyz * 1.8 + gt.gr * 1.8 + (pt.xyz * TURN) * 0.7 * pit + tilt + vec3f(0.0, lam * 0.22, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.6 * crack + min((mid.w - 0.02) * 6.0, 0.0)), 0.035);
 }
 
 // Wood grain in local coordinates, fibres along y.

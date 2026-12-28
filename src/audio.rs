@@ -75,7 +75,17 @@ impl Synth {
     pub fn new(sr: f32) -> Self {
         let mut rng = Rng::new(9, 1);
         let songs = (0..5)
-            .map(|k| Song { at: rng.range(0.5, 6.0), left: 0, note: 1.0, phase: 0.0, base: 3000.0, kind: k % 4, pan: rng.f(), vol: rng.range(0.3, 1.0), sweep: 0.0 })
+            .map(|k| Song {
+                at: rng.range(0.5, 6.0),
+                left: 0,
+                note: 1.0,
+                phase: 0.0,
+                base: 3000.0,
+                kind: k % 4,
+                pan: rng.f(),
+                vol: rng.range(0.3, 1.0),
+                sweep: 0.0,
+            })
             .collect();
         Synth {
             sr,
@@ -147,7 +157,9 @@ impl Synth {
                 q.note += 1.0 / sr;
                 let x = q.note / len;
                 if x < 1.0 {
-                    let bend = [1.0 + 0.25 * (x * 3.1).sin(), 1.18 - 0.36 * x, 1.0 + 0.05 * (x * 40.0).sin(), 0.9 + 0.3 * x][q.kind];
+                    let bend =
+                        [1.0 + 0.25 * (x * 3.1).sin(), 1.18 - 0.36 * x, 1.0 + 0.05 * (x * 40.0).sin(), 0.9 + 0.3 * x]
+                            [q.kind];
                     q.phase = (q.phase + q.base * bend * q.sweep.mul_add(0.2, 1.0) / sr).fract();
                     let env = (x * std::f32::consts::PI).sin().powi(2);
                     let day = (1.0 - s.night) * (1.0 - s.rain) * (0.30 + 0.70 * s.canopy);
@@ -166,7 +178,13 @@ impl Synth {
         }
         // Crickets on warm nights.
         let chirp = ((t * 2.7).fract() * 3.0).min(1.0);
-        let c = (t * 4350.0 * TAU % TAU).sin() * ((t * 38.0 * TAU).sin().max(0.0)) * (1.0 - chirp) * s.night * s.meadow * (1.0 - s.rain) * 0.020;
+        let c = (t * 4350.0 * TAU % TAU).sin()
+            * ((t * 38.0 * TAU).sin().max(0.0))
+            * (1.0 - chirp)
+            * s.night
+            * s.meadow
+            * (1.0 - s.rain)
+            * 0.020;
         l += c;
         r += c * 0.6;
 
@@ -195,7 +213,12 @@ impl Synth {
         if self.foot < 0.35 {
             self.foot += 1.0 / sr;
             let x = self.foot;
-            let (hz, q, dur, v) = [(900.0, 0.7, 0.12, 0.10), (2300.0, 0.9, 0.15, 0.17), (620.0, 1.6, 0.06, 0.22), (240.0, 3.0, 0.09, 0.34)][to.floor.min(3) as usize];
+            let (hz, q, dur, v) = [
+                (900.0, 0.7, 0.12, 0.10),
+                (2300.0, 0.9, 0.15, 0.17),
+                (620.0, 1.6, 0.06, 0.22),
+                (240.0, 3.0, 0.09, 0.34),
+            ][to.floor.min(3) as usize];
             // Heel, then toe.
             let e = |t0: f32| if x > t0 { (-(x - t0) / (dur * 0.35)).exp() * sat((x - t0) * 300.0) } else { 0.0 };
             let grain = if to.floor == 1 { 0.3 + 0.7 * smooth(0.3, 0.9, self.rng.f()) } else { 1.0 };
