@@ -191,10 +191,10 @@ impl World {
         lap("buildings");
         let mut reserved: Vec<(Vec2, f32)> = plan.lots.iter().map(|l| (l.centre, l.half.length() + 2.6)).collect();
         reserved.push((plan.centre, plan.square + 1.0));
-        reserved.push((plan.ruin, 7.5));
+        reserved.push((plan.ruin, 15.0));
         reserved.extend(plan.bridges.iter().map(|b| ((b.a + b.b) * 0.5, b.a.distance(b.b) * 0.5 + 4.0)));
         for p in places.values() {
-            reserved.push((Vec2::new(p.pos.x, p.pos.z), 3.0));
+            reserved.push((Vec2::new(p.pos.x, p.pos.z), 4.5));
         }
         let mut trees = plant(seed, &terrain, &mut maps, &reserved, lib);
         let mut rng = Rng::new(seed, 60);

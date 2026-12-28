@@ -61,6 +61,7 @@ const TEXEL = 0.97751710; // 1000 / 1023
 const K_NONE = 0u; const K_TERRAIN = 1u; const K_PART = 2u; const K_WOOD = 3u;
 const K_LEAF = 4u; const K_BLADE = 5u; const K_PLANT = 6u; const K_PEBBLE = 7u; const K_FAR = 8u; const K_LITTER = 9u;
 
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 
 fn hash_u(x: u32) -> u32 {

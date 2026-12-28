@@ -96,10 +96,10 @@ fn leaf_aspect(sp: u32) -> f32 {
 fn leaf_cut(v: VOut) -> bool {
     let sp = (v.id >> 20u) & 0xffu; let r = f32(v.id & 1023u);
     if (sp == 6u || sp == 7u) {
-        // Needles below a pixel merge into a solid spray instead of sparkling.
+        // Needles below a pixel merge into fewer, broader ones instead of sparkling.
         let fw = fwidth(v.uv.y) * 26.0;
-        if (fw > 0.7) { return abs(v.uv.x) > 0.85 * (1.0 - v.uv.y * 0.35); }
-        return sprig_sdf(v.uv.x, v.uv.y, r) > 0.0;
+        let n = max(26.0 * exp2(-max(ceil(log2(fw / 0.45)), 0.0)), 5.0);
+        return sprig_sdf(v.uv.x, v.uv.y, r, n) > 0.0;
     }
     return leaf_sdf(sp, v.uv.x, v.uv.y, r) > 0.0;
 }

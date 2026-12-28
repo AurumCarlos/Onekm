@@ -9,7 +9,6 @@ struct PostU { blend: f32, clip: f32, overlay: f32, frame: f32 }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
 }
-fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn squash(c: vec3f) -> vec3f { return c / (1.0 + lum(c) * expo[0]); }
 fn unsquash(c: vec3f) -> vec3f { return c / max(1.0 - lum(c) * expo[0], 1e-3); }
 
@@ -65,7 +64,7 @@ fn agx(c0: vec3f) -> vec3f {
     let x = (v + 12.47393) / 16.5; let x2 = x * x; let x4 = x2 * x2;
     var y = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
     // A little more slope and saturation than the neutral look.
-    let l = lum(y); y = l + 1.28 * (pow(max(y, vec3f(0.0)), vec3f(1.12)) * 1.02 - l);
+    let l = lum(y); y = l + 1.34 * (pow(max(y, vec3f(0.0)), vec3f(1.30)) * 1.07 - l);
     let o = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
     return pow(clamp(o * y, vec3f(0.0), vec3f(1.0)), vec3f(2.2));
 }

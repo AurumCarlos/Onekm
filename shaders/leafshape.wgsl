@@ -18,14 +18,13 @@ fn leaf_sdf(sp: u32, u: f32, v: f32, r: f32) -> f32 {
     return x - w;
 }
 // Conifer sprig: a stem with rows of needles. Same convention.
-fn sprig_sdf(u: f32, v: f32, r: f32) -> f32 {
+fn sprig_sdf(u: f32, v: f32, r: f32, n: f32) -> f32 {
     if (v < 0.0 || v > 1.0) { return 1.0; }
-    let n = 26.0;
     let x = abs(u);
     let side = select(0.5, 0.0, u > 0.0);
     let vv = v - x * 0.13;
     let k = fract(vv * n + side) - 0.5;
     let len = 0.98 * smoothstep(1.08, 0.7, v) * smoothstep(-0.08, 0.1, v) * (0.85 + 0.15 * sin(floor(vv * n + side) * 7.7 + r));
-    let needle = max(abs(k) - 0.23 * (1.0 - 0.6 * x), x - len);
+    let needle = max(abs(k) - (0.23 + 0.12 * smoothstep(20.0, 6.0, n)) * (1.0 - 0.6 * x), x - len);
     return min(needle, x - 0.07);
 }

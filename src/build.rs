@@ -1205,6 +1205,11 @@ fn dress(k: &mut Kit, l: &Lot, hx: f32, hz: f32, door: f32, barn: bool) {
         }
         return;
     }
+    if l.open && !k.out.places.contains_key("macro") {
+        let w = |p: Vec3| k.o + k.r * p;
+        let place = Place { pos: w(v3(door - 0.70, 1.16, hz + 0.27)), look: w(v3(door - 0.47, 1.02, hz - 0.08)) };
+        k.out.places.insert("macro", place);
+    }
     let s = if door > 0.0 { -1.0 } else { 1.0 };
     let spot = v3(door + s * 1.55, y, hz + 0.32);
     match l.seed % 5 {
@@ -1817,7 +1822,6 @@ pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
         let (ix, iz) = (l.half.x - 0.6, l.half.y - 0.6);
         out.places.insert("interior", Place { pos: w(ix - 0.35, 1.62, iz - 0.25), look: w(-ix, 0.85, -0.5) });
         out.places.insert("facade", Place { pos: w(1.6, 1.6, l.half.y + 3.4), look: w(-0.3, 1.5, l.half.y) });
-        out.places.insert("macro", Place { pos: w(-l.half.x + 0.9, 1.02, l.half.y + 0.24), look: w(-l.half.x + 0.55, 0.95, l.half.y) });
         out.places.insert("roof", Place { pos: w(1.0, 2.45 * l.storeys as f32 + 3.0, l.half.y + 3.0), look: w(-0.6, 2.45 * l.storeys as f32 + 1.2, 0.8) });
     }
     let eyes: Vec<Vec2> = out.places.values().map(|p| Vec2::new(p.pos.x, p.pos.z)).collect();

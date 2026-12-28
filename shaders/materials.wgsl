@@ -47,6 +47,23 @@ fn pack_stones(p: vec2f, scale: f32, fp: f32, s: u32) -> Pack {
     return Pack(mix(0.5, u01(hash_u(c.h)), w), dome * scale * 0.4 * w, c.dir * (1.0 - dome) * 1.1 * w, mix(0.35, gap, w), c.h);
 }
 
+// Sand and mineral grains, one to four millimetres: x tone, y dark or bright inclusions, zw unused.
+struct Grit { tone: f32, inc: f32, gr: vec3f }
+const TURN = mat3x3f(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
+fn grit(p: vec3f, fp: f32, s: u32) -> Grit {
+    var g_ = Grit(0.0, 0.0, vec3f(0.0));
+    // Each octave is turned so that the noise lattice never lines up with a wall.
+    var q = TURN * p; var f = 130.0; var a = 0.36; var back = transpose(TURN);
+    for (var i = 0u; i < 4u; i++) {
+        let v = vis(f, fp); if (v <= 0.0) { break; }
+        let n = noise3d(q * f + f32(i) * 3.7, s + i);
+        g_.tone += a * n.w * v; g_.gr += back * n.xyz * 0.10 * v;
+        if (i == 2u) { g_.inc = (smoothstep(0.34, 0.60, n.w) - smoothstep(-0.40, -0.62, n.w)) * v; }
+        q = TURN * q; back = back * transpose(TURN); f *= 2.13; a *= 0.92;
+    }
+    return g_;
+}
+
 // Moss likes damp, shade and upward faces. Lichen likes old exposed stone.
 fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, fp: f32) {
     let north = sat(0.45 - 0.55 * ng.z);
@@ -86,17 +103,18 @@ fn mat_stone(p: vec3f, n: vec3f, seed: u32, base: vec3f, fp: f32) -> Surf {
     let fine = fbm3(o, 330.0, 0.00055, 3u, fp, 53u);
     var c = base * (0.72 + 0.5 * r.x) * mix(vec3f(1.05, 0.98, 0.88), vec3f(0.93, 0.98, 1.05), r.y);
     c *= 1.0 + 0.35 * big.w + 28.0 * mid.w;
-    // Grains and pits.
-    let gv = vis(520.0, fp);
-    if (gv > 0.0) {
-        let sp = noise3d(o * 560.0, 54u).w;
-        c *= 1.0 + gv * (0.22 * sp + 0.30 * smoothstep(0.55, 0.8, sp));
-    }
+    // Grains, pits left by the chisel, and rusty veins.
+    let gt = grit(o, fp, 54u);
+    c *= 1.0 + 0.50 * gt.tone + 0.16 * gt.inc;
+    let pv = vis(70.0, fp); let pt = noise3d(TURN * o * 135.0, 58u); let pit = smoothstep(0.40, 0.66, pt.w) * pv;
+    c *= 1.0 - 0.22 * pit;
+    let vein = smoothstep(0.18, 0.5, noise3d(o * vec3f(4.0, 11.0, 4.0), 59u).w + 0.4 * big.w) * step(0.45, r.w);
+    c = mix(c, c * vec3f(1.35, 0.98, 0.62), vein * 0.75);
     // Hairline cracks where two noises cross zero.
     let cr = noise3d(o * 5.5 + 0.35 * noise3d(o * 21.0, 57u).xyz * 0.1, 56u);
     let crack = (1.0 - smoothstep(0.0, 0.0011 + fp, abs(cr.w) / (length(cr.xyz) * 5.5 + 0.4))) * smoothstep(0.1, 0.5, big.w + 0.3) * vis(60.0, fp);
     c *= 1.0 - 0.6 * crack;
-    return Surf(c, 0.86 - 0.1 * r.z, bump(n, mid.xyz + fine.xyz), 0.0, vec3f(0.0), 0.0, 1.0 - 0.5 * crack, 0.035);
+    return Surf(c, 0.86 - 0.1 * r.z, bump(n, mid.xyz * 1.5 + fine.xyz + gt.gr + pt.xyz * 0.55 * pit), 0.0, vec3f(0.0), 0.0, (1.0 - 0.5 * crack) * (1.0 - 0.4 * pit), 0.035);
 }
 
 // Octaves folded at zero: creases and facets instead of rolling bumps.
@@ -134,25 +152,28 @@ fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
     // Facets are flattened along the bedding.
     let q = vec3f(p.x, z * 1.9, p.z);
     let mid = crease3(q, 1.3, 0.13, 7u, fp, 65u);
-    let grit = fbm3(p, 90.0, 0.0022, 4u, fp, 66u);
-    c *= 1.0 + 1.5 * mid.w + 40.0 * grit.w;
-    // Fractured faces on three scales. Widths are in metres, not in noise units.
+    let grain = fbm3(p, 90.0, 0.0022, 4u, fp, 66u);
+    c *= 1.0 + 1.5 * mid.w + 40.0 * grain.w;
+    // Families of near-parallel joints. Each slab between two joints leans its own way.
     var crack = 0.0; var tilt = vec3f(0.0);
-    for (var i = 0; i < 3; i++) {
-        let sz = array<f32, 3>(0.62, 0.17, 0.045)[i]; let v = vis(1.0 / sz, fp); if (v <= 0.0) { break; }
-        let k = facets(vec3f(p.x, z * 1.6, p.z) / sz + warp.xyz * 0.22 * f32(i == 0), 67u + u32(i));
-        tilt += k.xyz * array<f32, 3>(0.42, 0.34, 0.20)[i] * v;
-        let e = k.w * sz; let w = array<f32, 3>(0.0040, 0.0016, 0.0007)[i];
-        let on = smoothstep(0.10, 0.45, noise3d(p / sz * 0.45, 69u + u32(i)).w) * 0.8;
-        crack = max(crack, on * (1.0 - smoothstep(w * 0.4, w + fp, e)) * min(1.0, w / (fp + w * 0.5)) * v);
-        c *= 1.0 + 0.16 * k.x * v;
+    for (var i = 0u; i < 6u; i++) {
+        let d = array<vec3f, 6>(vec3f(0.86, 0.12, 0.49), vec3f(-0.42, 0.18, 0.89), vec3f(0.10, 0.99, 0.08), vec3f(0.70, 0.30, -0.65), vec3f(0.15, 0.90, 0.41), vec3f(-0.75, 0.55, 0.37))[i];
+        let sz = array<f32, 6>(1.30, 0.74, 0.30, 0.19, 0.075, 0.042)[i]; let v = vis(0.7 / sz, fp); if (v <= 0.0) { continue; }
+        let bend = noise3d(p / sz * 0.31 + f32(i) * 9.0, 67u + i).w; let gone = noise3d(p / sz * 0.42 - f32(i) * 5.0, 73u + i).w;
+        let t = dot(vec3f(p.x, z, p.z), d) / sz + 0.55 * bend; let k = floor(t); let h = u01x4(hash2(vec2i(i32(k), i32(i)), 79u));
+        let e = min(fract(t), 1.0 - fract(t)) * sz; let on = smoothstep(-0.02, 0.22, gone);
+        let w = sz * 0.0055 + 0.0005;
+        crack = max(crack, on * (1.0 - smoothstep(w * 0.35, w + fp, e)) * min(1.0, w / (fp + w * 0.5)) * v);
+        let own = on * v * array<f32, 6>(0.42, 0.40, 0.30, 0.26, 0.20, 0.16)[i];
+        tilt += (h.xyz * 2.0 - 1.0) * own; c *= 1.0 + 0.30 * (h.w - 0.5) * own * 2.0;
     }
-    c *= 1.0 - 0.72 * crack;
+    let gt = grit(p, fp, 171u); c *= 1.0 + 0.55 * gt.tone + 0.2 * gt.inc;
+    c *= 1.0 - 0.58 * crack;
     let streak = smoothstep(0.1, 0.7, noise2(vec2f(p.x + p.z, p.y * 0.06) * 1.7, 68u)) * (1.0 - sat(n.y));
     c = mix(c, c * vec3f(0.42, 0.40, 0.38), streak * (0.35 + 0.5 * moist));
     // Crystals catch the light up close.
     let gv = vis(700.0, fp); if (gv > 0.0) { let k = noise3d(p * 760.0, 70u).w; c *= 1.0 + gv * 0.35 * k; }
-    return Surf(c, 0.86, bump(n, mid.xyz * vec3f(1.0, 1.9, 1.0) * 1.05 + grit.xyz * 1.3 + tilt + vec3f(0.0, lam * 0.22, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.6 * crack + min((mid.w - 0.02) * 6.0, 0.0)), 0.035);
+    return Surf(c, 0.86, bump(n, mid.xyz * vec3f(1.0, 1.9, 1.0) * 1.05 + grain.xyz * 1.3 + gt.gr + tilt + vec3f(0.0, lam * 0.22, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.6 * crack + min((mid.w - 0.02) * 6.0, 0.0)), 0.035);
 }
 
 // Wood grain in local coordinates, fibres along y.

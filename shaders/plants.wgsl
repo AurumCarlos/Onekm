@@ -49,15 +49,22 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
     let r = u01x4(hash_u(c.seed)) - 0.5;
     var q = p; q.y *= 1.0 + 0.4 * r.x;
     q += vec3f(r.y, 0.0, r.z) * p.y * p.y * 1.2;
-    q = rot_y(q, ys.x) * ys.y;
     let base = vec3f(c.x, c.y, c.z);
+    // Foliage parts around the lens instead of wrapping it.
+    q = rot_y(q, ys.x) * ys.y * smoothstep(0.12, 0.34, length(base + vec3f(0.0, 0.16, 0.0) - g.cam));
     q += breeze(base, p.y * p.y * ys.y * 0.5);
     let rel = base + q - g.cam;
     return VOut(view.vp * vec4f(rel, 1.0), rot_y(n, ys.x), uv, (K_PLANT << 28u) | ii);
 }
 @fragment fn fs_plant(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
     // uv.z is the organ: 1 leaf blade, 2 petal, others solid.
-    if (v.uv.z > 0.5 && v.uv.z < 1.5 && leaf_sdf(9u, v.uv.x, v.uv.y, 0.0) > 0.0) { discard; }
+    if (v.uv.z > 0.5 && v.uv.z < 1.5) {
+        var d = leaf_sdf(9u, v.uv.x, v.uv.y, 0.0); let sp = cover[v.id & 0xfffffffu].kind >> 8u;
+        // Fern leaflets are cut again into pinnules; broad leaves have a toothed edge.
+        if (sp == 4u) { d += 0.42 * (1.0 - v.uv.y * 0.5) * pow(abs(sin((v.uv.y - abs(v.uv.x) * 0.10) * 34.0)), 3.0) * smoothstep(0.15, 0.6, abs(v.uv.x) + 0.2); }
+        else if (sp != 7u && sp != 8u) { d += 0.10 * fract(v.uv.y * 19.0); }
+        if (d > 0.0) { discard; }
+    }
     if (v.uv.z > 1.5 && v.uv.z < 2.5) {
         let w = pow(sat(v.uv.y), 0.55) * sqrt(sat(1.0 - pow(v.uv.y, 6.0)));
         if (abs(v.uv.x) > w) { discard; }
@@ -85,7 +92,15 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
 @fragment fn fs_litter(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
     let c = cover[v.id & 0xfffffffu];
     let sp = c.kind >> 8u;
-    if (sp == 6u || sp == 7u) { if (abs(v.uv.x) > 0.10 + 0.06 * sin(v.uv.y * 40.0)) { discard; } }
+    if (sp == 6u || sp == 7u) {
+        // A pinch of fallen needles, crossed at random.
+        let q = vec2f(v.uv.x * 0.32, v.uv.y - 0.5); var d = 1.0;
+        for (var i = 0u; i < 5u; i++) {
+            let r = u01x4(hash_u(c.seed + i * 91u)); let a = r.x * 3.14; let e = vec2f(cos(a), sin(a)); let o = q - (r.yz - 0.5) * vec2f(0.34, 0.6);
+            d = min(d, max(abs(dot(o, vec2f(-e.y, e.x))) - 0.0075, abs(dot(o, e)) - 0.17 - 0.12 * r.w));
+        }
+        if (d > 0.35 * fwidth(v.uv.y)) { discard; }
+    }
     else if (leaf_sdf(sp, v.uv.x, v.uv.y, f32(c.seed & 1023u)) > 0.0) { discard; }
     return gout(select(-v.n, v.n, ff), v.uv, v.id);
 }

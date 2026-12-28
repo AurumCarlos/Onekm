@@ -833,7 +833,9 @@ impl Renderer {
             let pix = if ortho > 0.0 { 1.0 / ortho } else { px / dist.max(0.4) };
             let tall = 2.0 * hh * pix;
             let full = v.leaf_count as f32;
-            let keep = (full * gain * pow(tall / 1500.0, 1.35)).clamp(70.0, full);
+            // Sprays of needles are slender: a conifer needs more of them to look dressed.
+            let dress = if matches!(v.species, 6 | 7) { 2.0 } else { 1.0 };
+            let keep = (full * gain * dress * pow(tall / 1500.0, 1.35)).clamp(70.0, full);
             // Batch by powers of 1.4 and let the shader fade inside a batch.
             let step = ((full / keep).ln() / 0.3365).floor().max(0.0) as u32;
             let batch = ((full * exp(-(step as f32) * 0.3365)).ceil() as u32).min(v.leaf_count);

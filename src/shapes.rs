@@ -186,7 +186,7 @@ pub fn part_shapes() -> (Mesh<ShapeVertex>, [[Range; LODS]; SHAPES]) {
             boxy(l),
             tube([24, 12, 6][l], true),
             sphere([3, 2, 1][l]),
-            lathe([28, 14, 8][l], [18, 9, 5][l]),
+            lathe([28, 16, 10][l], [18, 10, 7][l]),
             tile([9, 5, 3][l]),
             ring([32, 16, 10][l], [10, 6, 4][l]),
         ];
@@ -223,7 +223,7 @@ impl Pb {
     /// Leaf or petal: starts at `p`, runs along `d`, arches toward `n`.
     fn leaf(&mut self, p: Vec3, d: Vec3, n: Vec3, len: f32, width: f32, droop: f32, organ: f32) {
         let side = d.cross(n).normalize() * width * 0.5;
-        let k = 4;
+        let k = 6;
         let pts: Vec<_> = (0..=k)
             .map(|i| {
                 let t = i as f32 / k as f32;

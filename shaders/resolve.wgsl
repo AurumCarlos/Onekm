@@ -170,7 +170,10 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
             let k = smoothstep(0.1, 0.35, a.w);
             var c = mix(vec3f(0.42, 0.37, 0.29), vec3f(0.60, 0.55, 0.455), tint) * (1.0 + 0.25 * a.w + 40.0 * b.w * 0.6);
             c = mix(c, c * vec3f(0.80, 0.74, 0.66), k * 0.6);
-            s = Surf(c, 0.94, bump(ng, b.xyz * 1.3 + a.xyz * 0.006), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
+            // Lime with river sand in it: pale and dark grains, pinholes, hair cracks.
+            let gt = grit(wp, fp, 103u); c *= 1.0 + 0.45 * gt.tone; c = mix(c, vec3f(0.17, 0.145, 0.115), sat(-gt.inc) * 0.65); c = mix(c, vec3f(0.62, 0.55, 0.42), sat(gt.inc) * 0.45);
+            let cr = noise3d(wp * 3.1, 104u); let ck = (1.0 - smoothstep(0.0, 0.0007 + fp, abs(cr.w) / (length(cr.xyz) * 3.1 + 0.3))) * smoothstep(0.0, 0.4, a.w) * vis(80.0, fp); c *= 1.0 - 0.55 * ck;
+            s = Surf(c, 0.94, bump(ng, b.xyz * 1.6 + a.xyz * 0.006 + gt.gr * 1.3), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
             overgrow(&s, wp, ng, moist - 0.25, expo * 0.8, fp);
         }
         case 3u: { s = mat_wood(lp, ng, q, axis, p.seed, vec3f(0.235, 0.150, 0.085), 0.85, fp); overgrow(&s, wp, ng, moist - 0.12, expo * 0.7, fp); }
@@ -183,9 +186,10 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
         }
         case 6u: { // terracotta, fired unevenly
             let a = fbm3(lp + r.xyz * 11.0, 7.0, 0.5, 4u, fp, 107u); let b = fbm3(lp + r.xyz * 5.0, 70.0, 0.0016, 5u, fp, 108u);
-            var c = mix(vec3f(0.36, 0.145, 0.070), vec3f(0.46, 0.235, 0.125), r.x) * (0.70 + 0.5 * r.y);
+            var c = mix(vec3f(0.40, 0.125, 0.050), vec3f(0.50, 0.225, 0.105), r.x) * (0.70 + 0.5 * r.y);
             c = mix(c, vec3f(0.19, 0.095, 0.065), smoothstep(0.72, 0.95, r.z) * 0.8) * (1.0 + 0.35 * a.w + 50.0 * b.w);
-            s = Surf(c, 0.88, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.035); overgrow(&s, wp, ng, moist + 0.06, 1.0, fp);
+            let gt = grit(lp + r.xyz, fp, 106u); c *= 1.0 + 0.4 * gt.tone + 0.25 * gt.inc;
+            s = Surf(c, 0.88, bump(ng, b.xyz + gt.gr * 0.7), 0.0, vec3f(0.0), 0.0, 1.0, 0.035); overgrow(&s, wp, ng, moist + 0.06, 1.0, fp);
         }
         case 7u: { // slate
             let b = fbm3(vec3f(lp.x, lp.y * 9.0, lp.z), 16.0, 0.0034, 6u, fp, 109u);
@@ -221,7 +225,7 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
             let edge = step(0.9, abs(lp.x) / p.hx) + step(0.92, abs(lp.y) / p.hy);
             let c = array<vec3f, 4>(vec3f(0.24, 0.04, 0.03), vec3f(0.05, 0.10, 0.06), vec3f(0.05, 0.06, 0.15), vec3f(0.20, 0.12, 0.05))[u32(r.x * 3.99)];
             let band = step(0.80, fract(lp.y * 24.0)); let page = step(0.5, edge) * step(ng.y, 2.0);
-            s = Surf(mix(c * (1.0 + 0.5 * band), vec3f(0.60, 0.53, 0.38) * (0.85 + 0.15 * sin(lp.z * 4000.0) * vis(700.0, fp)), page * step(0.0, lp.x)), 0.6, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.04);
+            s = Surf(mix(c * (1.0 + 0.5 * band), vec3f(0.60, 0.53, 0.38) * (0.85 + 0.15 * sin(lp.z * 4000.0) * vis(700.0, fp)), page * step(lp.x, 0.0)), 0.6, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.04);
         }
         case 18u: { // fruit, bread, vegetables
             let a = fbm3(lp + r.xyz, 40.0, 0.5, 4u, fp, 121u);
@@ -232,7 +236,16 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
             let w = mat_wood(lp, ng, q, axis, p.seed, vec3f(0.235, 0.150, 0.085), 0.8, fp);
             let k = smoothstep(-0.05, 0.02, fbm3(wp, 7.0, 0.5, 6u, fp, 123u).w - 0.16);
             let c = array<vec3f, 4>(vec3f(0.10, 0.18, 0.21), vec3f(0.11, 0.19, 0.11), vec3f(0.30, 0.075, 0.05), vec3f(0.40, 0.38, 0.32))[u32(tint * 3.99)];
-            s = w; s.alb = mix(c * (0.9 + 0.2 * r.x), w.alb, k); s.rough = mix(0.55, w.rough, k); s.n = normalize(mix(w.n, ng, 0.5 * (1.0 - k)));
+            var pl = lp; if (axis == 0u) { pl = lp.yxz; } else if (axis == 2u) { pl = lp.xzy; }
+            // Brush strokes along the plank, checks that follow the grain, chalky fading.
+            let bv = vis(380.0, fp); let st = noise3d(vec3f(pl.x * 380.0, pl.y * 5.0, pl.z * 380.0) + r.xyz * 7.0, 124u);
+            let cv = vis(110.0, fp); let ch = noise3d(vec3f(pl.x * 75.0, pl.y * 3.2, pl.z * 75.0) + r.zxy * 5.0, 126u);
+            let check = (1.0 - smoothstep(0.0, 0.05 + 75.0 * fp, abs(ch.w))) * smoothstep(-0.1, 0.4, ch.x) * cv;
+            let chalk = fbm3(wp, 3.0, 0.5, 4u, fp, 129u).w; let rim = 4.0 * k * (1.0 - k) * vis(120.0, fp);
+            var pc = c * (0.9 + 0.2 * r.x) * (1.0 + 0.16 * st.w * bv + 0.22 * chalk); pc = mix(pc, vec3f(lum(pc)) * 1.25, 0.18 + 0.2 * chalk);
+            pc *= 1.0 - 0.62 * check - 0.35 * rim;
+            var gl = vec3f(st.x, st.y * 0.013, st.z) * 0.13 * bv + vec3f(ch.x, 0.0, ch.z) * 0.35 * check; if (axis == 0u) { gl = gl.yxz; } else if (axis == 2u) { gl = gl.xzy; }
+            s = w; s.alb = mix(pc, w.alb, k); s.rough = mix(0.62, w.rough, k); s.n = normalize(mix(bump(ng, quat_rot(q, gl)), w.n, k));
         }
         case 21u: { // still water in a basin
             let w = noised(wp.xz * 9.0 + g.time * vec2f(0.9, 0.6), 127u).yz + noised(wp.xz * 23.0 - g.time * vec2f(1.3, 0.8), 128u).yz;
@@ -351,6 +364,15 @@ struct Out { @location(0) hdr: vec4f }
             if (aux.z < 0.5) { c = vec3f(0.070, 0.115, 0.028); }                                   // stem
             else if (aux.z < 1.5) { // leaf
                 c = select(vec3f(0.050, 0.105, 0.020), vec3f(0.085, 0.150, 0.050), sp == 7u) * (0.75 + 0.5 * r.x); let ve = veins(aux.x, aux.y, fp / 0.05); c = mix(c, c * 1.8, ve.x * 0.4);
+                let near = 1.0 - smoothstep(0.0006, 0.0025, fp); let q2 = aux.xy * vec2f(3.0, 7.0) + r.xy * 60.0;
+                let blot = noise2(q2, 143u) + 0.5 * noise2(q2 * 3.1, 144u); let cell = cells(aux.xy * vec2f(60.0, 130.0), 145u, 1.0);
+                // Tissue: mottling, stomata-sized cells, insect bites and dry tips.
+                c *= (1.0 + 0.20 * blot) * (1.0 + (0.35 * (0.5 - cell.d1) + 0.12 * (u01(cell.h) - 0.5)) * near);
+                let bite = smoothstep(0.52, 0.60, noise2(q2 * 1.4, 146u)) * step(0.45, r.w); c = mix(c, vec3f(0.17, 0.095, 0.035), bite * 0.85);
+                c = mix(c, vec3f(0.22, 0.16, 0.05), smoothstep(0.80, 1.0, aux.y + 0.12 * blot) * step(0.35, r.z) * 0.7);
+                // The blade swells between its side veins.
+                let ph = (aux.y - abs(aux.x) * 0.42) * 9.0 * 2.0 * PI; let tt = normalize(cross(ng, vec3f(0.31, 0.77, 0.55)));
+                n = normalize(ng + ((tt * ve.y + cross(ng, tt) * (ve.z + 0.35 * sin(ph))) * 0.32 + (tt * cell.dir.x + cross(ng, tt) * cell.dir.y) * 0.12 * near) * (1.0 - smoothstep(0.004, 0.012, fp)));
             } else if (aux.z < 2.5) { // petal
                 c = array<vec3f, 4>(vec3f(0.78, 0.78, 0.74), vec3f(0.80, 0.56, 0.02), vec3f(0.42, 0.11, 0.40), vec3f(0.72, 0.045, 0.02))[min(sp, 3u)];
                 c *= 0.75 + 0.35 * aux.y + 0.12 * sin(aux.x * 14.0) * vis(700.0, fp); if (sp == 3u) { c *= mix(0.12, 1.0, smoothstep(0.05, 0.3, aux.y)); } tr = 0.6;
