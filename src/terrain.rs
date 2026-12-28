@@ -1,6 +1,7 @@
 //! Relief: a 5 km macro terrain shaped by stream-power erosion, then a 1 km window
 //! around its trunk river refined at 1 m with strata, droplet and thermal erosion.
 
+use std::f32::consts::{SQRT_2, TAU};
 use crate::util::*;
 use glam::Vec2;
 use rayon::prelude::*;
@@ -34,7 +35,6 @@ pub struct Stream {
 
 pub struct Terrain {
     /// Macro relief in window coordinates: the 1 km square is centred on the origin.
-    pub macro_h: Grid,
     /// Surroundings out to 11 km on a grid that widens with distance (see `far_axis`).
     pub far: Vec<f32>,
     pub h: Grid,
@@ -115,7 +115,7 @@ fn flood(h: &mut Grid, outlet: impl Fn(usize, usize) -> bool) -> (Vec<u32>, Vec<
                     continue;
                 }
                 let j = v as usize * n + u as usize;
-                let s = (hd[i] - hd[j]) / if k < 4 { 1.0 } else { std::f32::consts::SQRT_2 };
+                let s = (hd[i] - hd[j]) / if k < 4 { 1.0 } else { SQRT_2 };
                 if s > best.0 {
                     best = (s, j as u32);
                 }
@@ -201,7 +201,7 @@ fn macro_terrain(seed: u64) -> Macro {
                 continue;
             }
             let diag = (i % n != r % n) && (i / n != r / n);
-            let dx = MACRO_STEP * if diag { std::f32::consts::SQRT_2 } else { 1.0 };
+            let dx = MACRO_STEP * if diag { SQRT_2 } else { 1.0 };
             let f = k * soft[i] * area[i].sqrt() * dt / dx;
             let z = h.d[i] + uplift[i] * dt * 0.7;
             h.d[i] = (z + f * h.d[r].min(z)) / (1.0 + f);
@@ -558,7 +558,7 @@ pub fn generate(seed: u64) -> Terrain {
     let smooth_path = resample(&raw, 6.0, 4);
     let mut pts = Vec::with_capacity(smooth_path.len());
     let mut rng = Rng::new(seed, 5);
-    let (ph1, ph2) = (rng.range(0.0, 6.28), rng.range(0.0, 6.28));
+    let (ph1, ph2) = (rng.range(0.0, TAU), rng.range(0.0, TAU));
     for (k, p) in smooth_path.iter().enumerate() {
         let a = smooth_path[k.saturating_sub(4)];
         let b = smooth_path[(k + 4).min(smooth_path.len() - 1)];
@@ -647,7 +647,6 @@ pub fn generate(seed: u64) -> Terrain {
     }
 
     let mut t = Terrain {
-        macro_h,
         far,
         rock,
         scree: h.like(0.0),

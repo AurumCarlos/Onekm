@@ -1,6 +1,7 @@
 //! The human layer: where people settled, how they walk, what they farm.
 //! Every choice is a cost or a score read from the terrain.
 
+use std::f32::consts::{FRAC_PI_6, PI, TAU};
 use crate::terrain::{HALF, SIZE, Terrain};
 use crate::util::*;
 use crate::world::{Maps, land};
@@ -39,10 +40,10 @@ impl Lot {
         // x axis of the building frame; z points away from the street.
         Vec2::new(self.front.y, -self.front.x)
     }
-    pub fn to_world(&self, l: Vec2) -> Vec2 {
+    pub fn to_world(self, l: Vec2) -> Vec2 {
         self.centre + self.right() * l.x - self.front * l.y
     }
-    pub fn to_local(&self, p: Vec2) -> Vec2 {
+    pub fn to_local(self, p: Vec2) -> Vec2 {
         let d = p - self.centre;
         Vec2::new(d.dot(self.right()), -d.dot(self.front))
     }
@@ -190,12 +191,10 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         let k = t.h.index(p);
         f.h[i] = t.height(p);
         f.side[i] = t.h.slope(p);
-        let trunk = t.water_level.d[k] > -900.0;
         let near_river = river.pts.iter().step_by(2).map(|q| q.distance(p)).fold(f32::MAX, f32::min);
         f.river[i] = near_river < 6.5;
         f.stream[i] = !f.river[i] && t.water_dist.d[k] < 1.5;
         f.bad[i] = t.rock.d[k] > 0.5 || f.side[i] > 0.75;
-        let _ = trunk;
     }
     let river_at = |p: Vec2| {
         let (k, d) = river.pts.iter().enumerate().map(|(k, q)| (k, q.distance(p))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
@@ -260,7 +259,7 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     // Lanes leave the square toward the gentlest ground around it.
     let mut dirs: Vec<(f32, Vec2)> = (0..24)
         .map(|k| {
-            let a = k as f32 / 24.0 * std::f32::consts::TAU;
+            let a = k as f32 / 24.0 * TAU;
             let d = Vec2::new(cos(a), sin(a));
             let q = centre + d * rng.range(62.0, 92.0);
             let (_, dr, _) = river_at(q);
@@ -314,7 +313,7 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
         }
         let mut ring = 0.0;
         for k in 0..12 {
-            let a = k as f32 * 0.5236;
+            let a = k as f32 * FRAC_PI_6;
             ring += f.h[i] - f.h[cell_of(p + Vec2::new(cos(a), sin(a)) * 38.0)];
         }
         let sc = ring / 12.0 + 0.10 * (f.h[i] - t.height(centre)).min(70.0) - f.side[i] * 9.0 - d * 0.01;
@@ -405,7 +404,7 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     };
     // The church takes the best edge of the square first.
     for k in 0..36 {
-        let a = k as f32 / 36.0 * std::f32::consts::TAU;
+        let a = k as f32 / 36.0 * TAU;
         let d = Vec2::new(cos(a), sin(a));
         let l = Lot { centre: centre + d * (square + 9.6), front: -d, half: Vec2::new(4.3, 8.6), kind: Kind::Church, floor: 0.0, seed: rng.u32() as u64, open: true, storeys: 1 };
         if try_lot(&mut lots, l, t, maps, 1.0) {
@@ -707,9 +706,9 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, paths: &[Path], lots: &[Lot]
         let dir = if sz.x > sz.y { v } else { u };
         let mut a_ = atan2(dir.y, dir.x);
         if a_ < 0.0 {
-            a_ += std::f32::consts::PI;
+            a_ += PI;
         }
-        leaves.push(Leaf { a, b, kind, row: (a_ / std::f32::consts::PI * 256.0) as u32 as u8, ok: good });
+        leaves.push(Leaf { a, b, kind, row: (a_ / PI * 256.0) as u32 as u8, ok: good });
     }
     for i in 0..t.h.d.len() {
         let p = t.h.pos(i) - centre;
@@ -738,9 +737,7 @@ fn parcels(seed: u64, t: &Terrain, maps: &mut Maps, paths: &[Path], lots: &[Lot]
                 continue;
             }
             let h = hash2f(s, (p.x * 3.0) as i32, (p.y * 3.0 + d.x * 7.0) as i32);
-            let r = (l.a + p).length();
             let kind = if h < 0.46 { Fence::DryWall } else if h < 0.70 { Fence::Rails } else { Fence::Hedge };
-            let _ = r;
             // Straight runs are cut into 4 m bays; bays on paths, water and rock are left out,
             // which is where the gates are.
             let bays = (len / 4.0).ceil().max(1.0) as i32;

@@ -2,6 +2,7 @@
 
 mod app;
 mod atmosphere;
+mod audio;
 mod build;
 mod capture;
 mod gfx;

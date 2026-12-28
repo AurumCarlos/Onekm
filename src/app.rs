@@ -1,6 +1,8 @@
 //! Window, input, walking and flying.
 
+use crate::audio::{Audio, Scene};
 use crate::gfx::{Camera, Env, Gpu, Renderer};
+use crate::util::smooth;
 use crate::trees::{self, Library};
 use crate::world::{World, log};
 use crate::{ViewArgs, capture, quality};
@@ -42,6 +44,7 @@ struct App {
     fps: f32,
     text_at: Instant,
     error: Option<anyhow::Error>,
+    audio: Option<Audio>,
 }
 
 pub fn run(args: ViewArgs) -> Result<()> {
@@ -72,6 +75,7 @@ pub fn run(args: ViewArgs) -> Result<()> {
         fps: 0.0,
         text_at: Instant::now(),
         error: None,
+        audio: Audio::open(),
     };
     println!("WASD move, mouse look, Shift faster, Space/C up/down, F walk or fly, H overlay, T day cycle, R rain, wheel fly speed, Esc release or quit");
     el.run_app(&mut app)?;
@@ -156,11 +160,47 @@ impl App {
         }
     }
 
+    /// Sound sources around the listener, read from the same maps as the picture.
+    fn listen(&self) -> Scene {
+        let (w, c) = (&self.world, self.cam.pos);
+        let p = Vec2::new(c.x, c.z);
+        let i = w.terrain.h.index(p);
+        let above = (c.y - w.ground(p)).max(0.0);
+        let near = (-above / 25.0).exp();
+        let roof = w.indoor(p);
+        let inside = roof[0] > 0.5 && c.y < roof[1];
+        let fire = w.lamps.iter().filter(|l| l.portal < 0.5 && !l.night_only && l.radius > 7.0).map(|l| l.pos.distance(c)).fold(f32::MAX, f32::min);
+        let feet = c.y - 1.68;
+        let floor = if w.footing(p, feet) > w.ground(p) + 0.02 {
+            if inside { 3 } else { 2 }
+        } else if w.maps.path.d[i] < 0.0 || w.terrain.alluvium.d[i] > 0.5 {
+            1
+        } else {
+            0
+        };
+        let day = (self.env.hour - 6.0).min(20.0 - self.env.hour);
+        Scene {
+            wind: self.env.wind * (0.5 + 0.5 * smooth(0.0, 60.0, above)),
+            water: (-w.terrain.water_dist.d[i].max(0.0) / 16.0).exp() * near,
+            rain: self.env.wet,
+            night: 1.0 - smooth(-0.6, 0.6, day),
+            canopy: w.maps.canopy.d[i] * near,
+            meadow: (1.0 - w.maps.canopy.d[i]) * near,
+            indoor: inside as u8 as f32,
+            fire: if inside { smooth(9.0, 1.5, fire) } else { 0.0 },
+            steps: if self.walk { (self.stride / 0.75) as u32 } else { 0 },
+            floor,
+        }
+    }
+
     fn redraw(&mut self) {
         let dt = self.last.elapsed().as_secs_f32().min(0.1);
         self.last = Instant::now();
         self.fps += (1.0 / dt.max(1e-4) - self.fps) * 0.05;
         self.step(dt);
+        if let Some(a) = &self.audio {
+            a.set(self.listen());
+        }
         let Some(s) = &mut self.state else { return };
         use wgpu::CurrentSurfaceTexture as C;
         let frame = match s.surface.get_current_texture() {

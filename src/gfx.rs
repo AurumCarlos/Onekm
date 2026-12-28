@@ -159,7 +159,6 @@ struct GpuTree {
 }
 
 pub struct Gpu {
-    pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -198,7 +197,7 @@ impl Gpu {
             eprintln!("GPU error: {e}");
             std::process::exit(3);
         }));
-        Ok(Gpu { instance, adapter, device, queue })
+        Ok(Gpu { adapter, device, queue })
     }
     pub fn name(&self) -> String {
         let i = self.adapter.get_info();
@@ -219,7 +218,6 @@ struct Targets {
     hdr_t: wgpu::Texture,
     hdr: wgpu::TextureView,
     copy_t: wgpu::Texture,
-    copy: wgpu::TextureView,
     hist: [wgpu::TextureView; 2],
     glow: [wgpu::TextureView; 2],
     b_ao: wgpu::BindGroup,
@@ -244,6 +242,7 @@ struct Pipes {
     blade_far: wgpu::RenderPipeline,
     plant: wgpu::RenderPipeline,
     litter: wgpu::RenderPipeline,
+    fauna: wgpu::RenderPipeline,
     s_parts: wgpu::RenderPipeline,
     s_wood: wgpu::RenderPipeline,
     s_leaf: wgpu::RenderPipeline,
@@ -368,7 +367,6 @@ pub struct Renderer {
     views: wgpu::Buffer,
     b_view: wgpu::BindGroup,
     b0: wgpu::BindGroup,
-    b0_layout_sampler: wgpu::Sampler,
     s_cmp: wgpu::Sampler,
     t_sky: wgpu::Texture,
     v_sky: wgpu::TextureView,
@@ -379,7 +377,6 @@ pub struct Renderer {
     trees_buf: wgpu::Buffer,
     shape_v: wgpu::Buffer,
     shape_i: wgpu::Buffer,
-    ranges: [[shapes::Range; LODS]; SHAPES],
     plant_v: wgpu::Buffer,
     plant_i: wgpu::Buffer,
     wood_v: wgpu::Buffer,
@@ -422,7 +419,7 @@ fn shader(device: &wgpu::Device, name: &'static str, files: &[&str]) -> wgpu::Sh
     }
     let built_in = embed!(
         "common", "view", "gout", "terrain", "parts", "cover", "leafshape", "trees", "plants", "cull", "groundcover", "scatter", "sky", "ao",
-        "materials", "resolve", "water", "post", "exposure"
+        "materials", "resolve", "water", "post", "exposure", "fauna"
     );
     let src: String = files
         .iter()
@@ -434,7 +431,13 @@ fn shader(device: &wgpu::Device, name: &'static str, files: &[&str]) -> wgpu::Sh
         .join("\n");
     let desc = wgpu::ShaderModuleDescriptor { label: Some(name), source: wgpu::ShaderSource::Wgsl(src.into()) };
     if std::env::var_os("ONEKM_VALIDATE").is_some() {
-        return device.create_shader_module(desc);
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let m = device.create_shader_module(desc);
+        let _ = pollster::block_on(scope.pop());
+        for e in pollster::block_on(m.get_compilation_info()).messages {
+            eprintln!("{name}: {} {:?}", e.message, e.location);
+        }
+        return m;
     }
     // SAFETY: every index is clamped or comes from buffers this program filled, and every
     // loop has a constant bound.
@@ -482,7 +485,7 @@ impl Renderer {
                     format,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
- texture_binding_view_dimension: None,
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
                 bytes,
@@ -527,8 +530,6 @@ impl Renderer {
         let leaves = buf("leaves", bytemuck::cast_slice(&lib.leaves), U::STORAGE);
 
         let lay = Layouts::new(d);
-        let entry = |i: u32, r: wgpu::BindingResource<'static>| wgpu::BindGroupEntry { binding: i, resource: r };
-        let _ = entry;
         let b0 = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene"),
             layout: &lay.g0,
@@ -675,7 +676,7 @@ impl Renderer {
             format: F::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
- texture_binding_view_dimension: None,
+                    texture_binding_view_dimension: None,
         });
         let shadow_layers = (0..q.cascades as u32)
             .map(|i| shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() }))
@@ -707,7 +708,6 @@ impl Renderer {
             trees_buf,
             shape_v,
             shape_i,
-            ranges,
             plant_v,
             plant_i,
             wood_v: buf("wood v", bytemuck::cast_slice(&lib.verts), U::VERTEX),
@@ -740,7 +740,6 @@ impl Renderer {
             views,
             b_view,
             b0,
-            b0_layout_sampler: sampler,
             s_cmp,
             lay,
             device,
@@ -819,6 +818,7 @@ impl Renderer {
     }
 
     /// Chooses the leaves and twigs each visible tree keeps, and batches equal choices.
+    #[allow(clippy::too_many_arguments)]
     fn select_trees(&self, w: &World, lib: &Library, cam: Vec3, pl: &[Vec4; 6], px: f32, ortho: f32, gain: f32, data: &mut Vec<GpuTree>) -> Vec<TreeDraw> {
         let mut keyed: Vec<(u32, GpuTree)> = vec![];
         for t in &w.trees {
@@ -838,13 +838,11 @@ impl Renderer {
             let keep = (full * gain * dress * pow(tall / 1500.0, 1.35)).clamp(70.0, full);
             // Batch by powers of 1.4 and let the shader fade inside a batch.
             let step = ((full / keep).ln() / 0.3365).floor().max(0.0) as u32;
-            let batch = ((full * exp(-(step as f32) * 0.3365)).ceil() as u32).min(v.leaf_count);
             let thin = 0.10 / (pix * t.scale);
             let cut = v.cuts.iter().position(|c| c.0 <= thin).unwrap_or(v.cuts.len() - 1);
             let near = tall > 1400.0 && ortho == 0.0;
             let grow = pow(full / keep, 0.50);
             let key = t.variant << 12 | step.min(63) << 5 | (cut as u32) << 1 | near as u32;
-            let _ = batch;
             keyed.push((key, GpuTree { pos: t.pos.to_array(), scale: t.scale, yaw: t.yaw, seed: t.seed, variant: v.first_leaf, lod: keep, grow, species: v.species as f32, pad: [0.0; 2] }));
         }
         keyed.sort_by_key(|k| k.0);
@@ -959,10 +957,8 @@ impl Renderer {
         };
         let k = self.frame % if self.still { 256 } else { 16 } + 1;
         let j = Vec2::new(hal(k, 2) - 0.5, hal(k, 3) - 0.5) * 2.0 / size.as_vec2();
-        let jit = Mat4::from_translation(Vec3::new(j.x, j.y, 0.0));
         let vp = Mat4::from_cols_array(&std::array::from_fn(|i| {
             // Translation after projection: scale the offset by w.
-            let _ = &jit;
             let (c, r) = (i / 4, i % 4);
             let m = clean.col(c);
             match r { 0 => m.x + j.x * m.w, 1 => m.y + j.y * m.w, 2 => m.z, _ => m.w }
@@ -1205,6 +1201,8 @@ impl Renderer {
             r.draw_indirect(&self.cover_args, 20);
             r.set_pipeline(&p.litter);
             r.draw_indirect(&self.cover_args, 40);
+            r.set_pipeline(&p.fauna);
+            r.draw(0..192, 0..FAUNA);
             r.set_pipeline(&p.pebble);
             r.set_vertex_buffer(0, self.shape_v.slice(..));
             r.set_index_buffer(self.shape_i.slice(..), wgpu::IndexFormat::Uint32);
@@ -1383,6 +1381,8 @@ impl Layouts {
     }
 }
 
+/// Butterflies, bees, crawling insects and birds, in the order fauna.wgsl expects.
+const FAUNA: u32 = 1088 + 288;
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl Pipes {
@@ -1403,7 +1403,7 @@ impl Pipes {
             bias: Default::default(),
         };
         // Every module is parsed on its own thread, then every pipeline is compiled on its own.
-        const M: [(&str, &[&str]); 11] = [
+        const M: [(&str, &[&str]); 12] = [
             ("terrain", &["common", "view", "gout", "terrain"]),
             ("parts", &["common", "view", "gout", "cover", "parts"]),
             ("trees", &["common", "view", "gout", "leafshape", "trees"]),
@@ -1415,12 +1415,13 @@ impl Pipes {
             ("cull", &["common", "view", "cull"]),
             ("scatter", &["common", "cover", "groundcover", "scatter"]),
             ("exposure", &["common", "exposure"]),
+            ("fauna", &["common", "view", "gout", "fauna"]),
         ];
         let mods: Vec<wgpu::ShaderModule> = std::thread::scope(|sc| {
             let h: Vec<_> = M.iter().map(|(n, f)| sc.spawn(move || shader(d, n, f))).collect();
             h.into_iter().map(|h| h.join().expect("shader thread")).collect()
         });
-        let [m_terrain, m_parts, m_trees, m_plants, m_ao, m_resolve, m_water, m_post, m_cull, m_scatter, m_expo] = &mods[..] else { unreachable!() };
+        let [m_terrain, m_parts, m_trees, m_plants, m_ao, m_resolve, m_water, m_post, m_cull, m_scatter, m_expo, m_fauna] = &mods[..] else { unreachable!() };
 
         let a_patch = wgpu::vertex_attr_array![0 => Float32x4];
         let a_shape = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
@@ -1473,6 +1474,7 @@ impl Pipes {
             let blade_far = sc.spawn(|| g(m_plants, "vs_blade_far", "fs_blade", &[], ts, false));
             let plant = sc.spawn(|| g(m_plants, "vs_plant", "fs_plant", &plt, tl, false));
             let litter = sc.spawn(|| g(m_plants, "vs_litter", "fs_litter", &[], tl, false));
+            let fauna = sc.spawn(|| g(m_fauna, "vs", "fs", &[], tl, false));
             let s_parts = sc.spawn(|| s(m_parts, "vs", None, &shp, tl));
             let s_wood = sc.spawn(|| s(m_trees, "vs_wood", None, &wod, tl));
             let s_leaf = sc.spawn(|| s(m_trees, "vs_leaf_far", Some("fs_leaf_shadow"), &[], tl));
@@ -1521,6 +1523,7 @@ impl Pipes {
                 blade_far: blade_far.join().expect("pipeline thread"),
                 plant: plant.join().expect("pipeline thread"),
                 litter: litter.join().expect("pipeline thread"),
+                fauna: fauna.join().expect("pipeline thread"),
                 s_parts: s_parts.join().expect("pipeline thread"),
                 s_wood: s_wood.join().expect("pipeline thread"),
                 s_leaf: s_leaf.join().expect("pipeline thread"),
@@ -1558,7 +1561,7 @@ impl Targets {
                 format: f,
                 usage: U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | extra,
                 view_formats: &[],
- texture_binding_view_dimension: None,
+                    texture_binding_view_dimension: None,
             })
         };
         let v = |t: &wgpu::Texture| t.create_view(&Default::default());
@@ -1594,7 +1597,7 @@ impl Targets {
             b_down: [post(&hist[0], &copy, &r.taa_u), post(&hist[1], &copy, &r.taa_u)],
             b_blur: [post(&glow[0], &copy, &r.taa_u), post(&glow[1], &copy, &r.taa_u)],
             b_final: [post(&hist[0], &glow[0], &r.fin_u), post(&hist[1], &glow[0], &r.fin_u)],
-            n, aux, id, depth, ao, hdr_t, hdr, copy_t, copy, hist, glow,
+            n, aux, id, depth, ao, hdr_t, hdr, copy_t, hist, glow,
         }
     }
 }

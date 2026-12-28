@@ -221,6 +221,7 @@ impl Pb {
         }
     }
     /// Leaf or petal: starts at `p`, runs along `d`, arches toward `n`.
+    #[allow(clippy::too_many_arguments)]
     fn leaf(&mut self, p: Vec3, d: Vec3, n: Vec3, len: f32, width: f32, droop: f32, organ: f32) {
         let side = d.cross(n).normalize() * width * 0.5;
         let k = 6;

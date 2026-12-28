@@ -114,8 +114,11 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     // Crumbs and grit down to the millimetre.
     let f = fbm3(wp, 42.0, 0.0065, 6u, fp, 23u);
     c *= 1.0 + 42.0 * f.w * vis(42.0, fp); gr += f.xyz * 1.0;
+    let sand = grit(wp, fp, 26u); gr += sand.gr * 1.6;
     let on_path = 1.0 - smoothstep(-0.3, 0.7, m.path + 0.35 * noise2(p * 1.7, g.seed ^ 203u));
     c = mix(c, vec3f(0.235, 0.185, 0.125) * (1.0 + 0.3 * tone), on_path * 0.85);
+    // Sand, crumbs of humus and specks of quartz.
+    c *= 1.0 + 0.75 * sand.tone; c = mix(c, vec3f(0.040, 0.028, 0.020), sat(-sand.inc) * 0.75); c = mix(c, vec3f(0.44, 0.39, 0.31), sat(sand.inc) * mix(0.25, 0.60, on_path));
     var s = Surf(c, 0.95, nn, 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
 
     // Gravel, sorted by where it comes from.
@@ -168,6 +171,33 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     s.n = normalize(mix(s.n, ng, 0.75 * far * gd));
     overgrow(&s, wp, ng, m.moist - 0.25, sat(0.25 + m.rock + 0.5 * m.canopy - on_path), fp);
     return s;
+}
+
+// Wings, feathers and shells. aux: position on the organ, organ, size.
+fn fauna_surface(kind: u32, seed: u32, n: vec3f, a: vec4f) -> Surf {
+    let r = u01x4(hash_u(seed)); let h = u01x4(seed); var c = vec3f(0.02); var ro = 0.5; var tr = 0.0;
+    if (kind == 0u) {
+        if (a.z > 0.5) {
+            c = array<vec3f, 5>(vec3f(0.70, 0.24, 0.03), vec3f(0.75, 0.75, 0.68), vec3f(0.14, 0.28, 0.62), vec3f(0.78, 0.62, 0.08), vec3f(0.33, 0.12, 0.05))[u32(r.x * 4.99)];
+            let d = max(length((a.xy - vec2f(0.46, 0.70)) / vec2f(0.54, 0.29)) * step(0.49, a.y), length((a.xy - vec2f(0.34, 0.28)) / vec2f(0.42, 0.29)) * step(a.y, 0.49));
+            c = mix(c, vec3f(0.03, 0.022, 0.018), smoothstep(0.76, 0.84, d)); c = mix(c, vec3f(0.6), step(length(vec2f(fract(atan2(a.y - 0.5, a.x) * 5.0) - 0.5, (d - 0.91) * 7.0)), 0.25));
+            let e = length(a.xy - vec2f(0.62, 0.72)); c = mix(c, vec3f(0.02), smoothstep(0.085, 0.07, e)); c = mix(c, vec3f(0.45, 0.55, 0.8), smoothstep(0.035, 0.025, e));
+            c *= 0.85 + 0.15 * sin(a.y * 80.0 + a.x * 20.0); tr = 0.5; ro = 0.7;
+        } else { c = vec3f(0.06, 0.045, 0.035); ro = 0.9; }
+    } else if (kind == 1u) {
+        if (a.z > 0.5) { c = vec3f(0.35, 0.34, 0.30); tr = 0.7; ro = 0.2; } else { c = mix(vec3f(0.03, 0.02, 0.01), vec3f(0.55, 0.32, 0.05), step(0.5, fract(a.y * 5.0)) * step(a.y, 0.62)); c = mix(c, vec3f(0.36, 0.22, 0.07), smoothstep(0.55, 0.65, a.y) * (1.0 - smoothstep(0.82, 0.9, a.y))); ro = 0.8; }
+    } else if (kind == 2u) {
+        let hy = h.y; c = vec3f(0.022, 0.012, 0.008); ro = 0.25;
+        if (hy > 0.80) { c = mix(vec3f(0.012, 0.030, 0.026), vec3f(0.030, 0.014, 0.034), sat(n.x * 0.5 + 0.5)); ro = 0.16; }
+        else if (hy > 0.62 && a.z < 0.5) { // ladybird
+            c = vec3f(0.48, 0.03, 0.012); let q = vec2f((a.x - PI * 0.5) * 1.1, a.y * 3.2 - 1.3);
+            for (var i = 0; i < 4; i++) { let o = array<vec2f, 4>(vec2f(0.0, 0.95), vec2f(0.75, 0.35), vec2f(0.45, -0.45), vec2f(1.0, -0.2))[i]; if (length(vec2f(abs(q.x), q.y) - o) < 0.22) { c = vec3f(0.012); } }
+            if (a.y > 0.78) { c = vec3f(0.015); } ro = 0.15;
+        }
+        if (abs(a.x - PI * 0.5) < 0.05 && a.z < 0.5) { c *= 0.3; }
+    } else if (h.y > 0.66) { c = vec3f(0.014, 0.014, 0.018); ro = 0.4; }
+    else { c = mix(vec3f(0.55, 0.50, 0.42), vec3f(0.018, 0.024, 0.055), smoothstep(-0.25, 0.05, n.y)); ro = 0.4; }
+    return Surf(c, ro, n, 0.0, vec3f(0.0), tr, 1.0, 0.04);
 }
 
 fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32, idx: u32) -> Surf {
@@ -354,6 +384,7 @@ struct Out { @location(0) hdr: vec4f }
         } }
         case K_LEAF: { if (GROUP == 2u) {
             let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu));
+            if (sp >= 10u) { s = fauna_surface(sp - 10u, low & 0xfffffu, ng, aux); break; }
             var c = foliage_colour(sp, r); var n = ng; let size = max(aux.w, 0.01);
             if (sp != 6u && sp != 7u) {
                 let ve = veins(aux.x, aux.y, fp / size); let blotch = noise2(aux.xy * vec2f(5.0, 9.0) + r.xy * 30.0, 141u) * (1.0 - smoothstep(0.02, 0.1, fp / size));

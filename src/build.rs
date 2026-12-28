@@ -1,10 +1,11 @@
 //! Architecture, built the way a mason and a carpenter would: courses of stones cut to
 //! fit around openings, rafters, rows of tiles, planks, hinges and nails.
 
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI, TAU};
 use crate::plan::{Boundary, Bridge, Fence, Kind, Lot, Plan};
 use crate::terrain::Terrain;
 use crate::util::*;
-use crate::world::{INDOOR_N, Lamp, Maps, Part, Place, SPIN, Slab, Solid, mat, shape, u01x4};
+use crate::world::{INDOOR_N, Lamp, Maps, Part, Place, SPIN, Slab, Solid, mat, shape};
 use glam::{Mat3, Quat, Vec2, Vec3};
 use std::collections::BTreeMap;
 
@@ -111,7 +112,7 @@ impl Kit<'_> {
         let pos = self.o + self.r * p;
         // Openings shine into the room, away from the face of the wall.
         let d = self.r * -Vec3::Z;
-        let portal = if portal { 1.0 + d.z.atan2(d.x).rem_euclid(std::f32::consts::TAU) } else { 0.0 };
+        let portal = if portal { 1.0 + d.z.atan2(d.x).rem_euclid(TAU) } else { 0.0 };
         self.out.lamps.push(Lamp { pos, radius, col, portal, night_only });
     }
     fn flat(&self, p: Vec3) -> Vec2 {
@@ -187,9 +188,8 @@ impl Kit<'_> {
                 }
             }
             if quoins && course % 2 < 2 {
-                for (x, s) in [(q0 * 0.5, 1.0f32), (len - q0 * 0.5, -1.0)] {
+                for x in [q0 * 0.5, len - q0 * 0.5] {
                     if top(x) > yc {
-                        let _ = s;
                         let d = if course % 2 == 0 { 0.13 } else { 0.22 };
                         let q = self.bx(mat::STONE, v3(x, yc, 0.016 - d), v3(q0 * 0.5 - 0.006 + 0.012, ch * 0.5 - 0.006, d));
                         q.p0 = 0.016;
@@ -339,7 +339,7 @@ impl Kit<'_> {
             Op::Gate => {
                 self.beam(mat::OLD_WOOD, v3(l - 0.3, t + 0.14, -0.12), v3(r + 0.3, t + 0.14, -0.12), 0.28, 0.28);
                 for (s, x) in [(1.0f32, l + 0.02), (-1.0, r - 0.02)] {
-                    let mut k = self.sub(v3(x, 0.0, -0.20), if s > 0.0 { 0.0 } else { std::f32::consts::PI });
+                    let mut k = self.sub(v3(x, 0.0, -0.20), if s > 0.0 { 0.0 } else { PI });
                     let open = if k.rng.chance(0.4) { 0.5 } else { 0.0 };
                     k.leaf(Vec3::ZERO, open * s.max(0.0), w * 0.5 - 0.03, b + 0.03, o.h - 0.05, 9.0, false);
                 }
@@ -349,7 +349,7 @@ impl Kit<'_> {
                 let rad = w * 0.5;
                 let n = 11;
                 for k in 0..n {
-                    let a = std::f32::consts::PI * (k as f32 + 0.5) / n as f32;
+                    let a = PI * (k as f32 + 0.5) / n as f32;
                     let d = v3(cos(a), sin(a), 0.0);
                     let c = v3(o.u, t - rad, -0.15) + d * (rad + 0.02);
                     let q = self.bxr(mat::STONE, c, axes(d.cross(Vec3::Z), d), v3(rad * 0.142 * 1.02, 0.16, 0.18));
@@ -499,7 +499,7 @@ impl Kit<'_> {
         let n = (2.0 * len / 0.34) as i32;
         for k in 0..n {
             let x = -len + (k as f32 + 0.5) * 2.0 * len / n as f32;
-            let q = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(0.02);
+            let q = Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_x(0.02);
             let p = self.put(shape::TILE, if slate { mat::SLATE } else { mat::TERRACOTTA }, v3(x, ridge + 0.055, 0.0), q, v3(0.125, 0.085, 0.205));
             p.p0 = 0.0;
         }
@@ -520,7 +520,7 @@ impl Kit<'_> {
             let ch = self.rng.range(0.11, 0.19).min(h - y);
             for s in 0..4 {
                 let (l, d) = if s % 2 == 0 { (half.x, half.y) } else { (half.y, half.x) };
-                let q = Quat::from_rotation_y(s as f32 * std::f32::consts::FRAC_PI_2);
+                let q = Quat::from_rotation_y(s as f32 * FRAC_PI_2);
                 let mut x = -l;
                 while x < l - 0.02 {
                     let mut w = self.rng.range(0.16, 0.34);
@@ -697,7 +697,7 @@ impl Kit<'_> {
                 if books && self.rng.chance(0.93) {
                     let (t, bh) = (self.rng.range(0.012, 0.030), self.rng.range(0.10, 0.135));
                     let lean = if self.rng.chance(0.1) { 0.15 } else { 0.0 };
-                    self.bxr(mat::BOOK, v3(x + t, y + 0.011 + bh, 0.03), Quat::from_rotation_z(lean) * Quat::from_rotation_y(-1.5708), v3(0.085, bh, t * 0.96));
+                    self.bxr(mat::BOOK, v3(x + t, y + 0.011 + bh, 0.03), Quat::from_rotation_z(lean) * Quat::from_rotation_y(-FRAC_PI_2), v3(0.085, bh, t * 0.96));
                     x += 2.0 * t + 0.001;
                 } else {
                     let r = self.rng.range(0.035, 0.075);
@@ -750,7 +750,7 @@ impl Kit<'_> {
             let y = 0.15 + 0.07 * (k / 3) as f32;
             let z = 0.18 + 0.10 * (k % 3) as f32;
             let yaw = self.rng.signed() * 0.25;
-            let p = self.put(shape::CYL, mat::BARK, v3(0.02 * k as f32, y, z), Quat::from_rotation_y(yaw) * Quat::from_rotation_z(1.5708), v3(0.042, 0.30, 0.042));
+            let p = self.put(shape::CYL, mat::BARK, v3(0.02 * k as f32, y, z), Quat::from_rotation_y(yaw) * Quat::from_rotation_z(FRAC_PI_2), v3(0.042, 0.30, 0.042));
             p.p0 = 0.9;
             p.p1 = 0.02;
         }
@@ -773,7 +773,7 @@ impl Kit<'_> {
         self.rod(mat::IRON, v3(-0.52, 1.06, 0.10), v3(0.05, 1.06, 0.26), 0.009);
         self.rod(mat::IRON, v3(0.05, 1.06, 0.26), v3(0.05, 0.78, 0.26), 0.004);
         self.pot(mat::IRON, 1.0, v3(0.05, 0.50, 0.26), 0.13, 0.22).p1 = 0.5;
-        self.put(shape::RING, mat::IRON, v3(0.05, 0.70, 0.26), Quat::from_rotation_x(1.5708), v3(0.115, 0.004, 0.004));
+        self.put(shape::RING, mat::IRON, v3(0.05, 0.70, 0.26), Quat::from_rotation_x(FRAC_PI_2), v3(0.115, 0.004, 0.004));
         self.lamp(v3(0.0, 0.62, 0.75), 7.5, v3(6.5, 2.5, 0.70), false, false);
         for k in 0..3 {
             let x = -0.7 + 0.7 * k as f32;
@@ -786,10 +786,10 @@ impl Kit<'_> {
     fn barrel(&mut self) {
         let (r, h) = (0.30, 0.82);
         for k in 0..18 {
-            let a = k as f32 / 18.0 * std::f32::consts::TAU;
+            let a = k as f32 / 18.0 * TAU;
             // Staves: two straight pieces suggest the belly.
             for s in [0.0f32, 1.0] {
-                let rr = |t: f32| r * (0.80 + 0.20 * sin(std::f32::consts::PI * t));
+                let rr = |t: f32| r * (0.80 + 0.20 * sin(PI * t));
                 let (t0, t1) = (0.5 * s, 0.5 * s + 0.5);
                 let d = v3(cos(a), 0.0, sin(a));
                 let (p, q) = (d * rr(t0) + Vec3::Y * h * t0, d * rr(t1) + Vec3::Y * h * t1);
@@ -798,7 +798,7 @@ impl Kit<'_> {
             }
         }
         for t in [0.06f32, 0.26, 0.74, 0.94] {
-            let rr = r * (0.80 + 0.20 * sin(std::f32::consts::PI * t)) + 0.013;
+            let rr = r * (0.80 + 0.20 * sin(PI * t)) + 0.013;
             self.put(shape::RING, mat::IRON, v3(0.0, h * t, 0.0), Quat::IDENTITY, v3(rr, 0.022, 0.0035));
         }
         self.put(shape::CYL, mat::OLD_WOOD, v3(0.0, h - 0.05, 0.0), Quat::IDENTITY, v3(r * 0.80, 0.012, r * 0.80)).p0 = 1.0;
@@ -820,7 +820,7 @@ impl Kit<'_> {
             while x < l * 0.5 {
                 let r = self.rng.range(0.050, 0.082);
                 let z = self.rng.signed() * 0.03;
-                let q = Quat::from_rotation_x(1.5708) * Quat::from_rotation_y(self.rng.f() * 6.28);
+                let q = Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_y(self.rng.f() * TAU);
                 if self.rng.chance(0.45) {
                     // Split logs show their pale heart.
                     let p = self.bxr(mat::OLD_WOOD, v3(x + r, y, z), q, v3(r * 0.86, 0.23, r * 0.62));
@@ -856,12 +856,12 @@ impl Kit<'_> {
 
     fn wheel(&mut self, r: f32, w: f32) {
         // Lies in the xy plane.
-        let q = Quat::from_rotation_x(1.5708);
+        let q = Quat::from_rotation_x(FRAC_PI_2);
         self.put(shape::RING, mat::OLD_WOOD, Vec3::ZERO, q, v3(r - 0.035, w, 0.035));
         self.put(shape::RING, mat::IRON, Vec3::ZERO, q, v3(r + 0.003, w * 0.95, 0.004));
         self.put(shape::CYL, mat::OLD_WOOD, Vec3::ZERO, q, v3(0.095, w * 2.4, 0.095)).p0 = 0.85;
         for k in 0..12 {
-            let a = k as f32 * 0.5236;
+            let a = k as f32 * FRAC_PI_6;
             let d = v3(cos(a), sin(a), 0.0);
             self.rod(mat::OLD_WOOD, d * 0.08, d * (r - 0.04), 0.019);
         }
@@ -1000,7 +1000,7 @@ fn house(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
     let barn = l.kind == Kind::Barn;
     let style = k.rng.f();
     let st = WallStyle {
-        bare: if barn || l.kind != Kind::House { 1.0 } else if style < 0.5 { 1.0 } else if style < 0.8 { 0.42 } else { 0.16 },
+        bare: if l.kind != Kind::House || style < 0.5 { 1.0 } else if style < 0.8 { 0.42 } else { 0.16 },
         render: k.rng.f(),
         stone: k.rng.f(),
         size: k.rng.range(0.88, 1.18),
@@ -1037,14 +1037,14 @@ fn house(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
         if is_gable && (gable(rs) - wall) > 1.3 {
             ops.push(Opening { u: len * 0.5, v: wall + 0.25, w: 0.42, h: 0.55, kind: Op::Slit });
         }
-        let yaw = side as f32 * std::f32::consts::FRAC_PI_2;
+        let yaw = side as f32 * FRAC_PI_2;
         let corner = [v3(-hx, 0.0, hz), v3(hx, 0.0, hz), v3(hx, 0.0, -hz), v3(-hx, 0.0, -hz)][side as usize];
         let mut w = k.sub(corner, yaw);
         let top: &dyn Fn(f32) -> f32 = if is_gable { &gable } else { &flat };
         w.wall(len, base, top, t, &ops, &st, true, !is_gable);
     }
     {
-        let mut r = k.sub(Vec3::ZERO, if turned { std::f32::consts::FRAC_PI_2 } else { 0.0 });
+        let mut r = k.sub(Vec3::ZERO, if turned { FRAC_PI_2 } else { 0.0 });
         r.roof(Vec2::new(rl, rs), wall - 0.02, pitch, slate, 0.42);
     }
     let ridge = wall + rs * sin(pitch) / cos(pitch);
@@ -1100,7 +1100,7 @@ fn interior(k: &mut Kit, l: &Lot, ix: f32, iz: f32, sh: f32, wall: f32) {
         }
     }
     {
-        let mut h = k.sub(v3(-ix, 0.0, 0.0), std::f32::consts::FRAC_PI_2);
+        let mut h = k.sub(v3(-ix, 0.0, 0.0), FRAC_PI_2);
         h.hearth(wall - 0.1);
     }
     let kind = k.rng.below(3);
@@ -1114,7 +1114,7 @@ fn interior(k: &mut Kit, l: &Lot, ix: f32, iz: f32, sh: f32, wall: f32) {
     }
     {
         let w = 1.25f32.min(2.0 * iz - 1.0);
-        let mut s = k.sub(v3(ix - 0.17, 0.0, 0.55), -std::f32::consts::FRAC_PI_2);
+        let mut s = k.sub(v3(ix - 0.17, 0.0, 0.55), -FRAC_PI_2);
         s.shelf(w, 1.85);
     }
     {
@@ -1134,7 +1134,7 @@ fn interior(k: &mut Kit, l: &Lot, ix: f32, iz: f32, sh: f32, wall: f32) {
             b.bed(tint);
         }
         {
-            let mut b = u.sub(v3(ix - 0.30, 0.0, 0.6), -std::f32::consts::FRAC_PI_2);
+            let mut b = u.sub(v3(ix - 0.30, 0.0, 0.6), -FRAC_PI_2);
             b.chest();
         }
         {
@@ -1237,7 +1237,7 @@ fn dress(k: &mut Kit, l: &Lot, hx: f32, hz: f32, door: f32, barn: bool) {
     }
     if l.seed % 3 != 1 {
         let len = (2.0 * hz - 1.2).min(3.2);
-        let mut w = k.sub(v3(hx + 0.32, y, 0.0), std::f32::consts::FRAC_PI_2);
+        let mut w = k.sub(v3(hx + 0.32, y, 0.0), FRAC_PI_2);
         w.woodpile(len, 1.05);
     }
     if l.seed % 2 == 0 {
@@ -1269,11 +1269,11 @@ fn church(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
             }
         }
         let c = [v3(-hx, 0.0, zc + nz), v3(hx, 0.0, zc + nz), v3(hx, 0.0, zc - nz), v3(-hx, 0.0, zc - nz)][side as usize];
-        let mut w = k.sub(c, side as f32 * std::f32::consts::FRAC_PI_2);
+        let mut w = k.sub(c, side as f32 * FRAC_PI_2);
         let top: &dyn Fn(f32) -> f32 = if side % 2 == 0 { &gable } else { &flat };
         w.wall(len, -0.9, top, 0.62, &ops, &st, true, side % 2 == 1);
     }
-    k.sub(v3(0.0, 0.0, zc), std::f32::consts::FRAC_PI_2).roof(Vec2::new(nz, hx), wall, pitch, plan.slate, 0.35);
+    k.sub(v3(0.0, 0.0, zc), FRAC_PI_2).roof(Vec2::new(nz, hx), wall, pitch, plan.slate, 0.35);
     // Buttresses.
     for s in [-1.0f32, 1.0] {
         for b in 0..=bays {
@@ -1289,18 +1289,18 @@ fn church(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
     let ttop = |_: f32| th;
     for side in 0..4 {
         let (a, b) = if side % 2 == 0 { (tx, tz) } else { (tz, tx) };
-        let c = tc + Quat::from_rotation_y(side as f32 * std::f32::consts::FRAC_PI_2) * v3(-a, 0.0, b);
+        let c = tc + Quat::from_rotation_y(side as f32 * FRAC_PI_2) * v3(-a, 0.0, b);
         let ops = [
             Opening { u: a, v: th - 2.7, w: 0.95, h: 1.7, kind: Op::Slit },
             Opening { u: a, v: 6.6, w: 0.3, h: 0.9, kind: Op::Slit },
         ];
-        k.sub(c, side as f32 * std::f32::consts::FRAC_PI_2).wall(2.0 * a, -0.9, &ttop, 0.6, &ops, &st, true, true);
+        k.sub(c, side as f32 * FRAC_PI_2).wall(2.0 * a, -0.9, &ttop, 0.6, &ops, &st, true, true);
     }
     // Pyramid spire in slate.
-    let (rise, half) = (4.6, 2.35);
+    let (rise, half) = (4.6f32, 2.35f32);
     for side in 0..4 {
-        let q = Quat::from_rotation_y(side as f32 * std::f32::consts::FRAC_PI_2);
-        let sl = (rise * rise + half * half as f32).sqrt();
+        let q = Quat::from_rotation_y(side as f32 * FRAC_PI_2);
+        let sl = (rise * rise + half * half).sqrt();
         let down = v3(0.0, -rise / sl, half / sl);
         let n = v3(0.0, half / sl, rise / sl);
         let apex = tc + Vec3::Y * (th + rise);
@@ -1328,7 +1328,7 @@ fn church(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
     k.pot(mat::COPPER, 5.0, apex - Vec3::Y * 0.02, 0.11, 0.22);
     let bell = tc + Vec3::Y * (th - 1.95);
     k.beam(mat::OLD_WOOD, bell + v3(-1.6, 0.85, 0.0), bell + v3(1.6, 0.85, 0.0), 0.2, 0.2);
-    let p = k.put(shape::LATHE, mat::COPPER, bell + Vec3::Y * 0.35, Quat::from_rotation_x(std::f32::consts::PI), v3(0.42, 0.40, 0.42));
+    let p = k.put(shape::LATHE, mat::COPPER, bell + Vec3::Y * 0.35, Quat::from_rotation_x(PI), v3(0.42, 0.40, 0.42));
     p.p0 = 2.0;
     p.p1 = 0.6;
     // Inside: flags, pews, altar.
@@ -1405,27 +1405,27 @@ fn mill(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
     let r = 1.95;
     for s in [-0.42f32, 0.42] {
         for a in 0..20 {
-            let t = (a as f32 + 0.5) / 20.0 * std::f32::consts::TAU;
+            let t = (a as f32 + 0.5) / 20.0 * TAU;
             let d = v3(cos(t), sin(t), 0.0);
             let tan = v3(-sin(t), cos(t), 0.0);
             k.bxr(mat::OLD_WOOD, c + d * (r - 0.12) + Vec3::Z * s, axes(tan, d), v3(r * 0.158, 0.10, 0.028));
         }
         for a in 0..8 {
-            let t = a as f32 * 0.7854;
+            let t = a as f32 * FRAC_PI_4;
             let d = v3(cos(t), sin(t), 0.0);
             k.beam(mat::OLD_WOOD, c + Vec3::Z * s + d * 0.1, c + Vec3::Z * s + d * (r - 0.2), 0.09, 0.07);
         }
     }
     for a in 0..20 {
-        let t = a as f32 / 20.0 * std::f32::consts::TAU;
+        let t = a as f32 / 20.0 * TAU;
         let d = v3(cos(t), sin(t), 0.0);
         let q = k.bxr(mat::OLD_WOOD, c + d * (r - 0.06), axes(d, Vec3::Z), v3(0.24, 0.42, 0.017));
         q.p1 = 0.004;
         k.bxr(mat::IRON, c + d * (r - 0.22) + Vec3::Z * 0.455, axes(d, Vec3::Z), v3(0.05, 0.004, 0.02));
     }
-    k.put(shape::CYL, mat::OLD_WOOD, c + Vec3::Z * 0.4, Quat::from_rotation_x(1.5708), v3(0.17, 1.6, 0.17)).p0 = 1.0;
+    k.put(shape::CYL, mat::OLD_WOOD, c + Vec3::Z * 0.4, Quat::from_rotation_x(FRAC_PI_2), v3(0.17, 1.6, 0.17)).p0 = 1.0;
     for z in [-0.55f32, 0.55] {
-        k.put(shape::RING, mat::IRON, c + Vec3::Z * z, Quat::from_rotation_x(1.5708), v3(0.175, 0.03, 0.008));
+        k.put(shape::RING, mat::IRON, c + Vec3::Z * z, Quat::from_rotation_x(FRAC_PI_2), v3(0.175, 0.03, 0.008));
     }
     for p in &mut k.out.parts[first..] {
         p.shape_mat |= SPIN;
@@ -1450,7 +1450,7 @@ fn mill(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
     }
     k.put(shape::RING, mat::IRON, m + Vec3::Y * 0.72, Quat::IDENTITY, v3(0.685, 0.035, 0.006));
     for s in 0..4 {
-        let q = Quat::from_rotation_y(s as f32 * std::f32::consts::FRAC_PI_2);
+        let q = Quat::from_rotation_y(s as f32 * FRAC_PI_2);
         k.bxr(mat::WOOD, m + Vec3::Y * 1.22 + q * v3(0.0, 0.0, 0.24), q * Quat::from_rotation_x(0.55), v3(0.30, 0.25, 0.010));
         k.beam(mat::WOOD, m + q * v3(0.42, 0.44, 0.42), m + q * v3(0.42, 1.30, 0.42), 0.05, 0.05);
     }
@@ -1490,22 +1490,22 @@ fn ruin(out: &mut Out, t: &Terrain, plan: &Plan, seed: u64) {
             ops.push(Opening { u: len * 0.30, v: 0.0, w: 1.4, h: 2.5, kind: Op::Arch });
         }
         let corner = [v3(-hx, 0.0, hz), v3(hx, 0.0, hz), v3(hx, 0.0, -hz), v3(-hx, 0.0, -hz)][side as usize];
-        k.sub(corner, side as f32 * std::f32::consts::FRAC_PI_2).wall(len, -1.6, &top, 0.95, &ops, &st, false, false);
+        k.sub(corner, side as f32 * FRAC_PI_2).wall(len, -1.6, &top, 0.95, &ops, &st, false, false);
         // The inner face shows its courses too.
         let inner = [v3(hx, 0.0, hz - 0.95), v3(hx - 0.95, 0.0, -hz), v3(-hx, 0.0, -hz + 0.95), v3(-hx + 0.95, 0.0, hz)][side as usize];
         let back = move |u: f32| top(len - u) - 0.1;
         let ops: Vec<Opening> = ops.iter().map(|o| Opening { u: len - o.u, ..*o }).filter(|o| o.kind == Op::Arch).collect();
-        k.sub(inner, side as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::PI).wall(len, -1.6, &back, 0.12, &ops, &st, false, false);
+        k.sub(inner, side as f32 * FRAC_PI_2 + PI).wall(len, -1.6, &back, 0.12, &ops, &st, false, false);
     }
     // Fallen stones, thickest under the broken parts.
     for _ in 0..620 {
-        let a = k.rng.f() * std::f32::consts::TAU;
+        let a = k.rng.f() * TAU;
         let d = hx * (0.55 + 0.95 * k.rng.f().powf(0.7));
         let p = v3(cos(a) * d, 0.0, sin(a) * d);
         let w = k.flat(p);
         let y = t.height(w) - k.o.y;
         let s = k.rng.range(0.06, 0.22);
-        let q = Quat::from_euler(glam::EulerRot::XYZ, k.rng.signed() * 0.5, k.rng.f() * 6.28, k.rng.signed() * 0.5);
+        let q = Quat::from_euler(glam::EulerRot::XYZ, k.rng.signed() * 0.5, k.rng.f() * TAU, k.rng.signed() * 0.5);
         let hh = v3(s * 1.3, s * 0.75, s);
         let p = k.bxr(mat::STONE, v3(p.x, y + s * 0.3, p.z), q, hh);
         p.p0 = s * 0.25;
@@ -1531,7 +1531,7 @@ fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
     k.slab(v3(0.0, 0.03, 0.0), hl + 0.4, hw);
     if b.small {
         for z in [-hw * 0.6, hw * 0.6] {
-            let p = k.put(shape::CYL, mat::BARK, v3(0.0, -0.14, z), Quat::from_rotation_z(1.5708), v3(0.13, hl, 0.13));
+            let p = k.put(shape::CYL, mat::BARK, v3(0.0, -0.14, z), Quat::from_rotation_z(FRAC_PI_2), v3(0.13, hl, 0.13));
             p.p0 = 0.85;
         }
         let n = (len / 0.19) as i32;
@@ -1572,7 +1572,7 @@ fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
     }
     for s in [-1.0f32, 1.0] {
         let z = s * hw;
-        let face = if s > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(std::f32::consts::PI) };
+        let face = if s > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(PI) };
         let mut y = foot;
         while y < 0.62 {
             let ch = k.rng.range(0.15, 0.27);
@@ -1606,7 +1606,7 @@ fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
             let c = -hl + (i as f32 + 0.5) * span;
             let nv = ((rad + rise) * 1.6 / 0.20) as i32;
             for j in 0..nv {
-                let a = std::f32::consts::PI * (j as f32 + 0.5) / nv as f32;
+                let a = PI * (j as f32 + 0.5) / nv as f32;
                 let p = v3(c + rad * cos(a), spring + rise * sin(a), 0.0);
                 let nn = v3(cos(a) / rad, sin(a) / rise, 0.0).normalize();
                 let q = k.bxr(mat::STONE, p + nn * 0.15 + v3(0.0, 0.0, z - s * 0.10), axes(nn.cross(Vec3::Z), nn), v3(0.095, 0.16, 0.125));
@@ -1620,7 +1620,7 @@ fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
     for i in 0..n {
         let c = -hl + (i as f32 + 0.5) * span;
         for j in 0..22 {
-            let a = std::f32::consts::PI * (j as f32 + 0.5) / 22.0;
+            let a = PI * (j as f32 + 0.5) / 22.0;
             let nn = v3(cos(a) / rad, sin(a) / rise, 0.0).normalize();
             let mut z = -hw + 0.2;
             while z < hw - 0.2 {
@@ -1683,7 +1683,7 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
                         if y > worn {
                             continue;
                         }
-                        let r = q * Quat::from_rotation_y(if s > 0.0 { 0.0 } else { 3.1416 }) * Quat::from_rotation_z(rng.signed() * 0.07) * Quat::from_rotation_y(rng.signed() * 0.12);
+                        let r = q * Quat::from_rotation_y(if s > 0.0 { 0.0 } else { PI }) * Quat::from_rotation_z(rng.signed() * 0.07) * Quat::from_rotation_y(rng.signed() * 0.12);
                         let mut part = Part::new(shape::BOX, mat::STONE, v3(p.x, ground(p) + y + ch * 0.5, p.y), r, v3(w * 0.5 - 0.004, ch * 0.5 - 0.002, rng.range(0.09, 0.14)), rng.u32()).p(rng.range(0.018, 0.042), 0.024);
                         part = part.tint(rng.f());
                         out.parts.push(part);
@@ -1701,9 +1701,6 @@ fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
                     let r = q * Quat::from_rotation_z(rng.range(-0.05, 0.22));
                     out.parts.push(Part::new(shape::BOX, mat::STONE, v3(p.x, ground(p) + h + 0.08, p.y), r, v3(w * 0.5 - 0.003, rng.range(0.10, 0.15), rng.range(0.15, 0.21)), rng.u32()).p(0.02, 0.02).tint(rng.f()));
                 }
-            }
-            for p in [b.a, b.b] {
-                let _ = p;
             }
             out.solids.push(Solid { a: b.a, b: b.b, half: 0.25, y0: ground(b.a) - 1.0, y1: ground(b.b) + 1.0 });
         }
@@ -1739,7 +1736,7 @@ fn square(k: &mut Kit) {
     // Fountain: an octagonal basin fed by a pillar.
     let r = 1.5;
     for s in 0..8 {
-        let a = s as f32 * 0.7854;
+        let a = s as f32 * FRAC_PI_4;
         let d = v3(cos(a), 0.0, sin(a));
         let q = axes(d.cross(Vec3::Y), Vec3::Y);
         let p = k.bxr(mat::STONE, d * r + Vec3::Y * 0.22, q, v3(r * 0.42, 0.40, 0.10));
@@ -1759,7 +1756,7 @@ fn square(k: &mut Kit) {
     p.p1 = 0.005;
     k.pot(mat::STONE, 5.0, v3(0.0, 1.65, 0.0), 0.20, 0.38);
     for s in 0..4 {
-        let a = s as f32 * std::f32::consts::FRAC_PI_2;
+        let a = s as f32 * FRAC_PI_2;
         let d = v3(cos(a), 0.0, sin(a));
         k.rod(mat::COPPER, d * 0.22 + Vec3::Y * 1.12, d * 0.52 + Vec3::Y * 1.08, 0.017);
         for j in 0..6 {
@@ -1771,11 +1768,10 @@ fn square(k: &mut Kit) {
     }
     for s in 0..3 {
         let a = 0.6 + s as f32 * 2.1;
-        let mut b = k.sub(v3(cos(a) * 6.8, 0.0, sin(a) * 6.8), 1.5708 - a + 3.1416);
+        let mut b = k.sub(v3(cos(a) * 6.8, 0.0, sin(a) * 6.8), FRAC_PI_2 - a + PI);
         b.bench(1.7);
     }
     k.sub(v3(1.95, 0.0, 0.6), 0.3).bucket();
-    let _ = u01x4(0);
 }
 
 pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
@@ -1796,7 +1792,7 @@ pub fn build(seed: u64, plan: &Plan, t: &Terrain, maps: &mut Maps) -> Out {
         f(b).total_cmp(&f(a))
     });
     for (i, b) in plan.bridges.iter().enumerate() {
-        bridge(&mut out, t, b, seed ^ i as u64 * 31, longest.first() == Some(&i));
+        bridge(&mut out, t, b, seed ^ (i as u64 * 31), longest.first() == Some(&i));
     }
     for (i, b) in plan.bounds.iter().enumerate() {
         boundary(&mut out, t, b, seed ^ (i as u64 * 977 + 13));

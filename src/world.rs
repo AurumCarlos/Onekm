@@ -1,5 +1,6 @@
 //! The contract between generation and rendering: maps, parts, trees, lights, hash.
 
+use std::f32::consts::TAU;
 use crate::terrain::{self, HALF, N, Terrain};
 use crate::trees::{Library, VARIANTS};
 use crate::util::*;
@@ -22,8 +23,7 @@ pub mod mat {
     pub const STONE: u32 = 0; pub const ROCK: u32 = 1; pub const RENDER: u32 = 2; pub const OLD_WOOD: u32 = 3;
     pub const WOOD: u32 = 4; pub const BARK: u32 = 5; pub const TERRACOTTA: u32 = 6; pub const SLATE: u32 = 7;
     pub const IRON: u32 = 8; pub const GLASS: u32 = 9; pub const CLOTH: u32 = 10; pub const STRAW: u32 = 11;
-    pub const CERAMIC: u32 = 12; pub const COPPER: u32 = 13; pub const FIRE: u32 = 14; pub const LAMP: u32 = 15;
-    pub const LEATHER: u32 = 16; pub const BOOK: u32 = 17; pub const FOOD: u32 = 18; pub const PAINT: u32 = 19;
+    pub const CERAMIC: u32 = 12; pub const COPPER: u32 = 13; pub const FIRE: u32 = 14; pub const LAMP: u32 = 15;  pub const BOOK: u32 = 17; pub const FOOD: u32 = 18; pub const PAINT: u32 = 19;
     pub const EARTH: u32 = 20; pub const WATER: u32 = 21;
 }
 #[rustfmt::skip]
@@ -177,7 +177,7 @@ pub struct World {
 impl World {
     pub fn generate(seed: u64, lib: &Library) -> World {
         let t0 = std::time::Instant::now();
-        let mut lap = |what: &str| log(&format!("{what:<12} {:>6.2} s", t0.elapsed().as_secs_f32()));
+        let lap = |what: &str| log(&format!("{what:<12} {:>6.2} s", t0.elapsed().as_secs_f32()));
         let mut terrain = terrain::generate(seed);
         lap("relief");
         let mut maps = Maps::new(&terrain.h);
@@ -200,7 +200,7 @@ impl World {
         let mut rng = Rng::new(seed, 60);
         for (p, sp, scale) in plan.orchard.iter().map(|p| (*p, 5, 0.95)).chain(built.plants.iter().copied()) {
             let variant = (sp * VARIANTS + rng.below(VARIANTS)) as u32;
-            trees.push(Tree { pos: Vec3::new(p.x, terrain.height(p) - 0.06, p.y), scale: scale * rng.range(0.85, 1.15), yaw: rng.f() * 6.28, seed: rng.u32(), variant });
+            trees.push(Tree { pos: Vec3::new(p.x, terrain.height(p) - 0.06, p.y), scale: scale * rng.range(0.85, 1.15), yaw: rng.f() * TAU, seed: rng.u32(), variant });
         }
         shade(&trees, &mut maps, lib);
         let trees = plant_outside(seed, &terrain, trees);
@@ -234,6 +234,13 @@ impl World {
 
     pub fn ground(&self, p: Vec2) -> f32 {
         self.terrain.height(p)
+    }
+
+    /// Whether a point is under a roof, and the height of that roof.
+    pub fn indoor(&self, p: Vec2) -> [f32; 2] {
+        let uv = ((p + crate::terrain::HALF) / crate::terrain::STEP + 0.5) / N as f32 * INDOOR_N as f32;
+        let q = uv.clamp(Vec2::ZERO, Vec2::splat(INDOOR_N as f32 - 1.0)).as_uvec2();
+        self.maps.indoor[q.y as usize * INDOOR_N + q.x as usize]
     }
 
     /// Highest surface under someone whose feet are at `feet`: ground, floor, step or deck.
@@ -398,7 +405,7 @@ fn plant_outside(seed: u64, t: &Terrain, mut trees: Vec<Tree>) -> Vec<Tree> {
         }
         let r2 = u01x4(mix64(h as u64) as u32);
         let sp = if r2[0] < 0.55 { 6 } else if r2[0] < 0.85 { 0 } else { 1 };
-        trees.push(Tree { pos: Vec3::new(p.x, t.far_height(p) - 0.4, p.y), scale: 0.6 + 0.5 * r2[1], yaw: r2[2] * 6.28, seed: h, variant: (sp * VARIANTS + (h % VARIANTS as u32) as usize) as u32 });
+        trees.push(Tree { pos: Vec3::new(p.x, t.far_height(p) - 0.4, p.y), scale: 0.6 + 0.5 * r2[1], yaw: r2[2] * TAU, seed: h, variant: (sp * VARIANTS + (h % VARIANTS as u32) as usize) as u32 });
     }
     trees
 }
@@ -490,7 +497,7 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
                 return None;
             }
             let half = Vec3::new(1.0, 0.55 + 0.35 * r2[1], 0.65 + 0.35 * r2[2]) * size;
-            let rot = ground_quat(t, p, r2[3] * 6.28) * Quat::from_rotation_x((r[3] - 0.5) * 0.7);
+            let rot = ground_quat(t, p, r2[3] * TAU) * Quat::from_rotation_x((r[3] - 0.5) * 0.7);
             let y = t.height(p) + half.y * (0.25 - 0.45 * r2[2] * smooth(0.2, 0.6, size));
             Some(Part::new(shape::ROCK, mat::ROCK, Vec3::new(p.x, y, p.y), rot, half, h).p(round, 0.0))
         })
@@ -505,7 +512,7 @@ fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
     for _ in 0..26_000 {
         let p = Vec2::new(rng.range(-HALF + 4.0, HALF - 4.0), rng.range(-HALF + 4.0, HALF - 4.0));
         let i = t.h.index(p);
-        let yaw = rng.f() * 6.28;
+        let yaw = rng.f() * TAU;
         let kind = rng.f();
         let sd = rng.u32();
         if maps.canopy.d[i] < 0.35 || maps.path.d[i] < 1.2 || t.water_dist.d[i] < 1.5 || t.rock.d[i] > 0.4 {
@@ -616,7 +623,7 @@ fn find_places(t: &Terrain, maps: &Maps, trees: &[Tree], out: &mut std::collecti
 }
 
 /// Sorts parts along a coarse Morton curve and cuts them into culling groups.
-fn group(parts: &mut Vec<Part>) -> Vec<Group> {
+fn group(parts: &mut [Part]) -> Vec<Group> {
     let key = |p: &Part| {
         let (x, y) = (((p.pos[0] + 512.0) / 6.0) as u32, ((p.pos[2] + 512.0) / 6.0) as u32);
         let mut k = 0u32;
