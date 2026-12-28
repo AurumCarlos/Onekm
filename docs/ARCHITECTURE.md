@@ -1,24 +1,30 @@
 # Architecture
 
 ```
-seed ─ terrain.rs ─ plan.rs ─ build.rs ─ world.rs ──────────────► gfx.rs ─ image
-       relief       paths     parts      trees, rocks, hash       │
-       erosion      lots      lamps      groups, places           ├ cull.wgsl     parts
-       rivers       parcels   solids                              ├ scatter.wgsl  ground cover
-                                                                  └ passes below
+seed ─ terrain.rs ─ plan.rs ─ ways.rs ─ build.rs ─ history.rs ─ world.rs ──► gfx.rs ─ image
+       relief       hamlet    paths     parts      150 years    rocks, hash  │
+       geology      lots      by use    lamps      of forest    beasts       ├ cull.wgsl     parts
+       soils        parcels             things.rs  trees.rs     places       ├ scatter.wgsl  ground cover
+       water                            129 kinds  one by one                └ passes below
 ```
 
 ## CPU: one world per seed
 
 | File | Role |
 |---|---|
-| `terrain.rs` | 5 km of stream-power erosion, a 1 km window on the trunk river, strata, droplet and thermal erosion, streams, moisture, far relief out to 11 km |
-| `plan.rs` | village site (flat, near water), least-slope paths between real places, bridges where they cross the river, lots, parcels, walls, hedges, orchard, mill, ruin |
-| `build.rs` | grammar that turns lots into stones, beams, tiles, doors, nails, furniture; also bridges, dry walls, fences, the church, the mill and the ruin |
-| `trees.rs` | space-colonisation skeletons for 9 species, several variants each, with wood meshes and leaves in random order |
-| `world.rs` | trees by habitat, boulders, dead wood, canopy shade, cameras, collision, and the BLAKE3 hash of all placement data |
-| `atmosphere.rs` | sky and sun colours for the hour |
-| `audio.rs` | sample-by-sample synthesis from the listener's surroundings |
+| `terrain.rs` | stream-power erosion, a 1 km window on the trunk river, strata, streams and springs; maps of rock (schist, gneiss, limestone), soil depth, moisture, warmth, scree and alluvium |
+| `plan.rs` | site of the hamlet, lots, parcels, walls, hedges, orchards, mill, ruin |
+| `ways.rs` | who goes where: road, track, sunken lane, trail, lost lane, game runs, the 2 km loop, fords and bridges, and the ground around each |
+| `build.rs`, `things.rs` | grammar of the buildings; outdoor objects with wear, and where each one belongs |
+| `flora.rs` | the 21 woody species: soil, exposure, light, speed, shape, bark, leaf |
+| `history.rs` | 150 years in steps: seed, growth, competition for light, coppicing, grazing, abandonment, storms. Its end state is the list of trees |
+| `trees.rs` | grows one tree from its history by space colonisation; also the library that stands in from afar |
+| `undergrowth.rs` | templates of low plants, fungi and debris, with stages and the conditions they accept |
+| `beasts.rs` | animals and where they stand |
+| `world.rs` | puts it together: canopy and litter maps, boulders, dead wood, collision, BLAKE3 hash of all placement data |
+| `views.rs`, `capture.rs` | cameras found in the world, stills, probes, walks along the loop |
+| `stats.rs` | what `onekm stats` counts |
+| `atmosphere.rs`, `audio.rs` | sky and sun for the hour; sounds synthesised from the listener's surroundings |
 
 Every random draw comes from `util::Rng::new(seed, stream)` or from a hash of integer
 coordinates. Parallel loops write to their own slot, so the result does not depend on
@@ -29,9 +35,9 @@ the number of threads; a test checks it.
 | Scale | Source |
 |---|---|
 | 1 km to 100 m | heightfield and far relief |
-| 100 m to 1 m | trees, buildings, walls, boulders: instances decided on the CPU |
+| 100 m to 1 m | trees, buildings, walls, boulders: decided on the CPU; the nearest trees are grown one by one, the others borrow a library tree, then a card |
 | 1 m to 10 cm | parts: stones, tiles, planks, tools, furniture; branches |
-| 10 cm to 1 cm | leaves; grass, flowers, litter and pebbles sown on the GPU around the camera |
+| 10 cm to 1 cm | leaves; grass, ferns, fungi, litter and pebbles sown on the GPU around the camera, each where soil, light, water and host tree suit it |
 | 1 cm to 1 mm | materials evaluated per pixel: grain, lichen, cracks, veins, drops |
 
 ## GPU: one frame
@@ -50,8 +56,19 @@ the number of threads; a test checks it.
 A material receives `fp`, the size of the pixel on the surface. `vis(f, fp)` fades an octave of
 frequency `f` before it can alias. This is what keeps close views sharp and far views calm.
 
+## Stills
+
+The `still` preset draws off screen, in tiles so that no single submission runs into the
+driver's timeout, and averages jittered frames instead of filtering in time. Trees near the
+camera are all grown one by one, shading is evaluated below the pixel size, and the light under
+the crowns is integrated with more steps. It is slow on purpose and is the reference for detail.
+
+G-buffer values are 16-bit floats. Where that is too coarse (place along a stem), whole units
+travel in one channel and the remainder in another.
+
 ## Tools
 
-`shot`, `probe`, `descent` and `bench` draw without a window. `ONEKM_SHADERS=shaders` reads the
+`still --walk 10` follows the loop, `still --random 10 --draw N` picks new places, `still
+--thing beasts` makes portraits, `stats` counts, `map` draws the plan. `shot`, `probe`, `descent` and `bench` draw without a window. `ONEKM_SHADERS=shaders` reads the
 shaders from disk, so they can be edited without a rebuild. `ONEKM_VALIDATE=1` turns wgpu's
 shader checks back on and prints errors.

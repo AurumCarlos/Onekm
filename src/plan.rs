@@ -423,6 +423,7 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     paths.retain(|p| p.pts.len() > 3);
 
     let bridges = find_bridges(t, &paths, &river);
+    onto_bridges(&mut paths, &bridges);
     ways::grade(seed, t, &paths, |q, z| {
         bridges.iter().filter(|b| b.kind == Crossing::Arch).fold(z, |z, b| {
             let d = q.distance(b.a).min(q.distance(b.b));
@@ -607,6 +608,29 @@ pub fn make(seed: u64, t: &mut Terrain, maps: &mut Maps) -> Plan {
     }
     let mill_axis = Some((river.pts[mk], flow, river.level[mk]));
     Plan { centre, square, paths, lots, bridges, bounds, ruin, landing: across.1, mill_axis, orchard, slate: true }
+}
+
+/// Two ways that cross at the same spot share one bridge, and a bridge is straight where the way
+/// over the water was not: bring every way onto the axis of the bridge it uses.
+fn onto_bridges(paths: &mut [Path], bridges: &[Bridge]) {
+    for b in bridges {
+        let (m, long) = ((b.a + b.b) * 0.5, b.a.distance(b.b) * 0.5);
+        let u = (b.b - b.a).normalize_or(Vec2::X);
+        for path in paths.iter_mut().filter(|p| p.kind != Way::Run) {
+            // Only a way that really goes from one bank to the other.
+            let side = |p: Vec2| ((p - m).dot(u), (p - m).dot(u.perp()));
+            let near = |p: Vec2| side(p).0.abs() < long + 9.0 && side(p).1.abs() < 8.0;
+            let (lo, hi) = path.pts.iter().filter(|p| near(**p)).map(|p| side(*p).0).fold((f32::MAX, f32::MIN), |r, x| (r.0.min(x), r.1.max(x)));
+            if lo > -long * 0.8 || hi < long * 0.8 {
+                continue;
+            }
+            for p in path.pts.iter_mut().filter(|p| near(**p)) {
+                let (x, y) = side(*p);
+                let k = 1.0 - smooth(long + 0.8, long + 8.0, x.abs());
+                *p -= u.perp() * y * k * (1.0 - smooth(6.0, 8.0, y.abs()));
+            }
+        }
+    }
 }
 
 fn find_bridges(t: &Terrain, paths: &[Path], river: &crate::terrain::Stream) -> Vec<Bridge> {

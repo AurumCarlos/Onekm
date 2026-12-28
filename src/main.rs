@@ -28,7 +28,7 @@ use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "onekm", version, about = "One square kilometre of procedural mountain valley")]
+#[command(name = "onekm", version, about = "One square kilometre of procedural Aveyron forest in early October")]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,

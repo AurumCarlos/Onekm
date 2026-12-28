@@ -332,15 +332,18 @@ pub fn walk(v: &ViewArgs, how: &str, out: &Path, frames: u32) -> Result<()> {
     let (step, from, to) = (n[0], n.get(1).copied().unwrap_or(0.0), n.get(2).copied().unwrap_or(f32::MAX));
     let pts: Vec<Vec2> = s.world.paths.iter().filter(|p| p.looped).flat_map(|p| p.pts.iter().copied()).collect();
     let (mut gone, mut next) = (0.0, from);
+    let mut feet = pts.first().map_or(0.0, |p| s.world.ground(*p));
     for k in 1..pts.len().saturating_sub(6) {
+        // Over a bridge the walker is on the deck, not in the river bed.
+        feet = s.world.footing(pts[k], feet.max(s.world.ground(pts[k])) + 0.4);
         gone += pts[k].distance(pts[k - 1]);
         if gone < next || gone > to {
             continue;
         }
         next += step;
         let (p, q) = (pts[k], pts[k + 5]);
-        let look = Vec3::new(q.x, s.world.ground(q) + 1.05, q.y);
-        let cam = Camera::look(Vec3::new(p.x, s.world.ground(p) + 1.62, p.y), look, 1.05);
+        let look = Vec3::new(q.x, s.world.footing(q, feet + 1.0) + 1.05, q.y);
+        let cam = Camera::look(Vec3::new(p.x, feet + 1.62, p.y), look, 1.05);
         s.still(&cam, frames, &out.join(format!("{gone:04.0}.png")))?;
     }
     Ok(())

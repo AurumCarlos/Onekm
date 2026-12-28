@@ -2318,6 +2318,12 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
     let mut used = vec![0u32; THINGS.len()];
     let by = |n: &str| THINGS.iter().position(|x| x.name == n).unwrap();
     let mut drop = |out: &mut Out, taken: &mut Vec<(Vec2, f32)>, used: &mut Vec<u32>, kind: usize, at: Vec2, front: Vec2, seed: u64| {
+        // On ground too broken for it, part of a thing would hang in the air: leave the spot bare.
+        let mut trial = Out::default();
+        put(&mut trial, t, kind, at, front, seed);
+        if !loose(&trial.parts, t).is_empty() {
+            return;
+        }
         put(out, t, kind, at, front, seed);
         taken.push((at, THINGS[kind].r));
         used[kind] += 1;
@@ -2464,11 +2470,12 @@ fn steps(seed: u64, plan: &Plan, t: &Terrain, out: &mut Out) {
     for path in plan.paths.iter().filter(|p| matches!(p.kind, Way::Trail | Way::Sunken | Way::Track)) {
         let s = rng.u32();
         let mut left = 0.0;
-        for w in path.pts.windows(3) {
+        for (k, w) in path.pts.windows(3).enumerate() {
             let (p, l) = (w[1], w[1].distance(w[0]));
             let grade = (t.height(w[2]) - t.height(w[0])) / w[2].distance(w[0]).max(0.1);
             left -= l;
-            let u = (w[2] - w[0]).normalize_or(Vec2::X);
+            // Square to the way as people walk it, not to its last wiggle.
+            let u = (path.pts[(k + 5).min(path.pts.len() - 1)] - path.pts[k.saturating_sub(3)]).normalize_or(Vec2::X);
             if left > 0.0 || p.abs().max_element() > crate::terrain::HALF - 8.0 || t.water_dist.d[t.h.index(p)] < 1.5 {
                 continue;
             }
@@ -2482,7 +2489,7 @@ fn steps(seed: u64, plan: &Plan, t: &Terrain, out: &mut Out) {
             }
             let mut kit = Kit { out, rng: Rng::new(rng.u32() as u64, 1301), o: v3(p.x, t.height(p), p.y), r: Quat::IDENTITY };
             let k = &mut kit;
-            let slant = if trail { k.rng.signed() * 0.15 } else { 0.55 };
+            let slant = if trail { k.rng.signed() * 0.09 } else { 0.55 };
             let d = u.perp().rotate(Vec2::new(cos(slant), sin(slant)));
             let half = path.half + 0.22;
             let (a, b) = (d * half, -d * half);

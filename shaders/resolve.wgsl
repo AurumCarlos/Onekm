@@ -422,7 +422,7 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
         case 3u: { s = mat_wood(lp, ng, q, axis, p.seed, vec3f(0.36, 0.265, 0.175), 0.85, fp); overgrow(&s, wp, ng, moist - 0.12, expo * 0.7, fp); }
         case 4u: { s = mat_wood(lp, ng, q, axis, p.seed, mix(vec3f(0.30, 0.175, 0.085), vec3f(0.16, 0.085, 0.040), tint), 0.15, fp); s.rough = 0.42 + 0.2 * r.x; }
         case 5u: { // bark on logs and posts
-            let ph = atan2(lp.z, lp.x); let wide = clamp(p.hx * 1.6, 0.02, 0.3); let v = select(vec3f(cos(ph) * wide, lp.y * 0.35, sin(ph) * wide) + r.xyz * 9.0, wp * vec3f(1.0, 0.8, 1.0), p.hx < 0.12);
+            let ph = atan2(lp.z, lp.x); let wide = clamp(p.hx * 1.6, 0.02, 0.3); let v = select(vec3f(cos(ph) * wide, lp.y * 0.35, sin(ph) * wide) + r.xyz * 9.0, wp, abs(p.p1 - 0.001) < 0.0005);
             let b = fbm3(v, 14.0, 0.014, 6u, fp * 1.5, 105u);
             var c = mix(vec3f(0.115, 0.092, 0.068), vec3f(0.285, 0.245, 0.195), sat(0.5 + 50.0 * b.w)) * (0.8 + 0.5 * r.x);
             c = mix(c, vec3f(0.150, 0.108, 0.074) * (0.7 + 0.7 * r.y) * (1.0 + 18.0 * b.w), 0.7 * smoothstep(0.13, 0.08, p.hx));
