@@ -87,6 +87,15 @@ enum Cmd {
         #[arg(long, default_value_t = 0)]
         draw: u64,
     },
+    /// Fall from 600 m to 20 cm, in pairs of close frames, to catch popping
+    Descent {
+        #[arg(long, default_value_t = 32)]
+        steps: u32,
+        #[arg(long, default_value = "out/descent")]
+        out: PathBuf,
+        #[arg(long, default_value_t = 4)]
+        frames: u32,
+    },
     /// Fixed flight: average fps, 1% low, GPU passes, memory
     Bench {
         #[arg(long, default_value_t = 20.0)]
@@ -118,6 +127,7 @@ fn main() -> Result<()> {
         Cmd::Run => app::run(v),
         Cmd::Shot { cam, at, out, frames, fov, profile } => capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile),
         Cmd::Probe { count, out, frames, draw } => capture::probe(&v, count, &out, frames, draw),
+        Cmd::Descent { steps, out, frames } => capture::descent(&v, steps, &out, frames),
         Cmd::Bench { seconds } => capture::bench(&v, seconds),
         Cmd::Hash => {
             println!("{}", world::World::generate(v.seed, &trees::grow_library()).hash);

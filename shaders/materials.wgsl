@@ -86,11 +86,11 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
         (*s).alb = mix((*s).alb, col, on * 0.85); (*s).rough = mix((*s).rough, 0.95, on);
     }
     if (k > 0.0) {
-        let f = fbm3(p, 190.0, 0.0016, 3u, fp, 73u);
-        let tuft = fbm3(p, 34.0, 0.006, 3u, fp, 74u);
-        let c = mix(vec3f(0.030, 0.045, 0.010), vec3f(0.095, 0.120, 0.024), sat(0.5 + 90.0 * tuft.w + 200.0 * f.w));
+        let f = crease3(TURN * p, 210.0, 0.0022, 4u, fp, 73u);
+        let tuft = fbm3(p, 34.0, 0.006, 4u, fp, 74u);
+        let c = mix(vec3f(0.030, 0.045, 0.010), vec3f(0.095, 0.120, 0.024), sat(0.45 + 90.0 * tuft.w + 330.0 * f.w));
         (*s).alb = mix((*s).alb, c, k); (*s).rough = mix((*s).rough, 1.0, k); (*s).spec = mix((*s).spec, 0.02, k);
-        (*s).n = normalize(mix((*s).n, bump(ng, tuft.xyz * 1.2 + f.xyz), k));
+        (*s).n = normalize(mix((*s).n, bump(ng, tuft.xyz * 1.2 + f.xyz * TURN * 1.3), k));
         (*s).occ *= mix(1.0, 0.75 + 0.25 * sat(0.5 + 120.0 * tuft.w), k);
     }
 }
@@ -140,28 +140,29 @@ fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
     // Facets are flattened along the bedding.
     let q = vec3f(p.x, z * 1.9, p.z);
     let mid = crease3(q, 1.3, 0.13, 7u, fp, 65u);
+    let chip = crease3(TURN * q, 47.0, 0.0070, 5u, fp, 69u); let cg = chip.xyz * TURN;
     let grain = fbm3(p, 90.0, 0.0022, 4u, fp, 66u);
-    c *= 1.0 + 1.5 * mid.w + 40.0 * grain.w;
+    c *= 1.0 + 1.5 * mid.w + 40.0 * grain.w + 20.0 * chip.w;
     // Families of near-parallel joints. Each slab between two joints leans its own way.
     var crack = 0.0; var tilt = vec3f(0.0);
     for (var i = 0u; i < 6u; i++) {
         let d = array<vec3f, 6>(vec3f(0.86, 0.12, 0.49), vec3f(-0.42, 0.18, 0.89), vec3f(0.10, 0.99, 0.08), vec3f(0.70, 0.30, -0.65), vec3f(0.15, 0.90, 0.41), vec3f(-0.75, 0.55, 0.37))[i];
         let sz = array<f32, 6>(1.30, 0.74, 0.30, 0.19, 0.075, 0.042)[i]; let v = vis(0.7 / sz, fp); if (v <= 0.0) { continue; }
         let bend = noise3d(p / sz * 0.31 + f32(i) * 9.0, 67u + i).w; let gone = noise3d(p / sz * 0.42 - f32(i) * 5.0, 73u + i).w;
-        let t = dot(vec3f(p.x, z, p.z), d) / sz + 0.55 * bend; let k = floor(t); let h = u01x4(hash2(vec2i(i32(k), i32(i)), 79u));
+        let t = dot(vec3f(p.x, z, p.z), d) / sz + 0.55 * bend + (0.012 * noise3d(p * 21.0, 90u).w + 1.6 * chip.w) / sz * 0.35; let k = floor(t); let h = u01x4(hash2(vec2i(i32(k), i32(i)), 79u));
         let e = min(fract(t), 1.0 - fract(t)) * sz; let on = smoothstep(-0.02, 0.22, gone);
-        let w = sz * 0.0055 + 0.0005;
+        let w = (sz * 0.0055 + 0.0005) * (0.25 + 1.3 * sat(0.5 + noise3d(p * 14.0, 85u + i).w));
         crack = max(crack, on * (1.0 - smoothstep(w * 0.35, w + fp, e)) * min(1.0, w / (fp + w * 0.5)) * v);
         let own = on * v * array<f32, 6>(0.42, 0.40, 0.30, 0.26, 0.20, 0.16)[i];
         tilt += (h.xyz * 2.0 - 1.0) * own; c *= 1.0 + 0.30 * (h.w - 0.5) * own * 2.0;
     }
     let gt = grit(p, fp, 171u); c *= 1.0 + 0.55 * gt.tone + 0.2 * gt.inc;
-    c *= 1.0 - 0.58 * crack;
+    c *= 1.0 - 0.46 * crack;
     let streak = smoothstep(0.1, 0.7, noise2(vec2f(p.x + p.z, p.y * 0.06) * 1.7, 68u)) * (1.0 - sat(n.y));
     c = mix(c, c * vec3f(0.42, 0.40, 0.38), streak * (0.35 + 0.5 * moist));
     // Crystals catch the light up close.
     let gv = vis(700.0, fp); if (gv > 0.0) { let k = noise3d(p * 760.0, 70u).w; c *= 1.0 + gv * 0.35 * k; }
-    return Surf(c, 0.86, bump(n, mid.xyz * vec3f(1.0, 1.9, 1.0) * 1.05 + grain.xyz * 1.3 + gt.gr + tilt + vec3f(0.0, lam * 0.22, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.6 * crack + min((mid.w - 0.02) * 6.0, 0.0)), 0.035);
+    return Surf(c, 0.86, bump(n, mid.xyz * vec3f(1.0, 1.9, 1.0) * 1.05 + cg + grain.xyz * 1.3 + gt.gr + tilt + vec3f(0.0, lam * 0.22, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.6 * crack + min((mid.w - 0.02) * 6.0, 0.0)), 0.035);
 }
 
 // Wood grain in local coordinates, fibres along y.

@@ -188,6 +188,31 @@ pub fn probe(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> Re
     Ok(())
 }
 
+/// Straight fall from 600 m to 20 cm over the edge of the village. Each height is drawn twice,
+/// 1.5 % apart: a level of detail that pops shows as a jump in the difference of a pair.
+pub fn descent(v: &ViewArgs, steps: u32, out: &Path, frames: u32) -> Result<()> {
+    let mut s = Studio::new(v, "high")?;
+    let m = s.world.places["meadow"];
+    let p = Vec2::new(m.pos.x, m.pos.z);
+    let ground = s.world.ground(p);
+    let yaw = (m.look.z - m.pos.z).atan2(m.look.x - m.pos.x);
+    println!("height m   mean difference of a pair (0..255)");
+    for k in 0..steps {
+        let h = 600.0 * (0.2f32 / 600.0).powf(k as f32 / (steps - 1).max(1) as f32);
+        let mut pair = vec![];
+        for (n, h) in [("a", h), ("b", h * 0.985)] {
+            let pitch = -1.35 + 1.15 * (1.0 - smooth(-0.7, 1.7, h.log10()));
+            let cam = Camera { pos: Vec3::new(p.x, ground + h, p.y), yaw, pitch, fov: 1.05 };
+            let path = out.join(format!("{k:02}{n}.png"));
+            s.still(&cam, frames, &path)?;
+            pair.push(image::open(&path)?.to_rgb8());
+        }
+        let d: u64 = pair[0].as_raw().iter().zip(pair[1].as_raw()).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+        println!("{h:>8.2}   {:.2}", d as f64 / pair[0].as_raw().len() as f64);
+    }
+    Ok(())
+}
+
 /// Path of the benchmark: down the valley from the air, then along the ground.
 pub fn flight(w: &World, t: f32) -> Camera {
     let r = &w.terrain.streams[0];

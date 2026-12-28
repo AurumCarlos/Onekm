@@ -98,9 +98,9 @@ fn species_at(m: Ground, r: f32) -> u32 {
                 let row = dot(p, vec2f(cos(m.row), sin(m.row))) / 0.75;
                 if (abs(fract(row - 0.25) - 0.5) < 0.16 && x < 0.5 && m.path > 0.8) { s = 7u + (u32(floor(row)) + m.id) % 2u; size = 0.16 + 0.16 * r2.z; }
             } else if (shade > 0.5) {
-                if (x < 0.16 * smoothstep(-0.2, 0.5, clump) * (0.4 + m.moist)) { s = 4u; size = 0.45 + 0.4 * r2.z; }  // fern
+                if (x < 0.10 * smoothstep(-0.05, 0.55, clump) * (0.4 + m.moist)) { s = 4u; size = 0.45 + 0.4 * r2.z; }  // fern
                 else if (x > 0.975) { s = 9u; size = 0.06 + 0.07 * r2.z; }                 // mushroom
-                else if (x > 0.80 && clump > 0.0) { s = 5u; size = 0.10 + 0.08 * r2.z; }   // broad herb
+                else if (x > 0.80 && field > -0.15) { s = 5u; size = 0.07 + 0.11 * r2.z * r2.z; }   // broad herb
             } else if (grass > 0.25) {
                 let gh = grass_height(p, m);
                 if (x < 0.10 + 0.20 * smoothstep(0.0, 0.5, field)) { s = 0u; size = gh * 0.95; }          // daisy

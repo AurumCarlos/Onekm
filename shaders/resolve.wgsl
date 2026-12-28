@@ -121,6 +121,19 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     c *= 1.0 + 0.75 * sand.tone; c = mix(c, vec3f(0.040, 0.028, 0.020), sat(-sand.inc) * 0.75); c = mix(c, vec3f(0.44, 0.39, 0.31), sat(sand.inc) * mix(0.25, 0.60, on_path));
     var s = Surf(c, 0.95, nn, 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
 
+    // Tilled ground breaks into clods, each with its own crumbly skin.
+    let tilled = select(0.0, smoothstep(0.3, 1.0, m.path), m.use_ == 3u || m.use_ == 5u);
+    if (tilled > 0.0 && vis(9.0, fp) > 0.0) {
+        for (var i = 0u; i < 3u; i++) {
+            let sz = array<f32, 3>(0.070, 0.026, 0.0095)[i]; let vv = vis(0.6 / sz, fp); if (vv <= 0.0) { continue; }
+            let k = pack_stones(p + 0.012 * vec2f(noise2(p * 38.0, 91u), noise2(p * 38.0, 92u)) + f32(i) * 5.3, sz, fp, 93u + i * 5u);
+            let on = tilled * vv * smoothstep(0.10, 0.45, noise2(p * 3.1 + f32(i) * 7.0, 97u + i) + 0.32);
+            s.alb *= mix(1.0, 0.74 + 0.55 * k.tone, on * (1.0 - k.gap)); s.occ *= 1.0 - 0.22 * k.gap * on;
+            gr += vec3f(k.gr.x, 0.0, k.gr.y) * 0.85 * on * (1.0 - 0.5 * k.gap);
+        }
+        let cr = fbm3(wp, 75.0, 0.0042, 5u, fp, 98u); let cz = crease3(TURN * wp, 52.0, 0.0050, 5u, fp, 99u); gr += (cr.xyz + cz.xyz * TURN) * tilled; s.alb *= 1.0 + (34.0 * cr.w + 12.0 * cz.w) * tilled;
+    }
+
     // Gravel, sorted by where it comes from.
     let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), 0.9 * m.scree), max(on_path * 0.45, smoothstep(1.6, -0.5, m.water)));
     let paved = select(0.0, on_path, m.use_ == 7u);
@@ -161,8 +174,9 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     let gd = grass_density(p, m); let dry = dryness(p, m);
     let thatch = smoothstep(-0.1, 0.5, noise2(p * 9.0, 47u) + 0.6 * noise2(p * 60.0, 48u) * vis(60.0, fp)) * gd * 0.6;
     s.alb = mix(s.alb, mix(vec3f(0.055, 0.075, 0.018), vec3f(0.17, 0.135, 0.065), 0.35 + 0.6 * dry), thatch);
-    let far = smoothstep(18.0, 95.0, dist);
-    var turf = mix(vec3f(0.060, 0.098, 0.022), vec3f(0.165, 0.150, 0.052), dry * 0.85);
+    // Seen from above, blades hide the ground sooner than at a grazing angle.
+    let far = smoothstep(18.0, 95.0, dist * (1.0 + 2.2 * abs(dot(ng, normalize(wp - g.cam.xyz)))));
+    var turf = mix(vec3f(0.056, 0.104, 0.020), vec3f(0.150, 0.150, 0.046), dry * 0.75);
     turf *= 1.0 + 0.30 * noise2(p * 0.9, 49u) * vis(0.9, fp) + 0.2 * noise2(p * 0.17, 50u);
     if (m.use_ == 2u) { turf = vec3f(0.33, 0.24, 0.085) * (1.0 + 0.18 * noise2(p * 0.5, 49u)); s.alb = mix(s.alb, turf, smoothstep(6.0, 60.0, dist) * smoothstep(0.4, 1.0, m.path)); }
     if (m.use_ == 6u) { turf = mix(turf, vec3f(0.16, 0.155, 0.055), 0.45); }
@@ -369,14 +383,18 @@ struct Out { @location(0) hdr: vec4f }
                 let dark = max(smoothstep(0.42, 0.62, b.w) * vis(46.0, fp), smoothstep(0.38, 0.62, big - 0.10 * aux.w * 0.3 + 0.12));
                 c = mix(vec3f(0.62, 0.60, 0.55), vec3f(0.045, 0.040, 0.035), dark); gr = vec3f(0.0, b.y * 0.05, 0.0) + fbm3(bp, 60.0, 0.001, 4u, fp, 135u).xyz;
             } else { // furrowed plates
-                let deep = select(0.022, 0.014, sp >= 6u); let st = select(0.22, 0.75, sp >= 6u);
+                let deep = select(0.022, 0.014, sp >= 6u); let st = select(0.15, 0.36, sp >= 6u);
                 let w = noise3d(vec3f(bp.x * 9.0, bp.y * 2.0, bp.z * 9.0), 136u);
-                let a = noise3d(vec3f(bp.x, bp.y * st, bp.z) * 26.0 + w.xyz * 0.12, 137u);
-                let av = vis(26.0, fp); let ridge = 1.0 - abs(a.w);
+                let a = noise3d(vec3f(bp.x, bp.y * st, bp.z) * 26.0 + w.xyz * 0.12 + 0.16 * noise3d(TURN * bp * 58.0, 142u).xyz * vis(58.0, fp) + 0.09 * noise3d(TURN * bp * 150.0, 143u).xyz * vis(150.0, fp), 137u);
+                // Finer cracks split the plates; flakes and grit cover them.
+                let a2 = noise3d(TURN * vec3f(bp.x, bp.y * st * 1.6, bp.z) * 71.0 + a.xyz * 0.10, 139u); let v2 = vis(71.0, fp);
+                let fl = crease3(vec3f(bp.x, bp.y * 0.45, bp.z), 95.0, 0.0034, 5u, fp, 140u); let gt = grit(bp, fp, 141u);
+                let av = vis(26.0, fp); let ridge = 1.0 - min(abs(a.w) + 0.10 * a2.w * v2, 1.6 * abs(a2.w) * v2 + 0.16 + 9.0 * (1.0 - v2));
                 let b = fbm3(vec3f(bp.x, bp.y * 0.5, bp.z), 70.0, 0.0030, 4u, fp, 138u);
                 let base = select(select(vec3f(0.150, 0.122, 0.090), vec3f(0.185, 0.115, 0.072), sp == 7u), vec3f(0.120, 0.090, 0.068), sp == 6u);
-                c = base * mix(1.0, 0.32 + 0.95 * smoothstep(0.35, 0.95, 1.55 - 1.4 * ridge), av) * (1.0 + 60.0 * b.w);
-                gr = (sign(a.w) * a.xyz * vec3f(1.0, st, 1.0) * 26.0 * deep * av * smoothstep(0.008, 0.05, rad) + b.xyz); occ = mix(1.0, 1.0 - 0.5 * smoothstep(0.75, 1.0, ridge), av);
+                c = base * mix(1.0, 0.40 + 0.80 * smoothstep(0.0, 0.62, 1.45 - 1.4 * ridge), av) * (1.0 + 60.0 * b.w) * (1.0 + 46.0 * fl.w) * (1.0 + 0.5 * gt.tone);
+                c = mix(c, vec3f(0.24, 0.225, 0.19), 0.35 * smoothstep(0.1, 0.5, w.w) * (1.0 - smoothstep(0.6, 0.9, ridge)));
+                gr = (sign(a.w) * a.xyz * vec3f(1.0, st, 1.0) * 26.0 * deep * av * smoothstep(0.008, 0.05, rad) * 0.8 + b.xyz + fl.xyz + gt.gr); occ = mix(1.0, 1.0 - 0.5 * smoothstep(0.75, 1.0, ridge), av);
             }
             c = mix(c, vec3f(0.115, 0.080, 0.050), young * 0.6);
             s = Surf(c, 0.92, bump(ng, gr), 0.0, vec3f(0.0), 0.0, occ, 0.03);
@@ -434,8 +452,11 @@ struct Out { @location(0) hdr: vec4f }
         } }
         case K_LITTER: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); let sp = c0.kind >> 8u;
-            var c = mix(vec3f(0.23, 0.115, 0.042), vec3f(0.36, 0.215, 0.080), r.x); c = mix(c, vec3f(0.115, 0.070, 0.040), r.y * r.y); c = mix(c, vec3f(0.42, 0.31, 0.045), step(0.93, r.z));
+            var c = mix(vec3f(0.205, 0.092, 0.026), vec3f(0.33, 0.185, 0.052), r.x); c = mix(c, vec3f(0.115, 0.070, 0.040), r.y * r.y); c = mix(c, vec3f(0.42, 0.31, 0.045), step(0.93, r.z));
             let ve = veins(aux.x, aux.y, fp / 0.07); c *= 1.0 + 0.55 * ve.x; c *= 1.0 + 0.3 * noise2(aux.xy * vec2f(6.0, 11.0) + r.xy * 50.0, 5u);
+            // Rot spreads from the edges and leaves dark specks.
+            let rot = noise2(aux.xy * vec2f(3.0, 5.0) + r.zw * 90.0, 6u) + 0.5 * noise2(aux.xy * vec2f(9.0, 14.0) + r.zw * 30.0, 7u); c *= mix(1.0, 0.42, smoothstep(0.05, 0.5, rot + 0.5 * r.w - 0.2));
+            c *= 1.0 - 0.6 * smoothstep(0.42, 0.6, noise2(aux.xy * vec2f(22.0, 34.0) + r.yz * 70.0, 8u)) * vis(500.0, fp);
             if (sp == 6u || sp == 7u) { c = vec3f(0.19, 0.105, 0.045); }
             let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55)));
             s = Surf(c * mix(1.0, 0.6, unpack4x8unorm(c0.tint).y), 0.68, normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.35), 0.0, vec3f(0.0), 0.25, 0.8, 0.035); sky_vis = 0.7;

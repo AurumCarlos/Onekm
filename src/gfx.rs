@@ -409,6 +409,8 @@ pub struct Renderer {
     prev: Option<(Mat4, Vec3)>,
     /// Last matrix, eye, view direction and sun each cascade was drawn with.
     kept: Vec<Option<(Mat4, Vec3, Vec3, Vec3)>>,
+    /// Eye, direction and frame the ground cover was last scattered for.
+    sown: Option<(Vec3, Vec3, u32)>,
     bounds: Bounds,
     queries: Option<(wgpu::QuerySet, wgpu::Buffer, wgpu::Buffer)>,
     names: Vec<&'static str>,
@@ -760,6 +762,7 @@ impl Renderer {
             targets: None,
             prev: None,
             kept: vec![None; q.cascades],
+            sown: None,
             bounds: Bounds::new(w),
             queries,
             names: vec![],
@@ -788,6 +791,7 @@ impl Renderer {
         self.frame = 0;
         self.prev = None;
         self.kept.fill(None);
+        self.sown = None;
         self.queue.write_buffer(&self.expo, 0, &[0; 16]);
     }
 
@@ -1142,6 +1146,15 @@ impl Renderer {
         self.queue.write_buffer(&self.taa_u, 0, bytemuck::cast_slice(&[blend, (!self.still) as u8 as f32, 0.0, self.frame as f32]));
         self.queue.write_buffer(&self.expo_u, 0, bytemuck::cast_slice(&[if self.still { 0.35f32 } else { 0.04 }, 0.0, 0.0, 0.0]));
 
+        // Plants are locked to the world, so they are sown again only when the view has moved.
+        // The margin around the frustum covers what the low preset skips every other frame.
+        let (step, turn, wait) = if self.q.level == 0 { (0.30, 0.99994, 2) } else { (0.02, 0.9999985, u32::MAX) };
+        let sow = self.still
+            || self.sown.is_none_or(|(eye, dir, f)| eye.distance(cam.pos) > step || dir.dot(cam.dir()) < turn || self.frame.wrapping_sub(f) >= wait);
+        if sow {
+            self.sown = Some((cam.pos, cam.dir(), self.frame));
+        }
+
         // Commands.
         self.names.clear();
         let mut names = vec![];
@@ -1154,7 +1167,9 @@ impl Renderer {
             names.push(n);
             qs.map(|q| (q, i * 2, i * 2 + 1))
         };
-        enc.copy_buffer_to_buffer(&self.cover_args_tpl, 0, &self.cover_args, 0, Some(COVER_BUCKETS as u64 * 20));
+        if sow {
+            enc.copy_buffer_to_buffer(&self.cover_args_tpl, 0, &self.cover_args, 0, Some(COVER_BUCKETS as u64 * 20));
+        }
         for v in &self.part_views {
             enc.copy_buffer_to_buffer(&self.part_args_tpl, 0, &v.args, 0, Some((SHAPES * LODS * 20) as u64));
         }
@@ -1174,7 +1189,7 @@ impl Renderer {
                 }
             }
             c.set_pipeline(&p.scatter);
-            for (i, r) in self.rings.iter().enumerate() {
+            for (i, r) in self.rings.iter().enumerate().filter(|_| sow) {
                 c.set_bind_group(1, &self.b_scatter, &[i as u32 * 256]);
                 c.dispatch_workgroups(r.n / 8, r.n / 8, 1);
             }
