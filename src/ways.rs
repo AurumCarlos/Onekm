@@ -2,7 +2,7 @@
 //! on a waymarked loop, herds driven to the causse, boar going down to drink. Use decides the
 //! width, the ruts, the mud, what grows in the middle and how deep the bed has sunk.
 
-use crate::plan::{Field, G, cell_of, cell_pos, route};
+use crate::plan::{Field, cell_of, cell_pos, route};
 use crate::terrain::{HALF, Terrain};
 use crate::util::*;
 use crate::world::Maps;
@@ -371,7 +371,9 @@ pub fn grade(seed: u64, t: &mut Terrain, paths: &[Path], raise: impl Fn(Vec2, f3
     }
     for i in 0..t.h.d.len() {
         if weight.d[i] > 0.0 && t.water_dist.d[i] > -0.2 {
-            let bank = smooth(-0.2, 0.9, t.water_dist.d[i]);
+            // Embankments stop where the arches begin; cuttings may come down to the water.
+            let from = if target.d[i] > t.h.d[i] + 0.35 { 1.3 } else { -0.2 };
+            let bank = smooth(from, from + 1.1, t.water_dist.d[i]);
             t.h.d[i] = lerp(t.h.d[i], target.d[i], weight.d[i] * bank);
         }
     }

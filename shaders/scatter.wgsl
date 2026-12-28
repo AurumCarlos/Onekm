@@ -87,7 +87,9 @@ fn species_at(m: Ground, r: f32) -> u32 {
     var tint = vec4f(dry, m.moist, r2.w, m.canopy);
     switch ring.layer {
         case 0u: { // grass
-            if (r2.x > grass_density(p, m)) {
+            // In the shade grass holds on in tufts, not blade by blade.
+            var gd = grass_density(p, m); gd *= mix(1.0, 2.6 * smoothstep(0.12, 0.45, noise2(p * 3.7, g.seed ^ 351u) + 0.4 * noise2(p * 0.8, g.seed ^ 352u)), smoothstep(0.30, 0.08, gd));
+            if (r2.x > gd) {
                 // Crops stand in rows.
                 if (m.use_ != 2u || m.path < 0.8) { return; }
                 let row = dot(p, vec2f(cos(m.row), sin(m.row))) / 0.21;
@@ -101,7 +103,8 @@ fn species_at(m: Ground, r: f32) -> u32 {
             let q = leaf_cover(p, m) * (0.30 + 0.8 * hollow) * (1.0 - 0.5 * m.rock);
             if (r2.x > q) { return; }
             let sp = species_at(m, r2.y);
-            size = W_LEAF[sp].x * (0.50 + 0.52 * sqrt(r2.z)) * ring.width;
+            // Whole leaves of every size, and a good share of scraps.
+            size = min(W_LEAF[sp].x, 0.145) * (0.50 + 0.52 * sqrt(r2.z)) * select(1.0, 0.45, r3.w < 0.30) * ring.width;
             kind = sp << 8u;
         }
         case 2u: { // pebbles

@@ -655,7 +655,7 @@ pub fn generate(seed: u64) -> Terrain {
     }
     let half = (0..pts.len()).map(|k| 4.2 + 1.3 * noise(s ^ 91, k as f32 * 3.0 / 55.0, 3.0)).collect();
     let river = Stream { pts, level, half };
-    carve(&mut h, &river, 0.85, 7.0, s ^ 1);
+    carve(&mut h, &river, 0.85, 4.6, s ^ 1);
 
     // Tributaries: the strongest drainage lines of the fine relief that join the river.
     let mut filled = h.clone();
@@ -724,7 +724,7 @@ pub fn generate(seed: u64) -> Terrain {
             level[k] = level[k].min(level[k - 1] - 0.002);
         }
         let len = pts.len() as f32;
-        let half = (0..pts.len()).map(|k| 0.28 + 0.55 * k as f32 / len).collect();
+        let half = (0..pts.len()).map(|k| 0.62 + 0.45 * k as f32 / len).collect();
         let st = Stream { pts, level, half };
         carve(&mut h, &st, 0.28, 1.6, s ^ 2);
         streams.push(st);
@@ -732,7 +732,7 @@ pub fn generate(seed: u64) -> Terrain {
 
     let springs = rills(&h, &recv, &area, &donors, &lime, &mut streams, s);
     for st in &streams[streams.len() - springs.len()..] {
-        carve(&mut h, st, 0.10, 0.9, s ^ 3);
+        carve(&mut h, st, 0.17, 0.8, s ^ 3);
     }
 
     let mut t = Terrain {
@@ -845,7 +845,8 @@ fn rills(
         for k in 1..level.len() {
             level[k] = level[k].min(level[k - 1] - 0.002);
         }
-        let half = (0..pts.len()).map(|k| 0.16 + 0.26 * smooth(0.0, 260.0, k as f32)).collect();
+        // Never narrower than the grid can hold, or the bed would run dry between two samples.
+        let half = (0..pts.len()).map(|k| 0.58 + 0.16 * smooth(0.0, 260.0, k as f32)).collect();
         streams.push(Stream { pts, level, half });
         springs.push(p);
     }

@@ -696,12 +696,22 @@ fn topple(g: &mut Grown, s: &Spec, rng: &mut Rng) {
             }
         }
     }
+    // Most dead trunks snap or rot through at the foot; one in five tears its roots out.
+    if (s.seed >> 9) % 5 != 0 {
+        let r = s.bole;
+        let o = Vec3::new(0.02, lift, 0.0);
+        let pts = [(0.0, 1.02), (0.4, 0.96), (0.9, 0.72), (1.5, 0.34)]
+            .map(|(x, k)| (o + Vec3::new(-x * r, 0.10 * x * r * rng.signed(), 0.12 * x * r * rng.signed()), r * k))
+            .to_vec();
+        g.chains.push(Chain { pts, tissue: Tissue::Bark, cap: true, collar: 0.0 });
+        return;
+    }
     // Torn roots radiate from the plate.
-    for k in 0..22 {
+    for k in 0..64 {
         let a = k as f32 * 2.4 + rng.signed() * 0.3;
         let d = Vec3::new(rng.range(-0.55, 0.05), sin(a), cos(a)).normalize();
         let l = plate * rng.range(0.7, 1.35);
-        let r = rng.range(0.012, 0.055) * (s.bole / 0.2).clamp(0.6, 2.0);
+        let r = rng.range(0.10, 0.24).powi(2) * if k < 14 { 1.0 } else { 0.35 } * (s.bole / 0.2).clamp(0.6, 2.0);
         let o = Vec3::new(-0.05, lift, 0.0);
         let mut c = vec![(o, r * 1.4)];
         let mut p = o;

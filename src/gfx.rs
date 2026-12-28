@@ -49,7 +49,7 @@ pub struct Quality {
 
 #[rustfmt::skip]
 pub const PRESETS: [Quality; 5] = [
-    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 2.4, cover_reach: 0.50, trees: 0.16, card: 60.0, leaf_px: 14.0, unique: 0.0, unique_max: 0, min_px: 2.6, terrain: 0.55, scale: 0.5, tiles: 1 },
+    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 3.0, cover_reach: 0.45, trees: 0.09, card: 120.0, leaf_px: 24.0, unique: 0.0, unique_max: 0, min_px: 4.0, terrain: 0.55, scale: 0.44, tiles: 1 },
     Quality { name: "medium", level: 1, shadow_res: 1536, cascades: 3, cover_step: 1.5, cover_reach: 0.8, trees: 0.45, card: 54.0, leaf_px: 9.0, unique: 10.0, unique_max: 8, min_px: 1.6, terrain: 0.8, scale: 0.85, tiles: 1 },
     Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.6, card: 48.0, leaf_px: 6.0, unique: 18.0, unique_max: 18, min_px: 1.1, terrain: 1.0, scale: 1.0, tiles: 1 },
     Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 3.0, card: 36.0, leaf_px: 4.5, unique: 26.0, unique_max: 36, min_px: 0.8, terrain: 1.4, scale: 1.0, tiles: 1 },
@@ -473,7 +473,7 @@ const MODULES: [(&str, &[&str]); 12] = [
     ("plants", &["common", "view", "gout", "cover", "leafshape", "plants"]),
     ("ao", &["common", "ao"]),
     ("resolve", &["common", "cover", "groundcover", "sky", "materials", "leafshape", "resolve"]),
-    ("water", &["common", "view", "sky", "materials", "water"]),
+    ("water", &["common", "view", "sky", "materials", "leafshape", "water"]),
     ("post", &["common", "post"]),
     ("cull", &["common", "view", "cull"]),
     ("scatter", &["common", "cover", "groundcover", "scatter"]),
@@ -1070,7 +1070,9 @@ impl Renderer {
         data: &mut Vec<GpuTree>,
     ) -> (Vec<TreeDraw>, std::ops::Range<u32>) {
         // Below this height in pixels a tree is a single card; just above, both overlap.
-        let card = if ortho > 0.0 { 46.0 } else { self.q.card };
+        let low = self.q.level == 0;
+        let card = if ortho > 0.0 { if low { 170.0 } else { 46.0 } } else { self.q.card };
+        let gain = if low && ortho > 0.0 { gain * 0.35 } else { gain };
         let mut cards = vec![];
         let mut keyed: Vec<(u64, GpuTree)> = vec![];
         for (k, t) in w.trees.iter().enumerate() {
@@ -1122,7 +1124,8 @@ impl Renderer {
             let keep = (full * sat(gain * pow(shoot / 7.0, 1.5))).clamp(30.0f32.min(full), full);
             // Batch by powers of 1.4 and let the shader fade inside a batch.
             let step = if bare { 0 } else { ((full / keep).ln() / 0.3365).floor().max(0.0) as u32 };
-            let thin = 0.10 / (pix * gt.wide);
+            // Twigs thinner than a fraction of a pixel are left out.
+            let thin = if !low { 0.10 } else if ortho > 0.0 { 0.9 } else { 0.35 } / (pix * gt.wide);
             let cut = v.cuts.iter().position(|c| c.0 <= thin).unwrap_or(v.cuts.len() - 1);
             let leaf = wood.leaf * pix;
             let detail = if ortho > 0.0 {
@@ -1405,12 +1408,12 @@ impl Renderer {
         let mut fresh = vec![true; casc.len() + skies.len()];
         let lit = self.sky.sun.max_element() > 1e-5;
         for (i, c) in casc.iter_mut().enumerate() {
-            let period = [1u32, 2, 4, 8][i];
+            let period = if self.q.level == 0 { [3u32, 6, 8, 8][i] } else { [1u32, 2, 4, 8][i] };
             if let Some((m, eye, dir, s)) = self.kept[i]
                 && !self.still
                 && self.frame % period != period / 2
-                && eye.distance(cam.pos) < c.1 * 0.12
-                && dir.dot(cam.dir()) > [0.999, 0.97, 0.90, 0.80][i]
+                && eye.distance(cam.pos) < c.1 * if self.q.level == 0 { 0.2 } else { 0.12 }
+                && dir.dot(cam.dir()) > if self.q.level == 0 { 0.96 } else { [0.999, 0.97, 0.90, 0.80][i] }
                 && s.dot(sun) > 0.99999
             {
                 c.0 = m * Mat4::from_translation(cam.pos - eye);

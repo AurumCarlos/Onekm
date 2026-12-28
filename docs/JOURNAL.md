@@ -178,3 +178,28 @@ Central", "Aubrac"; season autumn, 9 out of 10. Causes found:
 Also: moss cushions are clusters of humps instead of one dome, bracken has six states
 from standing to flattened instead of three, wood is stained where it touches the soil,
 one trunk in seven carries ivy, dead wood carries bracket fungi.
+
+Third review, 10 new random positions (`--draw 63`), same settings:
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4.6 | 5.2 | 4.0 | 5.0 | 4.8 | 4.0 | 4.7 | 6.2 | 7.4 | 7.5 | 5.3 |
+
+Autumn 10 out of 10; region "temperate western Europe", "Cévennes-like", "northern France or
+England". Meadows and open views pass 7, the forest floor seen from 35 cm does not.
+**Three reviews without progress of the mean (6.0, 5.2, 5.3): the 8/10 target is blocked at
+this point.** Per the rule of the brief it is written down and the work moves on. Causes
+fixed after this review:
+1. Litter leaves stretched and piercing each other: they were sheared along the slope. They
+   are now turned into it, are smaller, and their stains use real proportions.
+2. Bark and moss smeared sideways: creases were squeezed 6 to 1 in height. Now 2 to 1.
+3. Props: one dead trunk in five keeps a root plate instead of all of them, chestnuts no
+   longer mirror a blue sky, caps are domed, holly shines less.
+4. Lone grass blades poking through leaves: grass in the shade now holds on in tufts.
+5. Dry rills and bridge arches full of earth: streams were narrower than the grid.
+
+The same day the `low` preset was measured again, for the first time since the forest grew:
+6.6 fps at 1080p on the HD 520, against 15.9 for v0.1.0. It now draws the ground and the
+bark with a handful of noises, renders at 0.44 scale instead of 0.5, skips twigs under a
+third of a pixel and keeps shadow maps longer: 15.2 fps, 1% low 9.3. The bench also prints
+pass times averaged over the whole flight.

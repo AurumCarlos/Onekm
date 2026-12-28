@@ -447,16 +447,24 @@ pub fn bench(v: &ViewArgs, seconds: f32) -> Result<()> {
     println!("GPU memory   {:.0} MB", s.r.vram() as f64 / 1e6);
     println!("first frame  {startup:.1} s after launch");
     s.r.profile = true;
-    for t in [0.02, 0.9] {
-        let cam = flight(&s.world, t);
-        for _ in 0..3 {
-            s.r.draw(&s.world, &s.lib, &cam, &s.env, &view, s.size, false);
-            s.r.wait();
-        }
-        println!("GPU passes at {:.0}% of the path", t * 100.0);
+    // Mean over the flight at the pace it was flown, passes that are skipped counting for zero.
+    let n = 120;
+    let mut sums: Vec<(String, f32)> = vec![];
+    for k in 0..n {
+        let first = (k / 30) as f32 / 4.0 + 0.06;
+        let cam = flight(&s.world, first + (k % 30) as f32 / (avg * seconds));
+        s.r.draw(&s.world, &s.lib, &cam, &s.env, &view, s.size, false);
+        s.r.wait();
         for p in s.r.pass_times() {
-            println!("  {:<22} {:>8.2} ms", p.name, p.ms);
+            match sums.iter_mut().find(|x| x.0 == p.name) {
+                Some(x) => x.1 += p.ms as f32,
+                None => sums.push((p.name.to_string(), p.ms as f32)),
+            }
         }
+    }
+    println!("GPU passes, mean over the flight");
+    for (name, ms) in sums {
+        println!("  {name:<22} {:>8.2} ms", ms / n as f32);
     }
     Ok(())
 }

@@ -98,9 +98,12 @@ fn dried(u: f32, v: f32, hw: f32, r: vec4f, r2: vec4f) -> vec3f {
     var n = normalize(cross(dried(u, v + e, hw, r, r2) - dried(u, v - e, hw, r, r2), dried(u + e, v, hw, r, r2) - dried(u - e, v, hw, r, r2)));
     if (needles) { p = vec3f(u * hw, 0.02, v - 0.5); n = vec3f(0.0, 1.0, 0.0); }
     p = rot_y(p, ys.x) * ys.y; n = rot_y(n, ys.x);
-    p.y += dot(gr, p.xz) + 0.003 + 0.016 * r.w * r2.x;
+    p.y += 0.003 + 0.016 * r.w * r2.x;
+    // Laid on the slope by turning it: shearing would stretch the blade along the fall line.
+    let gl = gr * min(1.0, 1.1 / max(length(gr), 1e-3)); let up = normalize(vec3f(-gl.x, 1.0, -gl.y)); let ax = normalize(vec3f(1.0, gl.x, 0.0)); let az = cross(ax, up);
+    p = ax * p.x + up * p.y + az * p.z; n = ax * n.x + up * n.y + az * n.z;
     let rel = vec3f(c.x, c.y, c.z) + p - g.cam;
-    return VOut(view.vp * vec4f(rel, 1.0), normalize(n - vec3f(gr.x, 0.0, gr.y) * n.y), vec4f(u, v, 0.0, ys.y), (K_LITTER << 28u) | ii);
+    return VOut(view.vp * vec4f(rel, 1.0), normalize(n), vec4f(u, v, 0.0, ys.y), (K_LITTER << 28u) | ii);
 }
 @fragment fn fs_litter(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
     let c = cover[v.id & 0xfffffffu];

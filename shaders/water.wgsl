@@ -99,6 +99,24 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     // Under the alders the sun hardly reaches it.
     let shade = 1.0 - 0.85 * smoothstep(0.1, 0.7, map_at(p, 1u).z);
     c = mix(c, (g.sun_col * sun_vis * shade * sat(g.sun.y) / PI + g.sky_up * mix(0.35, 1.0, shade)) * 0.42, foam * 0.6);
+    // Leaves caught along the banks and turning in the slack water.
+    let here = ground_at(p); let shed = f32(here.leaf.z + here.leaf.w) / 255.0;
+    if (shed > 0.02 && fp < 0.05) {
+        let calm = smoothstep(1.3, 0.3, speed) * (0.10 + 0.75 * smoothstep(0.42, 0.10, depth0) + 0.5 * smoothstep(0.1, 0.5, noise2(p * 0.7, 631u)));
+        for (var i = 0; i < 2; i++) {
+            let q = p * 7.5 + f32(i) * 11.3; let b = floor(q);
+            for (var k = 0; k < 9; k++) {
+                let ci = vec2i(b) + vec2i(k % 3 - 1, k / 3 - 1); let r = u01x4(hash2(ci, 632u + u32(i))); if (r.w > shed * calm * 1.1) { continue; }
+                let r2 = u01x4(hash2(ci, 640u + u32(i))); let sp = select(here.leaf.x, here.leaf.y, r2.x * f32(here.leaf.z + here.leaf.w) > f32(here.leaf.z)); let form = W_LEAF[sp]; if (form.z == 6.0) { continue; }
+                let o = (q - vec2f(ci) - r.xy) / 7.5; let a = r.z * 6.2832 + 0.15 * sin(g.time * 0.4 + r.x * 6.0); let ax = vec2f(cos(a), sin(a)); let len = clamp(form.x, 0.045, 0.16) * (0.7 + 0.4 * r2.y);
+                let u = dot(o, vec2f(-ax.y, ax.x)) / len / (form.y * 0.45); let vv = dot(o, ax) / len + 0.5;
+                if (leaf_sdf(u32(form.z), u, vv, r2.x * 9.0) < 0.0) {
+                    let ve = veins(u, vv, fp / len); let alb = mix(W_GOLD[sp], W_RUST[sp], r2.z) * (0.55 + 0.45 * r2.w) * (1.0 + 0.5 * ve.x);
+                    c = alb * (g.sun_col * sun_vis * shade * sat(g.sun.y) / PI + g.sky_up * mix(0.30, 1.0, shade)) + refl * 0.04;
+                }
+            }
+        }
+    }
     // Fade in over the first centimetre so the waterline is not a hard cut.
     let edge = smoothstep(0.0, 0.03, thick * max(-vd.y, 0.15));
     let bare = textureSampleLevel(t_scene, s_lin, uv, 0.0).rgb;

@@ -5,7 +5,7 @@
 use crate::terrain::{HALF, Terrain};
 use crate::trees::{Form, Library, Variant, WoodVertex};
 use crate::util::*;
-use crate::ways::{Path, Way};
+use crate::ways::Path;
 use crate::world::{Maps, Tree, land};
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;

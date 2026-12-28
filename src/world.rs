@@ -649,7 +649,7 @@ fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
         let p = Vec2::new(rng.range(-HALF + 4.0, HALF - 4.0), rng.range(-HALF + 4.0, HALF - 4.0));
         let i = t.h.index(p);
         let yaw = rng.f() * TAU;
-        let kind = rng.f();
+        rng.f();
         let sd = rng.u32();
         if maps.canopy.d[i] < 0.35 || maps.path.d[i] < 1.2 || t.water_dist.d[i] < 1.5 || t.rock.d[i] > 0.4 {
             continue;
@@ -658,7 +658,6 @@ fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
             continue;
         }
         let y = t.height(p);
-        let dir = Vec2::new(cos(yaw), sin(yaw));
         // Trunks and stumps come out of the forest's history; here are the shed branches.
         {
             let l = rng.range(0.10, 0.62);

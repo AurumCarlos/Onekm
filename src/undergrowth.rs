@@ -331,7 +331,7 @@ impl Bed {
                 let a = t * PI * 0.5;
                 match shape {
                     0 | 1 => (cos(a), 0.62 * sin(a)),                           // bun, dome
-                    2 => (cos(a), 0.18 * sin(a) + 0.10 * smooth(0.6, 1.0, t)),  // flat with a boss
+                    2 => (cos(a), 0.34 * sin(a) + 0.07 * smooth(0.6, 1.0, t)),  // broad, with a boss
                     3 => (1.0 - t, 0.42 - 0.40 * pow(t, 0.6)),                  // funnel
                     _ => (pow(cos(a), 0.7), 1.25 * sin(a)),                     // bell
                 }
@@ -675,8 +675,13 @@ fn cocksfoot(b: &mut Bed, _: usize) {
         }
     }
 }
-fn wood_rush(b: &mut Bed, _: usize) {
-    b.tuft(24, 0.20, 0.0075, 1.8, 0.5, LEAF);
+fn wood_rush(b: &mut Bed, s: usize) {
+    // From a few blades to an old, sprawling clump with a dead heart.
+    let (n, h, up, bend) = [(9, 0.13, 1.2, 0.6), (18, 0.18, 1.0, 0.9), (30, 0.21, 0.7, 1.1), (22, 0.16, 0.45, 1.3)][s];
+    b.tuft(n, h, 0.0065, up, bend, LEAF);
+    if s > 1 {
+        b.tuft(12, h * 0.7, 0.0045, 0.35, 1.4, DRY);
+    }
 }
 fn arum(b: &mut Bed, _: usize) {
     // In October only the spike of berries is left.
@@ -1349,9 +1354,9 @@ pub const HERBS: &[Herb] = &[
     Herb { layer: TALL, light: [0.05, 0.7], moist: [0.2, 0.8], lime: 0.3, patch: 6.0, fill: 0.26, rate: 0.12, cols: [[0.080, 0.118, 0.026], [0.30, 0.24, 0.08], [0.2, 0.15, 0.1], [0.30, 0.23, 0.11]], turned: 0.15, ..h("False brome", Grass, false_brome) },
     Herb { light: [0.6, 1.0], moist: [0.0, 0.4], lime: 0.4, patch: 5.0, fill: 0.62, rate: 0.45, ground: 3, cols: [[0.080, 0.096, 0.042], [0.32, 0.25, 0.11], [0.2, 0.15, 0.1], [0.32, 0.25, 0.13]], turned: 0.30, ..h("Sheep's fescue", Grass, fescue) },
     Herb { layer: TALL, light: [0.6, 1.0], moist: [0.25, 0.8], patch: 8.0, fill: 0.26, rate: 0.08, ground: 3, edge: 0.4, cols: [[0.062, 0.100, 0.026], [0.30, 0.24, 0.09], [0.2, 0.15, 0.1], [0.33, 0.25, 0.13]], turned: 0.20, ..h("Cock's-foot", Grass, cocksfoot) },
-    Herb { light: [0.0, 0.6], moist: [0.3, 0.9], lime: -0.4, patch: 4.0, fill: 0.26, rate: 0.15, cols: [[0.050, 0.086, 0.022], [0.24, 0.18, 0.06], [0.2, 0.15, 0.1], [0.24, 0.17, 0.09]], turned: 0.08, ..h("Wood-rush", Grass, wood_rush) },
+    Herb { stages: 4, light: [0.0, 0.6], moist: [0.3, 0.9], lime: -0.4, patch: 4.0, fill: 0.34, rate: 0.085, cols: [[0.050, 0.086, 0.022], [0.24, 0.18, 0.06], [0.2, 0.15, 0.1], [0.24, 0.17, 0.09]], turned: 0.08, ..h("Wood-rush", Grass, wood_rush) },
     // Woodland herbs.
-    Herb { light: [0.0, 0.6], moist: [0.45, 1.0], patch: 6.0, fill: 0.12, rate: 0.025, cols: [[0.055, 0.090, 0.025], [0.2, 0.2, 0.05], [0.5, 0.1, 0.02], [0.60, 0.085, 0.015]], ..h("Lords-and-ladies", Herb, arum) },
+    Herb { light: [0.0, 0.6], moist: [0.45, 1.0], patch: 6.0, fill: 0.12, rate: 0.025, cols: [[0.055, 0.090, 0.025], [0.2, 0.2, 0.05], [0.38, 0.09, 0.02], [0.40, 0.060, 0.012]], ..h("Lords-and-ladies", Herb, arum) },
     Herb { light: [0.15, 0.9], moist: [0.2, 0.8], patch: 3.0, fill: 0.22, rate: 0.24, edge: 0.5, cols: [[0.052, 0.094, 0.022], [0.34, 0.075, 0.035], [0.7, 0.7, 0.65], [0.5, 0.05, 0.03]], turned: 0.22, ..h("Wild strawberry", Herb, strawberry) },
     Herb { light: [0.0, 0.7], moist: [0.25, 0.85], patch: 2.5, fill: 0.24, rate: 0.18, cols: [[0.046, 0.088, 0.022], [0.28, 0.22, 0.05], [0.3, 0.2, 0.5], [0.2, 0.15, 0.1]], turned: 0.15, ..h("Dog violet", Herb, violet) },
     Herb { light: [0.0, 0.4], moist: [0.5, 1.0], lime: -0.8, patch: 2.0, fill: 0.28, rate: 0.40, cols: [[0.075, 0.135, 0.026], [0.26, 0.23, 0.05], [0.7, 0.7, 0.65], [0.2, 0.15, 0.1]], turned: 0.05, ..h("Wood sorrel", Herb, sorrel) },
