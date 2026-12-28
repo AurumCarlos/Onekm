@@ -56,17 +56,24 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
                 d += amp * (0.35 - c); gr -= amp * sg * w.xyz * f;
                 f *= 2.05; amp *= 0.5;
             }
+            // Bedrock is boxy: push the sphere out toward a rounded cube.
+            var cube = vec3f(0.0);
+            if (p.p1 > 0.0) {
+                let q4 = a * a * a * a; let sum = q4.x * a.x * a.x + q4.y * a.y * a.y + q4.z * a.z * a.z;
+                d *= mix(1.0, pow(sum, -1.0 / 6.0), p.p1);
+                cube = normalize(q4 * a) * p.p1 * 1.4;
+            }
             // Cut by a few planes, like bedding and fractures.
             for (var i = 0u; i < 4u; i++) {
                 let r = u01x4(hash_u(p.seed + i * 7919u)) * 2.0 - 1.0;
                 let pn = normalize(r.xyz + vec3f(0.001));
-                let lim = 0.62 + 0.25 * abs(r.w);
+                let lim = 0.62 + 0.25 * abs(r.w) + 0.30 * p.p1;
                 let x = dot(a, pn) * d;
                 if (x > lim) { d *= mix(1.0, lim / x, 0.85); gr = gr * 0.35 - 0.6 * (pn - a * dot(a, pn)); }
             }
             *lp = a * h * d;
             let tg = gr - a * dot(gr, a);
-            *ln = normalize((a * d - tg) / (h / m));
+            *ln = normalize((a * d + cube * d - tg) / (h / m));
         }
         case 3u: {
             let t = a.y; let k = u32(p.p0);

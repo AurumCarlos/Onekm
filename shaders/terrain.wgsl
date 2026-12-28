@@ -36,11 +36,11 @@ struct VOut {
 // Surroundings of the kilometre, straight from the macro relief.
 @vertex fn vs_far(@builtin(vertex_index) vi: u32) -> VOut {
     let c = vec2f(f32(vi % 321u), f32(vi / 321u));
-    let p = (c - 160.0) * 8.0;
-    var y = macro_h(p);
-    let e = 8.0;
+    let p = vec2f(far_axis(c.x), far_axis(c.y));
+    var y = far_load(vec2i(c));
+    let e = max(8.0, 0.02 * max(abs(p.x), abs(p.y)));
     let gr = vec2f(macro_h(p + vec2f(e,0.0)) - macro_h(p - vec2f(e,0.0)), macro_h(p + vec2f(0.0,e)) - macro_h(p - vec2f(0.0,e))) / (2.0*e);
-    if (max(abs(p.x), abs(p.y)) < HALF_KM) { y -= 1.0; }
+    if (max(abs(p.x), abs(p.y)) < HALF_KM - 0.01) { y -= 1.5; }
     let rel = vec3f(p.x, y, p.y) - g.cam;
     return VOut(view.vp * vec4f(rel, 1.0), vec3f(-gr.x, 1.0, -gr.y), rel);
 }

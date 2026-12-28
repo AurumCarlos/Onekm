@@ -78,7 +78,7 @@ fn species_at(m: Ground, r: f32) -> u32 {
         case 2u: { // pebbles
             let bank = smoothstep(2.5, 0.0, m.water) * smoothstep(0.1, 0.6, m.alluv + 0.3);
             var q = max(max(0.75 * m.scree, 0.85 * smoothstep(0.25, 0.8, m.alluv)), bank * 0.8);
-            q = max(q, 0.10 + 0.25 * smoothstep(0.8, -0.2, m.path)) + 0.25 * smoothstep(0.1, 0.5, m.rock);
+            q = max(q, 0.10 + 0.25 * smoothstep(0.8, -0.2, m.path)) * (1.0 - 0.8 * smoothstep(0.2, 0.6, m.rock));
             if (m.use_ == 3u) { q = max(q, 0.16); }
             q *= 0.35 + 0.9 * smoothstep(-0.3, 0.5, noise2(p * 0.8, g.seed ^ 311u));
             if (r2.x > q) { return; }

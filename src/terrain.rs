@@ -15,6 +15,14 @@ pub const STEP: f32 = SIZE / (N - 1) as f32;
 const MACRO_N: usize = 400;
 const MACRO_STEP: f32 = 12.8;
 
+pub const FAR_N: usize = 321;
+/// Coordinate of column `i` of the surroundings grid.
+pub fn far_axis(i: usize) -> f32 {
+    let u = (i as f32 - 160.0) / 160.0;
+    let t = (u.abs() - 0.5).max(0.0);
+    u.signum() * (u.abs().min(0.5) * 1000.0 + 1600.0 * t + 38_000.0 * t * t)
+}
+
 #[derive(Clone)]
 pub struct Stream {
     pub pts: Vec<Vec2>,
@@ -27,6 +35,8 @@ pub struct Stream {
 pub struct Terrain {
     /// Macro relief in window coordinates: the 1 km square is centred on the origin.
     pub macro_h: Grid,
+    /// Surroundings out to 11 km on a grid that widens with distance (see `far_axis`).
+    pub far: Vec<f32>,
     pub h: Grid,
     /// 0..1 masks at the resolution of `h`.
     pub rock: Grid,
@@ -484,6 +494,20 @@ pub fn generate(seed: u64) -> Terrain {
         win.d[i] = mac.h.cubic(win.pos(i) + centre) - datum;
     }
     let macro_h = win;
+    // Outside its domain the macro relief is mirrored: still valleys, never an edge.
+    let ext = (MACRO_N - 1) as f32 * MACRO_STEP;
+    let fold = |x: f32| {
+        let m = x.rem_euclid(2.0 * ext);
+        if m > ext { 2.0 * ext - m } else { m }
+    };
+    let far = (0..FAR_N * FAR_N)
+        .map(|i| {
+            let p = Vec2::new(far_axis(i % FAR_N), far_axis(i / FAR_N)) + centre;
+            let d = (p - centre).length();
+            // Distant ridges climb a little, as they do around a valley.
+            mac.h.cubic(Vec2::new(fold(p.x), fold(p.y))) - datum + 130.0 * smooth(1500.0, 6000.0, d)
+        })
+        .collect();
 
     // Fine relief.
     let mut h = Grid::new(N, -HALF, STEP, 0.0);
@@ -624,6 +648,7 @@ pub fn generate(seed: u64) -> Terrain {
 
     let mut t = Terrain {
         macro_h,
+        far,
         rock,
         scree: h.like(0.0),
         alluvium: h.like(0.0),
@@ -696,6 +721,20 @@ impl Terrain {
             self.alluvium.d[i] = c;
             self.moisture.d[i] = d;
         }
+    }
+
+    /// Relief outside the square, as the shader interpolates it.
+    pub fn far_height(&self, p: Vec2) -> f32 {
+        let idx = |x: f32| {
+            let o = (x.abs() - 500.0).max(0.0);
+            let t = (-1600.0 + (1600.0f32 * 1600.0 + 4.0 * 38_000.0 * o).sqrt()) / 76_000.0;
+            160.0 + x.signum() * 160.0 * (x.abs().min(500.0) / 1000.0 + t)
+        };
+        let q = Vec2::new(idx(p.x), idx(p.y));
+        let f = q.floor();
+        let at = |x: f32, y: f32| self.far[(y.clamp(0.0, 320.0) * FAR_N as f32 + x.clamp(0.0, 320.0)) as usize];
+        let t = q - f;
+        lerp(lerp(at(f.x, f.y), at(f.x + 1.0, f.y), t.x), lerp(at(f.x, f.y + 1.0), at(f.x + 1.0, f.y + 1.0), t.x), t.y)
     }
 
     pub fn height(&self, p: Vec2) -> f32 {

@@ -62,8 +62,8 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     let scale = dist * zw; // reverse infinite depth: distance along this ray = scale / z
     let thick = clamp(scale / max(zs, 1e-6) - dist, 0.0, 12.0);
     var under = textureSampleLevel(t_scene, s_lin, ruv, 0.0).rgb;
-    under *= exp(-thick * vec3f(1.05, 0.42, 0.50) * 1.1) * 0.92;
-    let inscatter = (g.sky_up * 0.6 + g.sun_col * 0.10 * sat(g.sun.y + 0.1)) * vec3f(0.020, 0.052, 0.042);
+    under *= exp(-thick * vec3f(0.95, 0.46, 0.60) * 1.0) * 0.92;
+    let inscatter = (g.sky_up * 0.6 + g.sun_col * 0.10 * sat(g.sun.y + 0.1)) * vec3f(0.014, 0.027, 0.022);
     under += inscatter * (1.0 - exp(-thick * 1.3));
     // Reflection: march the depth buffer, fall back to the sky.
     let rd = reflect(vd, n); var refl = sky_full(normalize(vec3f(rd.x, max(rd.y, 0.01), rd.z)), 3u);

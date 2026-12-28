@@ -161,12 +161,20 @@ fn terrain_h_fast(p: vec2f) -> f32 {
     let q = (p + HALF_KM) / TEXEL; let f = floor(q); let t = q - f; let c = vec2i(f);
     return mix(mix(load_h(c), load_h(c+vec2i(1,0)), t.x), mix(load_h(c+vec2i(0,1)), load_h(c+vec2i(1,1)), t.x), t.y);
 }
+// The surroundings grid widens with distance; same mapping as `far_axis`.
+fn far_axis(i: f32) -> f32 {
+    let u = (i - 160.0) / 160.0; let t = max(abs(u) - 0.5, 0.0);
+    return sign(u) * (min(abs(u), 0.5) * 1000.0 + 1600.0 * t + 38000.0 * t * t);
+}
+fn far_index(x: f32) -> f32 {
+    let a = abs(x); let o = max(a - 500.0, 0.0);
+    let t = (-1600.0 + sqrt(1600.0 * 1600.0 + 4.0 * 38000.0 * o)) / 76000.0;
+    return 160.0 + sign(x) * 160.0 * (min(a, 500.0) / 1000.0 + t);
+}
+fn far_load(c: vec2i) -> f32 { return textureLoad(t_macro, clamp(c, vec2i(0), vec2i(320)), 0).x; }
 fn macro_h(p: vec2f) -> f32 {
-    let q = p / 8.0 + 160.0; let f = floor(q); let t = q - f; let c = vec2i(f);
-    let m = vec2i(320);
-    let a = textureLoad(t_macro, clamp(c, vec2i(0), m), 0).x; let b = textureLoad(t_macro, clamp(c+vec2i(1,0), vec2i(0), m), 0).x;
-    let d = textureLoad(t_macro, clamp(c+vec2i(0,1), vec2i(0), m), 0).x; let e = textureLoad(t_macro, clamp(c+vec2i(1,1), vec2i(0), m), 0).x;
-    return mix(mix(a,b,t.x), mix(d,e,t.x), t.y);
+    let q = vec2f(far_index(p.x), far_index(p.y)); let f = floor(q); let t = q - f; let c = vec2i(f);
+    return mix(mix(far_load(c), far_load(c+vec2i(1,0)), t.x), mix(far_load(c+vec2i(0,1)), far_load(c+vec2i(1,1)), t.x), t.y);
 }
 
 // What the ground is made of at a point. Weights are blended with noise so that the

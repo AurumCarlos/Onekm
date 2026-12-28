@@ -23,7 +23,7 @@ fn cloud_shadow(p: vec3f) -> f32 {
     return 1.0 - 0.80 * smoothstep(0.02, 0.38, cloud_density(q, 3u));
 }
 fn sky_full(d: vec3f, oct: u32) -> vec3f {
-    var c = sky_clear(d);
+    var c = sky_clear(vec3f(d.x, max(d.y, 0.004), d.z));
     let mu = dot(d, g.sun);
     if (d.y > 0.0 && g.night > 0.01) {
         let q = d * 210.0; let i = vec3i(floor(q)); let h = hash3(i, 9u);
@@ -56,7 +56,7 @@ fn sun_disc(d: vec3f) -> vec3f {
 fn apply_fog(c: vec3f, rel: vec3f) -> vec3f {
     let d = length(rel); let v = rel / max(d, 0.001);
     let y0 = g.cam.y; let y1 = g.cam.y + rel.y;
-    let base = 0.00016 + 0.0010 * g.wet;
+    let base = 0.000055 + 0.0009 * g.wet;
     let H = 26.0; let dy = y1 - y0;
     let e0 = exp(-max(y0, -5.0) / H); let e1 = exp(-max(y1, -5.0) / H);
     let low = select((e0 - e1) * H / dy, e0, abs(dy) < 0.5);
@@ -65,6 +65,6 @@ fn apply_fog(c: vec3f, rel: vec3f) -> vec3f {
     let mu = sat(dot(v, g.sun));
     let hz = sky_clear(normalize(vec3f(v.x, 0.06, v.z)));
     let col = mix(hz, g.sky_side, 0.4) + g.sun_col * 0.05 * pow(mu, 7.0);
-    let blue = 1.0 - exp(-d * vec3f(0.00004, 0.00008, 0.00016));
+    let blue = 1.0 - exp(-d * vec3f(0.000022, 0.000048, 0.000105));
     return mix(c * (1.0 - blue), col, k) + hz * blue * (1.0 - k);
 }

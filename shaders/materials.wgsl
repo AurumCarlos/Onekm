@@ -59,11 +59,11 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
     if (lv > 0.0 && k < 0.95) {
         let c = cells(pl * 23.0 + 0.5 * vec2f(noise2(pl * 90.0, 3u), noise2(pl * 90.0, 4u)), 401u, 1.0);
         let h = u01x4(c.h);
-        let patch_ = smoothstep(-0.05, 0.35, noise2(pl * 1.6, 77u) + 0.25 * noise2(pl * 6.0, 78u));
+        let patch_ = smoothstep(0.05, 0.45, noise2(pl * 1.6, 77u) + 0.25 * noise2(pl * 6.0, 78u));
         let r = 0.18 + 0.42 * h.x;
-        let on = (1.0 - smoothstep(r * 0.86, r, c.d1)) * step(h.y, 0.62) * patch_ * lv * expo;
+        let on = (1.0 - smoothstep(r * 0.86, r, c.d1)) * step(h.y, 0.40) * patch_ * lv * expo;
         var col = vec3f(0.42, 0.45, 0.36);
-        if (h.z > 0.60) { col = vec3f(0.50, 0.33, 0.06); } else if (h.z > 0.40) { col = vec3f(0.55, 0.55, 0.50); } else if (h.z < 0.12) { col = vec3f(0.05, 0.05, 0.045); }
+        if (h.z > 0.86) { col = vec3f(0.42, 0.29, 0.07); } else if (h.z > 0.45) { col = vec3f(0.47, 0.47, 0.42); } else if (h.z < 0.12) { col = vec3f(0.05, 0.05, 0.045); }
         let rim = smoothstep(r * 0.55, r * 0.95, c.d1);
         col *= 0.75 + 0.45 * rim + 0.25 * noise2(pl * 420.0, 5u) * vis(420.0, fp);
         (*s).alb = mix((*s).alb, col, on * 0.85); (*s).rough = mix((*s).rough, 0.95, on);
@@ -71,7 +71,7 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
     if (k > 0.0) {
         let f = fbm3(p, 190.0, 0.0016, 3u, fp, 73u);
         let tuft = fbm3(p, 34.0, 0.006, 3u, fp, 74u);
-        let c = mix(vec3f(0.045, 0.070, 0.012), vec3f(0.13, 0.17, 0.025), sat(0.5 + 90.0 * tuft.w + 200.0 * f.w));
+        let c = mix(vec3f(0.030, 0.045, 0.010), vec3f(0.095, 0.120, 0.024), sat(0.5 + 90.0 * tuft.w + 200.0 * f.w));
         (*s).alb = mix((*s).alb, c, k); (*s).rough = mix((*s).rough, 1.0, k); (*s).spec = mix((*s).spec, 0.02, k);
         (*s).n = normalize(mix((*s).n, bump(ng, tuft.xyz * 1.2 + f.xyz), k));
         (*s).occ *= mix(1.0, 0.75 + 0.25 * sat(0.5 + 120.0 * tuft.w), k);
@@ -94,30 +94,65 @@ fn mat_stone(p: vec3f, n: vec3f, seed: u32, base: vec3f, fp: f32) -> Surf {
     }
     // Hairline cracks where two noises cross zero.
     let cr = noise3d(o * 5.5 + 0.35 * noise3d(o * 21.0, 57u).xyz * 0.1, 56u);
-    let crack = (1.0 - smoothstep(0.0, 0.014 + fp * 6.0, abs(cr.w))) * smoothstep(0.1, 0.5, big.w + 0.3) * vis(60.0, fp);
+    let crack = (1.0 - smoothstep(0.0, 0.0011 + fp, abs(cr.w) / (length(cr.xyz) * 5.5 + 0.4))) * smoothstep(0.1, 0.5, big.w + 0.3) * vis(60.0, fp);
     c *= 1.0 - 0.6 * crack;
     return Surf(c, 0.86 - 0.1 * r.z, bump(n, mid.xyz + fine.xyz), 0.0, vec3f(0.0), 0.0, 1.0 - 0.5 * crack, 0.035);
 }
 
+// Octaves folded at zero: creases and facets instead of rolling bumps.
+fn crease3(p: vec3f, f0: f32, amp0: f32, oct: u32, fp: f32, s: u32) -> vec4f {
+    var r = vec4f(0.0); var f = f0; var a = amp0;
+    for (var i = 0u; i < oct; i++) {
+        let w = vis(f, fp); if (w <= 0.0) { break; }
+        let n = noise3d(p * f + f32(i) * 5.1, s + i * 31u); let k = select(-1.0, 1.0, n.w > 0.0);
+        r += w * a * vec4f(-k * n.xyz * f, 0.35 - abs(n.w));
+        f *= 2.03; a *= 0.48;
+    }
+    return r;
+}
+// Broken faces: every 3D cell tilts its own way. Returns tilt and distance to the edge.
+fn facets(p: vec3f, s: u32) -> vec4f {
+    let i = vec3i(floor(p - 0.5)); let f = p - vec3f(i);
+    var d1 = 9.0; var d2 = 9.0; var id = 0u; var c1 = vec3f(0.0); var c2 = vec3f(0.0);
+    for (var k = 0; k < 8; k++) {
+        let o = vec3i(k & 1, (k >> 1u) & 1, k >> 2u); let h = hash3(i + o, s); let r = u01x4(h).xyz;
+        let q = vec3f(o) + 0.12 + 0.76 * r - f; let d = dot(q, q);
+        if (d < d1) { d2 = d1; c2 = c1; d1 = d; c1 = q; id = h; } else if (d < d2) { d2 = d; c2 = q; }
+    }
+    let edge = (d2 - d1) / (2.0 * max(length(c2 - c1), 0.05));
+    return vec4f(u01x4(hash_u(id)).xyz * 2.0 - 1.0, edge);
+}
 // Living rock: beds, joints and weathering stains.
 fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
     let fold = 6.0 * noise2(p.xz / 90.0, 61u) + 0.10 * p.x + 0.06 * p.z;
-    let warp = fbm3(p, 0.35, 0.8, 3u, fp, 62u);
-    let z = p.y + fold + 0.35 * warp.w;
-    let bed = noise2(vec2f(z * 1.15, 3.0), 63u); let lam = noise2(vec2f(z * 7.0, 9.0), 64u) * vis(7.0, fp);
-    var c = mix(vec3f(0.30, 0.27, 0.225), vec3f(0.39, 0.345, 0.27), sat(0.5 + 0.9 * bed));
-    c = mix(c, vec3f(0.23, 0.225, 0.21), smoothstep(0.1, 0.6, lam) * 0.6);
-    let mid = fbm3(vec3f(p.x, p.y * 2.2, p.z), 1.6, 0.085, 7u, fp, 65u);
-    let fine = fbm3(p, 210.0, 0.0011, 3u, fp, 66u);
-    c *= 1.0 + 3.0 * mid.w;
-    // Joints: a tall set of cells seen from the side.
-    let j = noise3d(vec3f(p.x * 0.8, p.y * 0.22, p.z * 0.8) + 0.25 * warp.xyz, 67u);
-    let joint = (1.0 - smoothstep(0.0, 0.03 + fp, abs(j.w))) * vis(1.5, fp);
-    c *= 1.0 - 0.55 * joint;
+    let warp = noise3d(p * 0.7, 62u);
+    let z = p.y + fold + 0.10 * warp.w;
+    let bed = noise2(vec2f(z * 1.15, 3.0), 63u);
+    let lam = noise2(vec2f(z * 9.0, 9.0), 64u) * vis(9.0, fp);
+    var c = mix(vec3f(0.250, 0.232, 0.200), vec3f(0.345, 0.312, 0.255), sat(0.5 + 0.9 * bed));
+    c = mix(c, vec3f(0.195, 0.190, 0.180), smoothstep(0.1, 0.6, lam) * 0.55);
+    // Facets are flattened along the bedding.
+    let q = vec3f(p.x, z * 1.9, p.z);
+    let mid = crease3(q, 1.3, 0.13, 7u, fp, 65u);
+    let grit = fbm3(p, 90.0, 0.0022, 4u, fp, 66u);
+    c *= 1.0 + 1.5 * mid.w + 40.0 * grit.w;
+    // Fractured faces on three scales. Widths are in metres, not in noise units.
+    var crack = 0.0; var tilt = vec3f(0.0);
+    for (var i = 0; i < 3; i++) {
+        let sz = array<f32, 3>(0.62, 0.17, 0.045)[i]; let v = vis(1.0 / sz, fp); if (v <= 0.0) { break; }
+        let k = facets(vec3f(p.x, z * 1.6, p.z) / sz + warp.xyz * 0.22 * f32(i == 0), 67u + u32(i));
+        tilt += k.xyz * array<f32, 3>(0.42, 0.34, 0.20)[i] * v;
+        let e = k.w * sz; let w = array<f32, 3>(0.0040, 0.0016, 0.0007)[i];
+        let on = smoothstep(0.10, 0.45, noise3d(p / sz * 0.45, 69u + u32(i)).w) * 0.8;
+        crack = max(crack, on * (1.0 - smoothstep(w * 0.4, w + fp, e)) * min(1.0, w / (fp + w * 0.5)) * v);
+        c *= 1.0 + 0.16 * k.x * v;
+    }
+    c *= 1.0 - 0.72 * crack;
     let streak = smoothstep(0.1, 0.7, noise2(vec2f(p.x + p.z, p.y * 0.06) * 1.7, 68u)) * (1.0 - sat(n.y));
     c = mix(c, c * vec3f(0.42, 0.40, 0.38), streak * (0.35 + 0.5 * moist));
-    let lamg = vec3f(0.0, noise2(vec2f(z * 7.0 + 0.1, 9.0), 64u) * 0.0 + lam * 0.35, 0.0);
-    return Surf(c, 0.88, bump(n, mid.xyz * vec3f(1.0, 2.2, 1.0) * 0.85 + fine.xyz + lamg), 0.0, vec3f(0.0), 0.0, 1.0 - 0.6 * joint, 0.035);
+    // Crystals catch the light up close.
+    let gv = vis(700.0, fp); if (gv > 0.0) { let k = noise3d(p * 760.0, 70u).w; c *= 1.0 + gv * 0.35 * k; }
+    return Surf(c, 0.86, bump(n, mid.xyz * vec3f(1.0, 1.9, 1.0) * 1.05 + grit.xyz * 1.3 + tilt + vec3f(0.0, lam * 0.22, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.6 * crack + min((mid.w - 0.02) * 6.0, 0.0)), 0.035);
 }
 
 // Wood grain in local coordinates, fibres along y.
@@ -140,7 +175,7 @@ fn mat_wood(lp: vec3f, n: vec3f, q: vec4f, axis: u32, seed: u32, base: vec3f, ol
     c *= 1.0 + 0.22 * fib.w * fv + 0.20 * fib2.w * fv2 + 0.18 * bend.w;
     // Drying cracks open along the grain.
     let ck = noise3d(vec3f(p.x * 26.0, p.y * 0.9, p.z * 26.0) + r.yzx * 31.0, 85u);
-    let crack = (1.0 - smoothstep(0.0, 0.045 + fp * 30.0, abs(ck.w))) * smoothstep(0.0, 0.5, bend.w + 0.25) * old * vis(60.0, fp);
+    let crack = (1.0 - smoothstep(0.0, 0.0010 + fp, abs(ck.w) / (length(ck.xz) * 26.0 + 2.0))) * smoothstep(0.0, 0.5, bend.w + 0.25) * old * vis(60.0, fp);
     c *= 1.0 - 0.75 * crack;
     // Knots.
     let kc = cells(vec2f(p.y * 1.7, atan2(p.z - pith.y, p.x - pith.x) * 0.8) + r.xy * 40.0, seed & 0xffffu, 0.9);

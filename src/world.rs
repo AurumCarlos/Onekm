@@ -162,6 +162,7 @@ impl World {
         let _ = (&mut terrain, &mut lamps, &mut reserved);
         lap("village");
         let trees = plant(seed, &terrain, &mut maps, &reserved, lib);
+        let trees = plant_outside(seed, &terrain, trees);
         lap("trees");
         scatter_rocks(seed, &terrain, &maps, &mut parts);
         dead_wood(seed, &terrain, &maps, &mut parts);
@@ -295,6 +296,45 @@ fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib:
     out
 }
 
+/// Woods go on past the edge of the square, on the mask the far shader paints with.
+fn plant_outside(seed: u64, t: &Terrain, mut trees: Vec<Tree>) -> Vec<Tree> {
+    let out = HALF + 260.0;
+    let cell = 5.2;
+    let m = (2.0 * out / cell) as i32;
+    for k in 0..m * m {
+        let h = hash2(mix64(seed) as u32 ^ 0x0f5, k % m, k / m);
+        let r = u01x4(h);
+        let p = Vec2::new((k % m) as f32 + r[0], (k / m) as f32 + r[1]) * cell - out;
+        if p.abs().max_element() < HALF + 1.0 {
+            continue;
+        }
+        let e = 6.0;
+        let g = Vec2::new(t.far_height(p + Vec2::X * e) - t.far_height(p - Vec2::X * e), t.far_height(p + Vec2::Y * e) - t.far_height(p - Vec2::Y * e)) / (2.0 * e);
+        let sl = 1.0 - 1.0 / (1.0 + g.length_squared()).sqrt();
+        let n = shader_noise(p * 0.011, 5) + 0.5 * shader_noise(p * 0.03, 6);
+        if smooth(-0.25, 0.15, n + 1.6 * sl) < 0.25 + 0.6 * r[2] || sl > 0.24 {
+            continue;
+        }
+        let r2 = u01x4(mix64(h as u64) as u32);
+        let sp = if r2[0] < 0.55 { 6 } else if r2[0] < 0.85 { 0 } else { 1 };
+        trees.push(Tree { pos: Vec3::new(p.x, t.far_height(p) - 0.4, p.y), scale: 0.6 + 0.5 * r2[1], yaw: r2[2] * 6.28, seed: h, variant: (sp * VARIANTS + (h % VARIANTS as u32) as usize) as u32 });
+    }
+    trees
+}
+
+/// Port of `noise2` from common.wgsl.
+fn shader_noise(p: Vec2, s: u32) -> f32 {
+    let i = p.floor();
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let g = |ox: f32, oy: f32| {
+        let h = hash2(s, (i.x + ox) as i32, (i.y + oy) as i32);
+        let v = Vec2::new((h & 0xffff) as f32, (h >> 16) as f32) / 65536.0 * 2.0 - 1.0;
+        (v * 1.2).dot(f - Vec2::new(ox, oy))
+    };
+    lerp(lerp(g(0.0, 0.0), g(1.0, 0.0), u.x), lerp(g(0.0, 1.0), g(1.0, 1.0), u.x), u.y) * 1.3
+}
+
 pub fn u01x4(h: u32) -> [f32; 4] {
     h.to_le_bytes().map(|b| b as f32 / 255.0)
 }
@@ -344,8 +384,19 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
             let trunk = t.water_level.d[i] > -900.0;
             let (q, size, round) = if scree > 0.15 {
                 (0.42 * scree * (0.3 + clump), 0.10 + 0.55 * small * small + 0.14 * small, 1.0)
-            } else if rock > 0.3 {
-                (0.16 * rock * clump, 0.18 + 1.1 * small, 1.1)
+            } else if rock > 0.25 {
+                // Bedrock blocks: they follow the bedding and stay embedded in the slope.
+                let half = Vec3::new(0.55 + 1.5 * small, 0.30 + 0.55 * r2[1] * r2[1], 0.5 + 1.1 * r2[2] * small + 0.25 * r2[2]);
+                if r[2] > 0.80 * smooth(0.25, 0.7, rock) {
+                    return None;
+                }
+                let g = t.h.gradient(p);
+                let out_ = Vec3::new(-g.x, 0.0, -g.y).normalize_or(Vec3::X);
+                let bed = Quat::from_rotation_arc(Vec3::Y, Vec3::new(-0.10, 1.0, -0.06).normalize());
+                let yaw = (-out_.z).atan2(out_.x) + (r2[3] - 0.5) * 0.7;
+                let rot = bed * Quat::from_rotation_y(yaw) * Quat::from_rotation_z((r[3] - 0.5) * 0.16);
+                let c = Vec3::new(p.x, t.height(p) - half.y * 0.25, p.y) - out_ * half.x * (0.35 + 0.3 * r2[1]);
+                return Some(Part::new(shape::ROCK, mat::ROCK, c, rot, half, h).p(0.55, 1.0));
             } else if trunk && wd < 2.5 && wd > -5.0 {
                 (0.16 * (0.2 + clump * clump), 0.10 + 0.52 * small * small, 0.55)
             } else if al > 0.4 {
@@ -443,11 +494,21 @@ fn find_places(t: &Terrain, maps: &Maps, trees: &[Tree], out: &mut std::collecti
         }
         t.h.pos(b.1)
     };
+    // Columns 8 m wide keep the neighbour search short.
+    let bin = |x: f32| (((x + HALF) / 8.0) as usize).min(125);
+    let mut bins: Vec<Vec<Vec3>> = vec![vec![]; 126];
+    for t in trees {
+        bins[bin(t.pos.x)].push(t.pos);
+    }
     let forest = best(&|i| {
         let p = t.h.pos(i);
         if maps.canopy.d[i] < 0.6 || t.h.slope(p) > 0.35 { return -9.0; }
-        let near = trees.iter().filter(|q| Vec2::new(q.pos.x, q.pos.z).distance_squared(p) < 144.0).count() as f32;
-        let touch = trees.iter().any(|q| Vec2::new(q.pos.x, q.pos.z).distance_squared(p) < 2.2);
+        let (mut near, mut touch) = (0.0f32, false);
+        for q in bins.iter().skip(bin(p.x - 12.0)).take(4).flatten() {
+            let d = Vec2::new(q.x, q.z).distance_squared(p);
+            near += (d < 144.0) as u8 as f32;
+            touch |= d < 2.2;
+        }
         near.min(14.0) - if touch { 20.0 } else { 0.0 }
     });
     let g = t.h.gradient(forest).normalize_or(Vec2::X).perp();

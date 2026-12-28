@@ -149,6 +149,9 @@ pub fn compute(sun: Vec3, moon: bool, wet: f32) -> Sky {
     let floor = Vec3::new(0.0016, 0.0021, 0.0032);
     up += floor;
     side += floor * 0.8;
-    let ground = (sun_col * sun.y.max(0.0) * 0.30 + up * 0.55) * Vec3::new(0.105, 0.110, 0.055) * 1.6;
+    let ground = (sun_col * sun.y.max(0.0) * 0.30 + up * 0.55) * Vec3::new(0.108, 0.106, 0.092);
+    // Clouds and neighbouring slopes wash out part of the blue.
+    let wash = |c: Vec3, k: f32| c.lerp(Vec3::splat(c.dot(Vec3::new(0.25, 0.60, 0.15))), k);
+    let (up, side) = (wash(up, 0.60), wash(side, 0.50));
     Sky { lut, sun: sun_col, up, side, ground }
 }

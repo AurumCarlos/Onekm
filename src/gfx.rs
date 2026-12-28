@@ -2,7 +2,7 @@
 
 use crate::atmosphere;
 use crate::shapes::{self, LODS, PLANTS, SHAPES};
-use crate::terrain::{HALF, N};
+use crate::terrain::{FAR_N, HALF, N, far_axis};
 use crate::trees::{Library, WoodVertex};
 use crate::util::*;
 use crate::world::{INDOOR_N, World, log};
@@ -248,7 +248,7 @@ struct Pipes {
     s_blade: wgpu::RenderPipeline,
     s_plant: wgpu::RenderPipeline,
     ao: wgpu::RenderPipeline,
-    resolve: wgpu::RenderPipeline,
+    resolve: [wgpu::RenderPipeline; 3],
     water: wgpu::RenderPipeline,
     taa: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
@@ -410,7 +410,7 @@ pub struct Renderer {
 
 const TEXT_W: u32 = 360;
 const TEXT_H: u32 = 9;
-const PASSES: u32 = 24;
+const PASSES: u32 = 32;
 
 fn shader(device: &wgpu::Device, name: &'static str, files: &[&str]) -> wgpu::ShaderModule {
     // Shaders are compiled in. ONEKM_SHADERS points at a folder to iterate without rebuilding.
@@ -503,7 +503,7 @@ impl Renderer {
         let map_b = tex("map b", nn, nn, F::Rgba8Unorm, bytemuck::cast_slice(&b), 4);
         let map_c = tex("parcels", nn, nn, F::Rgba8Uint, bytemuck::cast_slice(&c), 4);
         let water = tex("water", nn, nn, F::R32Float, bytemuck::cast_slice(&t.water_level.d), 4);
-        let mac = tex("macro", t.macro_h.n as u32, t.macro_h.n as u32, F::R32Float, bytemuck::cast_slice(&t.macro_h.d), 4);
+        let mac = tex("far relief", FAR_N as u32, FAR_N as u32, F::R32Float, bytemuck::cast_slice(&t.far), 4);
         let ind: Vec<u32> = w.maps.indoor.iter().map(|v| shapes::half2(v[0], v[1])).collect();
         let indoor = tex("indoor", INDOOR_N as u32, INDOOR_N as u32, F::Rg16Float, bytemuck::cast_slice(&ind), 4);
 
@@ -656,8 +656,8 @@ impl Renderer {
         let mut fi: Vec<u32> = vec![];
         for y in 0..320u32 {
             for x in 0..320u32 {
-                let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * 8.0 - 1280.0;
-                if p.abs().max_element() < HALF - 9.0 {
+                let far = |i: u32| far_axis(i as usize).abs().max(far_axis(i as usize + 1).abs());
+                if far(x).max(far(y)) < HALF - 1.0 {
                     continue;
                 }
                 let k = y * 321 + x;
@@ -838,7 +838,7 @@ impl Renderer {
             let thin = 0.10 / (pix * t.scale);
             let cut = v.cuts.iter().position(|c| c.0 <= thin).unwrap_or(v.cuts.len() - 1);
             let near = tall > 1400.0 && ortho == 0.0;
-            let grow = pow(full / keep, 0.46);
+            let grow = pow(full / keep, 0.50);
             let key = t.variant << 12 | step.min(63) << 5 | (cut as u32) << 1 | near as u32;
             let _ = batch;
             keyed.push((key, GpuTree { pos: t.pos.to_array(), scale: t.scale, yaw: t.yaw, seed: t.seed, variant: v.first_leaf, lod: keep, grow, species: v.species as f32, pad: [0.0; 2] }));
@@ -1208,8 +1208,8 @@ impl Renderer {
             r.set_index_buffer(self.far_i.slice(..), wgpu::IndexFormat::Uint32);
             r.draw_indexed(0..self.far_n, 0, 0..1);
         }
-        let full = |enc: &mut wgpu::CommandEncoder, names: &mut Vec<&'static str>, name: &'static str, pipe: &wgpu::RenderPipeline, b1: &wgpu::BindGroup, dst: &wgpu::TextureView, scissor: Option<(u32, u32)>| {
-            let ts = if scissor.is_some_and(|s| s.0 > 0) { None } else { stamp(names, name) };
+        let full = |enc: &mut wgpu::CommandEncoder, names: &mut Vec<&'static str>, name: &'static str, pipe: &[&wgpu::RenderPipeline], b1: &wgpu::BindGroup, dst: &wgpu::TextureView, scissor: Option<(u32, u32)>| {
+            let ts = stamp(names, name);
             let load = if scissor.is_some_and(|s| s.0 > 0) { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
             let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(name),
@@ -1217,15 +1217,18 @@ impl Renderer {
                 timestamp_writes: ts.map(|(q, a, b)| wgpu::RenderPassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(a), end_of_pass_write_index: Some(b) }),
                 ..Default::default()
             });
-            r.set_pipeline(pipe);
             r.set_bind_group(0, &self.b0, &[]);
             r.set_bind_group(1, b1, &[]);
             if let Some((y, h)) = scissor {
                 r.set_scissor_rect(0, y, size.x, h);
             }
-            r.draw(0..3, 0..1);
+            for p in pipe {
+                r.set_pipeline(p);
+                r.draw(0..3, 0..1);
+            }
         };
-        full(&mut enc, &mut names, "ambient occlusion", &p.ao, &t.b_ao, &t.ao, None);
+        let res: Vec<&wgpu::RenderPipeline> = p.resolve.iter().collect();
+        full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, None);
         if self.still {
             // Slow GPUs reset long submissions, so stills shade in bands.
             self.queue.submit([enc.finish()]);
@@ -1233,12 +1236,12 @@ impl Renderer {
             for b in 0..bands {
                 enc = dev.create_command_encoder(&Default::default());
                 let (y0, y1) = (size.y * b / bands, size.y * (b + 1) / bands);
-                full(&mut enc, &mut names, "materials and light", &p.resolve, &t.b_resolve, &t.hdr, Some((y0, y1 - y0)));
+                full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, Some((y0, y1 - y0)));
                 self.queue.submit([enc.finish()]);
             }
             enc = dev.create_command_encoder(&Default::default());
         } else {
-            full(&mut enc, &mut names, "materials and light", &p.resolve, &t.b_resolve, &t.hdr, None);
+            full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, None);
         }
         if nwet > 0 {
             enc.copy_texture_to_texture(t.hdr_t.as_image_copy(), t.copy_t.as_image_copy(), wgpu::Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 });
@@ -1270,11 +1273,11 @@ impl Renderer {
             c.dispatch_workgroups(1, 1, 1);
         }
         let i = (self.frame & 1) as usize;
-        full(&mut enc, &mut names, "temporal", &p.taa, &t.b_taa[i], &t.hist[i], None);
-        full(&mut enc, &mut names, "glow", &p.down, &t.b_down[i], &t.glow[0], None);
-        full(&mut enc, &mut names, "glow", &p.blur_h, &t.b_blur[0], &t.glow[1], None);
-        full(&mut enc, &mut names, "glow", &p.blur_v, &t.b_blur[1], &t.glow[0], None);
-        full(&mut enc, &mut names, "tone mapping", &p.fin, &t.b_final[i], out, None);
+        full(&mut enc, &mut names, "temporal", &[&p.taa], &t.b_taa[i], &t.hist[i], None);
+        full(&mut enc, &mut names, "glow", &[&p.down], &t.b_down[i], &t.glow[0], None);
+        full(&mut enc, &mut names, "glow", &[&p.blur_h], &t.b_blur[0], &t.glow[1], None);
+        full(&mut enc, &mut names, "glow", &[&p.blur_v], &t.b_blur[1], &t.glow[0], None);
+        full(&mut enc, &mut names, "tone mapping", &[&p.fin], &t.b_final[i], out, None);
         if self.profile && let Some((q, a, b)) = &self.queries {
             let n = names.len() as u32 * 2;
             enc.resolve_query_set(q, 0..n, a, 0);
@@ -1299,7 +1302,17 @@ impl Renderer {
         let out = {
             let Ok(d) = b.slice(..n).get_mapped_range() else { return vec![] };
             let t: Vec<u64> = bytemuck::pod_collect_to_vec(&d[..]);
-            self.names.iter().enumerate().map(|(i, name)| PassTime { name, ms: t[i * 2 + 1].saturating_sub(t[i * 2]) as f32 * period * 1e-6 }).collect()
+            {
+                let mut v: Vec<PassTime> = vec![];
+                for (i, name) in self.names.iter().enumerate() {
+                    let ms = t[i * 2 + 1].saturating_sub(t[i * 2]) as f32 * period * 1e-6;
+                    match v.iter_mut().find(|p| p.name == *name) {
+                        Some(p) => p.ms += ms,
+                        None => v.push(PassTime { name, ms }),
+                    }
+                }
+                v
+            }
         };
         b.unmap();
         out
@@ -1315,8 +1328,8 @@ fn rings(q: &Quality) -> Vec<RingU> {
         let width = if layer == 0 { width * q.cover_step.sqrt() } else { width };
         v.push(RingU { cell, r_in, r_out, layer, n, width, bucket, salt, planes: [[0.0; 4]; 6], pad: [0.0; 32] });
     };
-    add(0, 0, 0.021, 0.0, 4.5, 0.0036, 11);
-    add(0, 0, 0.046, 4.5, 13.0, 0.0065, 12);
+    add(0, 0, 0.018, 0.0, 4.0, 0.0027, 11);
+    add(0, 0, 0.041, 4.0, 13.0, 0.0056, 12);
     add(0, 1, 0.105, 13.0, 42.0, 0.014, 13);
     add(0, 1, 0.27, 42.0, 135.0, 0.036, 14);
     add(1, 2, 0.042, 0.0, 7.0, 1.0, 21);
@@ -1383,19 +1396,25 @@ impl Pipes {
             stencil: Default::default(),
             bias: Default::default(),
         };
-        let sh = |n, f: &[&str]| shader(d, n, f);
-        // Shader modules and pipelines compile in parallel; there are a couple of dozen.
-        let m_terrain = sh("terrain", &["common", "view", "gout", "terrain"]);
-        let m_parts = sh("parts", &["common", "view", "gout", "cover", "parts"]);
-        let m_trees = sh("trees", &["common", "view", "gout", "leafshape", "trees"]);
-        let m_plants = sh("plants", &["common", "view", "gout", "cover", "leafshape", "plants"]);
-        let m_ao = sh("ao", &["common", "ao"]);
-        let m_resolve = sh("resolve", &["common", "cover", "groundcover", "sky", "materials", "resolve"]);
-        let m_water = sh("water", &["common", "view", "sky", "materials", "water"]);
-        let m_post = sh("post", &["common", "post"]);
-        let m_cull = sh("cull", &["common", "view", "cull"]);
-        let m_scatter = sh("scatter", &["common", "cover", "groundcover", "scatter"]);
-        let m_expo = sh("exposure", &["common", "exposure"]);
+        // Every module is parsed on its own thread, then every pipeline is compiled on its own.
+        const M: [(&str, &[&str]); 11] = [
+            ("terrain", &["common", "view", "gout", "terrain"]),
+            ("parts", &["common", "view", "gout", "cover", "parts"]),
+            ("trees", &["common", "view", "gout", "leafshape", "trees"]),
+            ("plants", &["common", "view", "gout", "cover", "leafshape", "plants"]),
+            ("ao", &["common", "ao"]),
+            ("resolve", &["common", "cover", "groundcover", "sky", "materials", "resolve"]),
+            ("water", &["common", "view", "sky", "materials", "water"]),
+            ("post", &["common", "post"]),
+            ("cull", &["common", "view", "cull"]),
+            ("scatter", &["common", "cover", "groundcover", "scatter"]),
+            ("exposure", &["common", "exposure"]),
+        ];
+        let mods: Vec<wgpu::ShaderModule> = std::thread::scope(|sc| {
+            let h: Vec<_> = M.iter().map(|(n, f)| sc.spawn(move || shader(d, n, f))).collect();
+            h.into_iter().map(|h| h.join().expect("shader thread")).collect()
+        });
+        let [m_terrain, m_parts, m_trees, m_plants, m_ao, m_resolve, m_water, m_post, m_cull, m_scatter, m_expo] = &mods[..] else { unreachable!() };
 
         let a_patch = wgpu::vertex_attr_array![0 => Float32x4];
         let a_shape = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
@@ -1432,39 +1451,88 @@ impl Pipes {
         let s = |m, vs, fs: Option<&str>, b: &[_], topo| mk(m, &geo, vs, fs, b, topo, Some(depth(true)), &[], false);
         let (l_ao, l_res, l_water, l_post) = (layout(&[&l.g0, &l.ao]), layout(&[&l.g0, &l.resolve]), layout(&[&l.g0, &l.water, &l.view]), layout(&[&l.g0, &l.post]));
         let hdr = [Some(HDR.into())];
-        let post = |fs, f: &[Option<wgpu::ColorTargetState>]| mk(&m_post, &l_post, "vs", Some(fs), &[], tl, None, f, false);
+        let post = |fs, f: &[Option<wgpu::ColorTargetState>]| mk(m_post, &l_post, "vs", Some(fs), &[], tl, None, f, false);
         let comp = |m: &wgpu::ShaderModule, b: &[&wgpu::BindGroupLayout]| {
             d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: Some(&layout(b)), module: m, entry_point: Some("cs"), compilation_options: Default::default(), cache: None })
         };
-        let p = Pipes {
-            terrain: g(&m_terrain, "vs", "fs", &patch, tl, false),
-            far: g(&m_terrain, "vs_far", "fs_far", &[], tl, false),
-            parts: g(&m_parts, "vs", "fs", &shp, tl, true),
-            pebble: g(&m_parts, "vs_pebble", "fs_pebble", &shp, tl, true),
-            wood: g(&m_trees, "vs_wood", "fs_wood", &wod, tl, false),
-            leaf_near: g(&m_trees, "vs_leaf_near", "fs_leaf", &[], tl, false),
-            leaf_far: g(&m_trees, "vs_leaf_far", "fs_leaf", &[], tl, false),
-            blade_near: g(&m_plants, "vs_blade_near", "fs_blade", &[], ts, false),
-            blade_far: g(&m_plants, "vs_blade_far", "fs_blade", &[], ts, false),
-            plant: g(&m_plants, "vs_plant", "fs_plant", &plt, tl, false),
-            litter: g(&m_plants, "vs_litter", "fs_litter", &[], tl, false),
-            s_parts: s(&m_parts, "vs", None, &shp, tl),
-            s_wood: s(&m_trees, "vs_wood", None, &wod, tl),
-            s_leaf: s(&m_trees, "vs_leaf_far", Some("fs_leaf_shadow"), &[], tl),
-            s_blade: s(&m_plants, "vs_blade_near", None, &[], ts),
-            s_plant: s(&m_plants, "vs_plant", None, &plt, tl),
-            ao: mk(&m_ao, &l_ao, "vs", Some("fs"), &[], tl, None, &[Some(F::R8Unorm.into())], false),
-            resolve: mk(&m_resolve, &l_res, "vs", Some("fs"), &[], tl, None, &hdr, false),
-            water: mk(&m_water, &l_water, "vs", Some("fs"), &patch, tl, Some(depth(false)), &hdr, false),
-            taa: post("fs_taa", &hdr),
-            down: post("fs_down", &hdr),
-            blur_h: post("fs_blur_h", &hdr),
-            blur_v: post("fs_blur_v", &hdr),
-            fin: post("fs_final", &[Some(out.into())]),
-            cull: comp(&m_cull, &[&l.g0, &l.cull, &l.view]),
-            scatter: comp(&m_scatter, &[&l.g0, &l.scatter]),
-            expo: comp(&m_expo, &[&l.g0, &l.expo]),
-        };
+        let p = std::thread::scope(|sc| {
+            let terrain = sc.spawn(|| g(m_terrain, "vs", "fs", &patch, tl, false));
+            let far = sc.spawn(|| g(m_terrain, "vs_far", "fs_far", &[], tl, false));
+            let parts = sc.spawn(|| g(m_parts, "vs", "fs", &shp, tl, true));
+            let pebble = sc.spawn(|| g(m_parts, "vs_pebble", "fs_pebble", &shp, tl, true));
+            let wood = sc.spawn(|| g(m_trees, "vs_wood", "fs_wood", &wod, tl, false));
+            let leaf_near = sc.spawn(|| g(m_trees, "vs_leaf_near", "fs_leaf", &[], tl, false));
+            let leaf_far = sc.spawn(|| g(m_trees, "vs_leaf_far", "fs_leaf", &[], tl, false));
+            let blade_near = sc.spawn(|| g(m_plants, "vs_blade_near", "fs_blade", &[], ts, false));
+            let blade_far = sc.spawn(|| g(m_plants, "vs_blade_far", "fs_blade", &[], ts, false));
+            let plant = sc.spawn(|| g(m_plants, "vs_plant", "fs_plant", &plt, tl, false));
+            let litter = sc.spawn(|| g(m_plants, "vs_litter", "fs_litter", &[], tl, false));
+            let s_parts = sc.spawn(|| s(m_parts, "vs", None, &shp, tl));
+            let s_wood = sc.spawn(|| s(m_trees, "vs_wood", None, &wod, tl));
+            let s_leaf = sc.spawn(|| s(m_trees, "vs_leaf_far", Some("fs_leaf_shadow"), &[], tl));
+            let s_blade = sc.spawn(|| s(m_plants, "vs_blade_near", None, &[], ts));
+            let s_plant = sc.spawn(|| s(m_plants, "vs_plant", None, &plt, tl));
+            let ao = sc.spawn(|| mk(m_ao, &l_ao, "vs", Some("fs"), &[], tl, None, &[Some(F::R8Unorm.into())], false));
+            let resolve = [0.0, 1.0, 2.0].map(|k| {
+                let (l_res, hdr) = (&l_res, &hdr);
+                sc.spawn(move || {
+                    d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("resolve"),
+                        layout: Some(l_res),
+                        vertex: wgpu::VertexState { module: m_resolve, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                        primitive: Default::default(),
+                        depth_stencil: None,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: m_resolve,
+                            entry_point: Some("fs"),
+                            compilation_options: wgpu::PipelineCompilationOptions { constants: &[("GROUP", k)], ..Default::default() },
+                            targets: hdr,
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                })
+            });
+            let water = sc.spawn(|| mk(m_water, &l_water, "vs", Some("fs"), &patch, tl, Some(depth(false)), &hdr, false));
+            let taa = sc.spawn(|| post("fs_taa", &hdr));
+            let down = sc.spawn(|| post("fs_down", &hdr));
+            let blur_h = sc.spawn(|| post("fs_blur_h", &hdr));
+            let blur_v = sc.spawn(|| post("fs_blur_v", &hdr));
+            let fin = sc.spawn(|| post("fs_final", &[Some(out.into())]));
+            let cull = sc.spawn(|| comp(m_cull, &[&l.g0, &l.cull, &l.view]));
+            let scatter = sc.spawn(|| comp(m_scatter, &[&l.g0, &l.scatter]));
+            let expo = sc.spawn(|| comp(m_expo, &[&l.g0, &l.expo]));
+            Pipes {
+                terrain: terrain.join().expect("pipeline thread"),
+                far: far.join().expect("pipeline thread"),
+                parts: parts.join().expect("pipeline thread"),
+                pebble: pebble.join().expect("pipeline thread"),
+                wood: wood.join().expect("pipeline thread"),
+                leaf_near: leaf_near.join().expect("pipeline thread"),
+                leaf_far: leaf_far.join().expect("pipeline thread"),
+                blade_near: blade_near.join().expect("pipeline thread"),
+                blade_far: blade_far.join().expect("pipeline thread"),
+                plant: plant.join().expect("pipeline thread"),
+                litter: litter.join().expect("pipeline thread"),
+                s_parts: s_parts.join().expect("pipeline thread"),
+                s_wood: s_wood.join().expect("pipeline thread"),
+                s_leaf: s_leaf.join().expect("pipeline thread"),
+                s_blade: s_blade.join().expect("pipeline thread"),
+                s_plant: s_plant.join().expect("pipeline thread"),
+                ao: ao.join().expect("pipeline thread"),
+                resolve: resolve.map(|r| r.join().expect("pipeline thread")),
+                water: water.join().expect("pipeline thread"),
+                taa: taa.join().expect("pipeline thread"),
+                down: down.join().expect("pipeline thread"),
+                blur_h: blur_h.join().expect("pipeline thread"),
+                blur_v: blur_v.join().expect("pipeline thread"),
+                fin: fin.join().expect("pipeline thread"),
+                cull: cull.join().expect("pipeline thread"),
+                scatter: scatter.join().expect("pipeline thread"),
+                expo: expo.join().expect("pipeline thread"),
+            }
+        });
         log(&format!("shaders      {:>6.2} s", t0.elapsed().as_secs_f32()));
         p
     }
