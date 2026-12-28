@@ -78,7 +78,8 @@ fn ggx(n: vec3f, v: vec3f, l: vec3f, rough: f32, f0: vec3f) -> vec3f {
     let h = normalize(v + l); let nh = sat(dot(n, h)); let nv = max(dot(n, v), 1e-3); let nl = sat(dot(n, l));
     let a = max(rough * rough, 0.004); let a2 = a * a; let d = nh * nh * (a2 - 1.0) + 1.0;
     let vis_ = 0.5 / (nl * sqrt(nv*nv*(1.0-a2)+a2) + nv * sqrt(nl*nl*(1.0-a2)+a2) + 1e-4);
-    return (f0 + (1.0 - f0) * pow(1.0 - sat(dot(v, h)), 5.0)) * a2 / (PI * d * d) * vis_ * nl;
+    let f90 = max(vec3f((1.0 - rough) * 0.8), f0);
+    return (f0 + (f90 - f0) * pow(1.0 - sat(dot(v, h)), 5.0)) * a2 / (PI * d * d) * vis_ * nl;
 }
 fn ambient(n: vec3f) -> vec3f {
     let up = n.y * 0.5 + 0.5;
@@ -155,7 +156,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
 }
 
 fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32, idx: u32) -> Surf {
-    let q = part_quat(p); let lp = quat_inv_rot(q, wp - vec3f(p.px, p.py, p.pz));
+    let o = part_pose(p); let q = o.q; let lp = quat_inv_rot(q, wp - o.c);
     let mat = (p.shape_mat >> 8u) & 0xffu; let r = u01x4(hash_u(p.seed ^ 0x51edu));
     let tint = f32((p.shape_mat >> 16u) & 0xffu) / 255.0;
     var axis = 1u; if (p.hx > p.hy && p.hx > p.hz) { axis = 0u; } else if (p.hz > p.hy) { axis = 2u; }
@@ -233,6 +234,10 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
             let c = array<vec3f, 4>(vec3f(0.10, 0.18, 0.21), vec3f(0.11, 0.19, 0.11), vec3f(0.30, 0.075, 0.05), vec3f(0.40, 0.38, 0.32))[u32(tint * 3.99)];
             s = w; s.alb = mix(c * (0.9 + 0.2 * r.x), w.alb, k); s.rough = mix(0.55, w.rough, k); s.n = normalize(mix(w.n, ng, 0.5 * (1.0 - k)));
         }
+        case 21u: { // still water in a basin
+            let w = noised(wp.xz * 9.0 + g.time * vec2f(0.9, 0.6), 127u).yz + noised(wp.xz * 23.0 - g.time * vec2f(1.3, 0.8), 128u).yz;
+            s = Surf(vec3f(0.02, 0.035, 0.03), 0.04, normalize(ng + vec3f(w.x, 0.0, w.y) * 0.05), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
+        }
         default: { s = Surf(vec3f(0.09, 0.062, 0.04), 0.95, bump(ng, fbm3(wp, 20.0, 0.012, 6u, fp, 125u).xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.03); }
     }
     // Rain and spray darken whatever drinks water.
@@ -269,8 +274,10 @@ struct Out { @location(0) hdr: vec4f }
     let ng = normalize(textureLoad(t_n, px, 0).xyz * 2.0 - 1.0);
     let aux = textureLoad(t_aux, px, 0);
     let fp = dist * g.pix / sqrt(max(abs(dot(ng, v)), 0.06));
-    let roof = textureLoad(t_indoor, clamp(vec2i(world_uv(wp.xz) * 2048.0), vec2i(0), vec2i(2047)), 0);
-    let inside = roof.x * step(wp.y, roof.y);
+    // Step off the surface first: both faces of a wall then land on their own side.
+    let ip = wp + ng * 0.22; let iuv = world_uv(ip.xz);
+    let roof = textureSampleLevel(t_indoor, s_lin, iuv, 0.0);
+    let inside = smoothstep(0.35, 0.65, roof.x) * step(ip.y, roof.y);
     let ma = textureSampleLevel(t_map_a, s_lin, world_uv(wp.xz), 0.0);
     let hg = terrain_h_fast(wp.xz);
     var s: Surf; var sky_vis = 1.0; var contact_len = 0.10;
@@ -380,7 +387,7 @@ struct Out { @location(0) hdr: vec4f }
         sh = cloud_shadow(wp);
         if (kind != K_FAR) { sh *= shadow_at(rel, ng * sign(dot(ng, v)), fc.xy); }
         sh *= relief_shadow(rel);
-        if (sh > 0.01 && dist < 14.0 && g.quality > 0u) { sh *= contact(rel, fc.xy, contact_len); }
+        if (sh > 0.01 && dist < 14.0 && g.quality > 0u) { sh *= mix(contact(rel + ng * (0.005 + dist * g.pix * 1.5), fc.xy, contact_len), 1.0, smoothstep(8.0, 14.0, dist)); }
     }
     let ao = ao_at(fc.xy, z) * s.occ;
     // Indoors the sky only enters through openings, which are listed as portal lights.
@@ -402,8 +409,14 @@ struct Out { @location(0) hdr: vec4f }
         // Portals light the room they open into, nothing outside.
         if (l.kind > 0.5 && inside < 0.5) { continue; }
         let ld = d / sqrt(d2); let fall = pow(sat(1.0 - pow(d2 / (l.radius * l.radius), 2.0)), 2.0) / (d2 + 0.25);
-        let w = select(sat(dot(s.n, ld)), sat(dot(s.n, ld) * 0.7 + 0.3), l.kind > 0.5);
-        c += l.col * fall * ao * (dif / PI * w + ggx(s.n, v, ld, max(s.rough, 0.2), f0));
+        if (l.kind > 0.5) {
+            // Cosine emitter, plus what the room bounces around.
+            let face = sat(-dot(ld, vec3f(cos(l.kind - 1.0), 0.0, sin(l.kind - 1.0))));
+            c += l.col * ao * dif / PI * (fall * face * sat(dot(s.n, ld) * 0.85 + 0.15) + 0.045 * sat(1.0 - d2 / (l.radius * l.radius)));
+            c += l.col * ao * fall * face * ggx(s.n, v, ld, max(s.rough, 0.3), f0) * 0.5;
+            continue;
+        }
+        c += l.col * fall * ao * (dif / PI * sat(dot(s.n, ld)) + ggx(s.n, v, ld, max(s.rough, 0.2), f0));
     }
     c = apply_fog(c, rel);
     return Out(vec4f(max(c, vec3f(0.0)), 1.0));

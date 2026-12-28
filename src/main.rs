@@ -2,8 +2,10 @@
 
 mod app;
 mod atmosphere;
+mod build;
 mod capture;
 mod gfx;
+mod plan;
 mod shapes;
 mod terrain;
 mod trees;

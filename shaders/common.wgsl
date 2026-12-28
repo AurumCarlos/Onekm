@@ -15,6 +15,8 @@ struct Globals {
     sky_side: vec3f, wind: f32,
     sky_ground: vec3f, fog: f32,
     screen: vec4f,
+    mill_pos: vec4f,  // axle point, angle
+    mill_axis: vec4f,
     pix: f32, seed: u32, quality: u32, nlights: u32,
     cascade: array<mat4x4f, 4>,
     cascade_info: array<vec4f, 4>, // radius, texel size, depth range, enabled
@@ -127,7 +129,15 @@ fn noise3d(p: vec3f, s: u32) -> vec4f {
 
 fn quat_rot(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 fn quat_inv_rot(q: vec4f, v: vec3f) -> vec3f { return quat_rot(vec4f(-q.xyz, q.w), v); }
-fn part_quat(p: Part) -> vec4f { return normalize(vec4f(unpack2x16snorm(p.q0), unpack2x16snorm(p.q1))); }
+fn quat_mul(a: vec4f, b: vec4f) -> vec4f { return vec4f(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+struct Pose { c: vec3f, q: vec4f }
+// Parts flagged as spinning turn around the axle of the mill.
+fn part_pose(p: Part) -> Pose {
+    let q = normalize(vec4f(unpack2x16snorm(p.q0), unpack2x16snorm(p.q1))); let c = vec3f(p.px, p.py, p.pz);
+    if ((p.shape_mat & 0x1000000u) == 0u) { return Pose(c, q); }
+    let h = g.mill_pos.w * 0.5; let r = vec4f(g.mill_axis.xyz * sin(h), cos(h));
+    return Pose(g.mill_pos.xyz + quat_rot(r, c - g.mill_pos.xyz), quat_mul(r, q));
+}
 fn rot_y(v: vec3f, a: f32) -> vec3f {
     let c = cos(a); let s = sin(a);
     return vec3f(c*v.x + s*v.z, v.y, -s*v.x + c*v.z);

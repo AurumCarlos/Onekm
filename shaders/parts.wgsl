@@ -27,6 +27,7 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
         case 0u: {
             let r = min(p.p0, min(h.x, min(h.y, h.z)) * 0.95);
             var q = a * (h - r) + b * r;
+            if (dot(b, b) > 3.0) { *lp = a * h; *ln = b * 0.5; return; }
             if (p.p1 > 0.0) {
                 // Hand-dressed: faces are neither flat nor square.
                 let w = noise3d(q / max(h.x, max(h.y, h.z)) * 1.9 + s, 11u);
@@ -111,8 +112,8 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
     let p = parts[idx];
     var lp: vec3f; var ln: vec3f;
     shape_part(p, a, b, &lp, &ln);
-    let q = part_quat(p);
-    let c = vec3f(p.px, p.py, p.pz) - g.cam;
+    let o = part_pose(p); let q = o.q;
+    let c = o.c - g.cam;
     let sz = size_px(max(p.hx, max(p.hy, p.hz)), c);
     lp *= smoothstep(view.min_px, view.min_px * 1.8, sz);
     let rel = c + quat_rot(q, lp);

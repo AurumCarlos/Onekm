@@ -106,6 +106,8 @@ struct Globals {
     sky_side: [f32; 4],
     sky_ground: [f32; 4],
     screen: [f32; 4],
+    mill_pos: [f32; 4],
+    mill_axis: [f32; 4],
     pix: f32,
     seed: u32,
     quality: u32,
@@ -982,13 +984,13 @@ impl Renderer {
         let mut lights = [GpuLight::zeroed(); 16];
         for (slot, (_, i)) in lights.iter_mut().zip(near.iter().take(nl)) {
             let l = &w.lamps[*i];
-            let col = if l.portal {
+            let col = if l.portal > 0.5 {
                 (self.sky.up * 0.55 + self.sky.side * 0.45 + self.sky.sun * sun.y.max(0.0) * 0.05) * l.col
             } else {
                 let fl = 1.0 + 0.10 * (env.time * 9.0 + *i as f32).sin() * (env.time * 5.3 + *i as f32 * 2.0).sin();
                 l.col * fl * if l.night_only { night } else { 1.0 }
             };
-            *slot = GpuLight { pos: (l.pos - cam.pos).to_array(), radius: l.radius, col: col.to_array(), kind: l.portal as u8 as f32 };
+            *slot = GpuLight { pos: (l.pos - cam.pos).to_array(), radius: l.radius, col: col.to_array(), kind: l.portal };
         }
         let mist = smooth(4.0, 5.8, env.hour) * (1.0 - smooth(6.6, 9.2, env.hour));
         let mut g = Globals {
@@ -1004,6 +1006,8 @@ impl Renderer {
             sky_side: self.sky.side.extend(env.wind).to_array(),
             sky_ground: self.sky.ground.extend(0.00035 + 0.0045 * mist + 0.0012 * env.wet).to_array(),
             screen: [size.x as f32, size.y as f32, 1.0 / size.x as f32, 1.0 / size.y as f32],
+            mill_pos: w.mill.0.extend(env.time * 0.55).to_array(),
+            mill_axis: w.mill.1.extend(0.0).to_array(),
             pix,
             seed: mix64(w.seed) as u32,
             quality: self.q.level,

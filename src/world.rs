@@ -3,6 +3,7 @@
 use crate::terrain::{self, HALF, N, Terrain};
 use crate::trees::{Library, VARIANTS};
 use crate::util::*;
+use crate::{build, plan};
 use glam::{Quat, Vec2, Vec3};
 use rayon::prelude::*;
 
@@ -23,7 +24,7 @@ pub mod mat {
     pub const IRON: u32 = 8; pub const GLASS: u32 = 9; pub const CLOTH: u32 = 10; pub const STRAW: u32 = 11;
     pub const CERAMIC: u32 = 12; pub const COPPER: u32 = 13; pub const FIRE: u32 = 14; pub const LAMP: u32 = 15;
     pub const LEATHER: u32 = 16; pub const BOOK: u32 = 17; pub const FOOD: u32 = 18; pub const PAINT: u32 = 19;
-    pub const EARTH: u32 = 20;
+    pub const EARTH: u32 = 20; pub const WATER: u32 = 21;
 }
 #[rustfmt::skip]
 pub mod land {
@@ -72,6 +73,27 @@ impl Part {
     }
 }
 
+/// Flag of parts that turn with the mill wheel.
+pub const SPIN: u32 = 1 << 24;
+
+/// Horizontal surface one can stand on.
+#[derive(Clone, Copy)]
+pub struct Slab {
+    pub centre: Vec2,
+    pub right: Vec2,
+    pub half: Vec2,
+    pub top: f32,
+}
+/// Upright obstacle around a segment.
+#[derive(Clone, Copy)]
+pub struct Solid {
+    pub a: Vec2,
+    pub b: Vec2,
+    pub half: f32,
+    pub y0: f32,
+    pub y1: f32,
+}
+
 #[derive(Clone, Copy)]
 pub struct Tree {
     pub pos: Vec3,
@@ -87,7 +109,7 @@ pub struct Lamp {
     pub radius: f32,
     pub col: Vec3,
     /// 0 flame, 1 opening that lets the sky into a room.
-    pub portal: bool,
+    pub portal: f32,
     pub night_only: bool,
 }
 
@@ -144,6 +166,10 @@ pub struct World {
     pub groups: Vec<Group>,
     pub trees: Vec<Tree>,
     pub lamps: Vec<Lamp>,
+    pub slabs: Vec<Slab>,
+    pub solids: Vec<Solid>,
+    /// Axle of the mill wheel: a point and a direction.
+    pub mill: (Vec3, Vec3),
     pub places: std::collections::BTreeMap<&'static str, Place>,
     pub hash: String,
 }
@@ -155,13 +181,28 @@ impl World {
         let mut terrain = terrain::generate(seed);
         lap("relief");
         let mut maps = Maps::new(&terrain.h);
-        let mut parts = vec![];
-        let mut lamps = vec![];
-        let mut places = Default::default();
-        let mut reserved: Vec<(Vec2, f32)> = vec![];
-        let _ = (&mut terrain, &mut lamps, &mut reserved);
-        lap("village");
-        let trees = plant(seed, &terrain, &mut maps, &reserved, lib);
+        let plan = plan::make(seed, &mut terrain, &mut maps);
+        lap("plan");
+        let mut built = build::build(seed, &plan, &terrain, &mut maps);
+        let mut parts = std::mem::take(&mut built.parts);
+        let mut places = std::mem::take(&mut built.places);
+        let mill = places.remove("mill axis").map_or((Vec3::ZERO, Vec3::X), |p| (p.pos, p.look));
+        log(&format!("{} buildings, {} bridges, {} built parts", plan.lots.len(), plan.bridges.len(), parts.len()));
+        lap("buildings");
+        let mut reserved: Vec<(Vec2, f32)> = plan.lots.iter().map(|l| (l.centre, l.half.length() + 2.6)).collect();
+        reserved.push((plan.centre, plan.square + 1.0));
+        reserved.push((plan.ruin, 7.5));
+        reserved.extend(plan.bridges.iter().map(|b| ((b.a + b.b) * 0.5, b.a.distance(b.b) * 0.5 + 4.0)));
+        for p in places.values() {
+            reserved.push((Vec2::new(p.pos.x, p.pos.z), 3.0));
+        }
+        let mut trees = plant(seed, &terrain, &mut maps, &reserved, lib);
+        let mut rng = Rng::new(seed, 60);
+        for (p, sp, scale) in plan.orchard.iter().map(|p| (*p, 5, 0.95)).chain(built.plants.iter().copied()) {
+            let variant = (sp * VARIANTS + rng.below(VARIANTS)) as u32;
+            trees.push(Tree { pos: Vec3::new(p.x, terrain.height(p) - 0.06, p.y), scale: scale * rng.range(0.85, 1.15), yaw: rng.f() * 6.28, seed: rng.u32(), variant });
+        }
+        shade(&trees, &mut maps, lib);
         let trees = plant_outside(seed, &terrain, trees);
         lap("trees");
         scatter_rocks(seed, &terrain, &maps, &mut parts);
@@ -169,7 +210,7 @@ impl World {
         lap("rocks");
         find_places(&terrain, &maps, &trees, &mut places);
         let groups = group(&mut parts);
-        let mut w = World { seed, terrain, maps, parts, groups, trees, lamps, places, hash: String::new() };
+        let mut w = World { seed, terrain, maps, parts, groups, trees, lamps: built.lamps, slabs: built.slabs, solids: built.solids, mill, places, hash: String::new() };
         w.hash = w.digest();
         lap("done");
         w
@@ -193,6 +234,47 @@ impl World {
 
     pub fn ground(&self, p: Vec2) -> f32 {
         self.terrain.height(p)
+    }
+
+    /// Highest surface under someone whose feet are at `feet`: ground, floor, step or deck.
+    pub fn footing(&self, p: Vec2, feet: f32) -> f32 {
+        let mut y = self.ground(p);
+        for s in &self.slabs {
+            let d = p - s.centre;
+            let q = Vec2::new(d.dot(s.right), d.dot(s.right.perp())).abs();
+            if q.cmple(s.half).all() && s.top < feet + 0.55 {
+                y = y.max(s.top);
+            }
+        }
+        y
+    }
+
+    /// Pushes a walker out of walls, fences and trunks.
+    pub fn collide(&self, mut p: Vec2, feet: f32, lib: &Library) -> Vec2 {
+        const R: f32 = 0.24;
+        for _ in 0..2 {
+            for s in &self.solids {
+                if feet + 0.4 > s.y1 || feet + 1.6 < s.y0 {
+                    continue;
+                }
+                let (d, t) = seg_dist(p, s.a, s.b);
+                let min = s.half + R;
+                if d < min && d > 1e-5 {
+                    let c = s.a.lerp(s.b, t);
+                    p = c + (p - c) / d * min;
+                }
+            }
+            for t in &self.trees {
+                let c = Vec2::new(t.pos.x, t.pos.z);
+                let v = &lib.variants[t.variant as usize];
+                let r = 0.012 * v.height * t.scale + R;
+                let d = c.distance(p);
+                if d < r && d > 1e-5 {
+                    p = c + (p - c) / d * r;
+                }
+            }
+        }
+        p
     }
 }
 
@@ -292,7 +374,6 @@ fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib:
         occ[cy as usize * gn + cx as usize].push((p, need));
         out.push(Tree { pos: Vec3::new(p.x, t.height(p) - 0.10, p.y), scale, yaw: r[1] * 40.0 + r[3] * 6.0, seed: h ^ prio, variant: v });
     }
-    shade(&out, maps, lib);
     out
 }
 

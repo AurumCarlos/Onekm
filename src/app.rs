@@ -131,7 +131,8 @@ impl App {
             p += Vec2::new(dir.x, dir.z) * v * dt;
             p = p.clamp(Vec2::splat(-497.0), Vec2::splat(497.0));
             let feet = self.cam.pos.y - 1.68;
-            let floor = self.world.ground(p);
+            p = self.world.collide(p, feet, &self.lib);
+            let floor = self.world.footing(p, feet);
             self.stride += dir.length() * v * dt;
             let bob = (self.stride * 4.2).sin() * 0.018 * dir.length();
             // Fall under gravity, climb smoothly.

@@ -79,7 +79,8 @@ fn boxy(lod: usize) -> (Vec<ShapeVertex>, Vec<u32>) {
         let g = grid(k, k, |x, y| {
             let (a, b) = (line[x], line[y]);
             let core = n + u * b.0 + v * a.0;
-            (core, if lod == 2 { n * 1.0 + u * b.1 + v * a.1 } else { (n + u * b.1 + v * a.1).normalize() })
+            // The plain box has no bevel: a normal of length two says so.
+            (core, if lod == 2 { n * 2.0 } else { (n + u * b.1 + v * a.1).normalize() })
         });
         join(&mut m, g);
     }
