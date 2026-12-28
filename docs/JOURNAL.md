@@ -294,3 +294,27 @@ Causes fixed:
 The low preset had slipped to 12.5 fps. Trunk swellings were computed for every vertex of every
 shadow map. Without them, and with fewer leaves: 16.2 fps on average, 1 % low 9.8, HD 520,
 1080p, standard 20 s flight.
+
+Eighth review, 10 new random positions (`--draw 149`, 10 frames):
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4.0 | 7.0 | 7.2 | 6.2 | 5.5 | 5.7 | 7.0 | 6.5 | 6.6 | 5.6 | 6.1 |
+
+Regions given: western or central European woods for most, "Massif Central, Morvan" (07) and
+"Causses, Jura or Pre-Alps" (08) for the open views. Views at eye height score 6.5 to 7.2, views
+at 35 cm score 4.0 to 6.2: the gap is in the close-ups.
+
+Causes fixed after the scores:
+1. Bark fell into blocks at arm's length. The G-buffer keeps 16-bit floats, which is a centimetre
+   ten metres up a stem and two millimetres around it. Whole metres and eighths of a turn now
+   travel apart from the remainder.
+2. "Mesh pattern" on green and red leaves: the outline of finely cut leaves was a lattice. It is
+   now five pairs of toothed lobes. Ivy had lost its lobes and showed squares.
+3. Limestone looked like pillows: rocks now have flat broken faces with their own normals.
+4. Bramble turned pure red; veined quartz pebbles were nearly white.
+
+**Blocked, moving on.** Passes 6, 7 and 8 (6.1, 5.9, 6.1) did not beat pass 5 (6.6), and the
+target of 8 is not reached. Each pass removes the defects it names, and new positions bring up
+others. What stays, by the critics' own words: leaves read as stiff cards at 35 cm, trunks as
+cylinders, and small elements are spread too evenly.

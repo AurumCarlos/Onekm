@@ -687,7 +687,7 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
                 let yaw = (-out_.z).atan2(out_.x) + (r2[3] - 0.5) * 0.7;
                 let rot = bed * Quat::from_rotation_y(yaw) * Quat::from_rotation_z((r[3] - 0.5) * 0.16);
                 let c = Vec3::new(p.x, t.height(p) - half.y * 0.25, p.y) - out_ * half.x * (0.35 + 0.3 * r2[1]);
-                return Some(Part::new(shape::ROCK, mat::ROCK, c, rot, half, h).p(0.55, 1.0));
+                return Some(Part::new(shape::ROCK, mat::ROCK, c, rot, half, h).tint(r2[1]).p(0.55, 0.9));
             } else if trunk && wd < 2.5 && wd > -5.0 {
                 (0.16 * (0.2 + clump * clump), 0.10 + 0.52 * small * small, 0.55)
             } else if al > 0.4 {

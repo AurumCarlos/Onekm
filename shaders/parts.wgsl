@@ -65,16 +65,19 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
                 cube = normalize(q4 * a) * p.p1 * 1.4;
             }
             // Cut by a few planes, like bedding and fractures.
-            for (var i = 0u; i < 4u; i++) {
+            var face = vec3f(0.0); let cuts = select(5u, 11u, p.p1 > 0.2);
+            for (var i = 0u; i < cuts; i++) {
                 let r = u01x4(hash_u(p.seed + i * 7919u)) * 2.0 - 1.0;
                 let pn = normalize(r.xyz + vec3f(0.001));
-                let lim = 0.62 + 0.25 * abs(r.w) + 0.30 * p.p1;
+                let lim = 0.60 + 0.28 * abs(r.w) + 0.06 * p.p1;
                 let x = dot(a, pn) * d;
-                if (x > lim) { d *= mix(1.0, lim / x, 0.85); gr = gr * 0.35 - 0.6 * (pn - a * dot(a, pn)); }
+                if (x > lim) { d *= mix(1.0, lim / x, 0.92); face = mix(face, pn, smoothstep(0.0, 0.05, x - lim)); }
             }
             *lp = a * h * d;
             let tg = gr - a * dot(gr, a);
-            *ln = normalize((a * d + cube * d - tg) / (h / m));
+            // A broken face is flat: its normal is the plane's own, with a little of the relief left.
+            let round_ = normalize((a * d + cube * d - tg) / (h / m)); let fl = length(face);
+            *ln = normalize(mix(round_, normalize(face + vec3f(1e-5)) / (h / m) + 0.25 * round_, 0.85 * fl));
         }
         case 3u: {
             let t = a.y; let k = u32(p.p0);

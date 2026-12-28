@@ -67,7 +67,15 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     let id = (K_WOOD << 28u) | (sp.x << 20u) | (t.seed & 0x7ffffu) | select(0u, 0x80000u, t.lod < 0.5);
     return VOut(view.vp * vec4f(rel, 1.0), rot_y(ln, t.yaw), vec4f(uvrw.xy, radius * t.wide, p.y * t.scale), id);
 }
-@fragment fn fs_wood(v: VOut) -> GOut { return gout(v.n, v.uv, v.id); }
+// Sixteen bits hold the place along a stem to a centimetre at ten metres. Whole metres, eighths
+// of a turn and the tissue travel together as one integer, what is left over in x and y. The
+// height above the ground is found again from the position.
+fn along_split(uv: vec4f, id: u32) -> vec4f {
+    if (((id >> 20u) & 0xffu) >= 40u) { return uv; }
+    let x = uv.x + 8.0; let y = fract(uv.y) * 8.0;
+    return vec4f(fract(x), fract(y), uv.z, floor(x) * 8.0 + floor(y) + 512.0 * floor(uv.y * 0.5 + 0.001));
+}
+@fragment fn fs_wood(v: VOut) -> GOut { return gout(v.n, along_split(v.uv, v.id), v.id); }
 
 fn oct_dec(e: vec2f) -> vec3f {
     var v = vec3f(e.xy, 1.0 - abs(e.x) - abs(e.y));
@@ -173,7 +181,7 @@ fn leaf_cut(v: VOut) -> bool {
 }
 @fragment fn fs_leaf(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
     if (leaf_cut(v)) { discard; }
-    return gout(select(-v.n, v.n, ff), v.uv, v.id);
+    return gout(select(-v.n, v.n, ff), select(v.uv, along_split(v.uv, v.id), (v.id >> 28u) == K_WOOD), v.id);
 }
 @fragment fn fs_leaf_shadow(v: VOut) { if (leaf_cut(v)) { discard; } }
 

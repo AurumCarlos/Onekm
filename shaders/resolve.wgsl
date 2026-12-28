@@ -223,8 +223,8 @@ fn plant_surface(k: u32, r: vec4f, tint: vec4f, aux: vec4f, ng: vec3f, wp: vec3f
             let len = max(aux.w, 0.006); let near = 1.0 - smoothstep(0.02, 0.09, fp / len); let ve = veins(aux.x, aux.y, fp / len); let q2 = aux.xy * vec2f(3.0, 7.0) + r.xy * 60.0 + floor(wp.xz * 9.0);
             let blot = noise2(q2, 143u) + 0.5 * noise2(q2 * 3.1, 144u);
             // The tip and the margin turn first, the midrib last.
-            let part_ = sat(going * 1.4 + 0.45 * (aux.y - 0.5) + 0.35 * abs(aux.x) - 0.35 + 0.35 * blot) * step(0.02, c0.w);
-            c = mix(fresh * vary * (1.0 + 0.18 * blot), old * (0.8 + 0.4 * r.y), smoothstep(0.35, 0.65, part_)); c = mix(c, c * 1.55 + vec3f(0.01, 0.012, 0.002), ve.x * 0.45 * near);
+            let part_ = sat(going * 1.4 + 0.45 * (aux.y - 0.5) + 0.35 * abs(aux.x) - 0.35 + 0.35 * blot + 0.9 * (u01(hash2(vec2i(floor(wp.xz * 14.0)), 145u)) - 0.5) * going) * step(0.02, c0.w);
+            c = mix(fresh * vary * (1.0 + 0.18 * blot), old * (0.8 + 0.4 * r.y), smoothstep(0.10, 0.95, part_)); c = mix(c, c * 1.55 + vec3f(0.01, 0.012, 0.002), ve.x * 0.45 * near);
             let bite = smoothstep(0.55, 0.62, noise2(q2 * 1.4, 146u)) * step(0.5, r.w); c = mix(c, vec3f(0.12, 0.070, 0.030), bite * 0.8 * near);
             let tt = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (tt * ve.y + cross(ng, tt) * ve.z) * 0.32 * near); tr = 0.55; ro = 0.50 + 0.2 * going;
         }
@@ -590,7 +590,9 @@ struct Out { @location(0) hdr: vec4f }
                 let h1 = fbm3(wp * vec3f(1.0, mix(1.0, 0.35, curl), 1.0), mix(38.0, 120.0, curl) * small, mix(0.0085, 0.0022, curl) / small, 6u, fp, 171u); let fur = smoothstep(0.35, 0.8, aux.w);
                 s = Surf(max(aux.xyz, vec3f(0.006)) * (1.0 + fur * mix(28.0, 110.0, curl) * small * h1.w), aux.w, bump(ng, h1.xyz * fur), 0.0, vec3f(0.0), 0.0, sat(1.0 + fur * 30.0 * h1.w), 0.04); break;
             }
-            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu)); let tissue = u32(aux.y * 0.5 + 0.001);
+            let whole = u32(aux.w + 0.5); let tissue = whole >> 9u;
+            let aux = vec4f(aux.x + f32((whole & 511u) >> 3u) - 8.0, (aux.y + f32(whole & 7u)) * 0.125, aux.z, max(wp.y - hg, 0.0));
+            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu));
             if (tissue == 0u) {
                 s = bark_surface(sp, r, aux, ng, fp);
                 if ((low & 0x80000u) != 0u && g.quality > 0u) { peeled(&s, r, aux, ng, fp); }
@@ -662,7 +664,7 @@ struct Out { @location(0) hdr: vec4f }
         case K_PEBBLE: { if (GROUP == 2u) {
             let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u));
             let b = mix(mix(vec3f(0.125, 0.118, 0.105), vec3f(0.215, 0.195, 0.165), r.x), vec3f(0.120, 0.090, 0.070), step(0.7, r.y));
-            s = mat_stone(wp - vec3f(c0.x, c0.y, c0.z), ng, c0.seed, b, fp); if (r.z > 0.88) { s.alb = mix(s.alb, vec3f(0.62, 0.60, 0.56), smoothstep(0.6, 0.9, sin((wp.y - c0.y) * 260.0 + r.w * 9.0) * vis(60.0, fp))); }
+            s = mat_stone(wp - vec3f(c0.x, c0.y, c0.z), ng, c0.seed, b, fp); if (r.z > 0.88) { s.alb = mix(s.alb, vec3f(0.40, 0.38, 0.34), smoothstep(0.6, 0.9, sin((wp.y - c0.y) * 260.0 + r.w * 9.0) * vis(60.0, fp))); }
             let wet = smoothstep(0.65, 1.0, unpack4x8unorm(c0.tint).y) + g.wet; s.alb *= 1.0 - 0.4 * sat(wet); s.rough = mix(s.rough, 0.25, sat(wet)); contact_len = 0.05;
         } }
         default: { s = Surf(vec3f(1.0, 0.0, 1.0), 1.0, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.04); }
