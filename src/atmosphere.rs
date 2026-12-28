@@ -95,7 +95,7 @@ fn radiance(dir: Vec3, sun: Vec3) -> Vec3 {
 
 /// `sun` is the direction to the light that casts shadows. At night the moon takes over.
 pub fn compute(sun: Vec3, moon: bool, wet: f32) -> Sky {
-    let gain = if moon { 0.0035 } else { 1.0 };
+    let gain = if moon { 0.0050 } else { 1.0 };
     let tint = if moon { Vec3::new(0.72, 0.85, 1.15) } else { Vec3::ONE };
     let grey = crate::util::sat(wet);
     let mut lut: Vec<[f32; 4]> = (0..LUT_W * LUT_H)

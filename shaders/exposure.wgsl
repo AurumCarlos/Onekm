@@ -15,8 +15,8 @@ var<workgroup> acc: array<f32, 64>;
     if (i == 0u) {
         var m = 0.0; for (var k = 0u; k < 64u; k++) { m += acc[k]; }
         // Adapt fully by day, only partly at night, so that night stays dark.
-        let l = exp2(m / 64.0); let target_ = 0.20 / (l + 0.012) * smoothstep(0.0, 0.03, l + 0.004);
-        let e = clamp(target_, 0.02, 9.0);
+        let l = exp2(m / 64.0); let target_ = 0.20 / (l + 0.0065);
+        let e = clamp(target_, 0.02, 20.0);
         expo[0] = select(mix(expo[0], e, u.rate), e, expo[0] <= 0.0);
     }
 }

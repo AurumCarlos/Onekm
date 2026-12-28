@@ -74,6 +74,21 @@ fn ao_at(px: vec2f, z: f32) -> f32 {
     }
     return s / w;
 }
+// Falling drops as short streaks on three shells around the eye.
+fn rain(d: vec3f, dist: f32) -> f32 {
+    if (g.wet < 0.15) { return 0.0; }
+    let over = textureSampleLevel(t_indoor, s_lin, world_uv(g.cam.xz), 0.0);
+    if (over.x > 0.4 && g.cam.y < over.y) { return 0.0; }
+    let az = atan2(d.z, d.x); let el = d.y / max(length(d.xz), 0.05); var s = 0.0;
+    for (var i = 0u; i < 3u; i++) {
+        let z = array<f32, 3>(1.6, 4.0, 9.0)[i]; if (dist < z) { break; }
+        let x = (az + el * 0.04 * g.wind) * z * 22.0; let k = floor(x); let h = u01x4(hash2(vec2i(i32(k), i32(i)), 991u));
+        let y = el * z * 0.55 + g.time * 7.0 * 0.55 + h.x * 31.0; let n = u01(hash2(vec2i(i32(k), i32(floor(y))), 992u + i));
+        let w = 0.030 + 0.35 * g.pix * z * 22.0;
+        s += step(n, 0.75 * g.wet) * (1.0 - smoothstep(w * 0.4, w, abs(fract(x) - 0.2 - 0.6 * h.y))) * smoothstep(0.0, 0.05, fract(y)) * smoothstep(0.24, 0.12, fract(y)) * 0.030 / w;
+    }
+    return s * smoothstep(1.6, 0.7, abs(el));
+}
 fn ggx(n: vec3f, v: vec3f, l: vec3f, rough: f32, f0: vec3f) -> vec3f {
     let h = normalize(v + l); let nh = sat(dot(n, h)); let nv = max(dot(n, v), 1e-3); let nl = sat(dot(n, l));
     let a = max(rough * rough, 0.004); let a2 = a * a; let d = nh * nh * (a2 - 1.0) + 1.0;
@@ -282,7 +297,7 @@ struct Out { @location(0) hdr: vec4f }
     let id = textureLoad(t_id, px, 0).x; let kind = select(id >> 28u, K_NONE, z <= 0.0); let low = id & 0xfffffffu;
     if (group_of(kind) != GROUP) { discard; }
     let far_p = unproject(fc.xy, 1e-5); let vdir = normalize(far_p);
-    if (GROUP == 0u && z <= 0.0) { return Out(vec4f(sky_full(vdir, 6u) + sun_disc(vdir), 1.0)); }
+    if (GROUP == 0u && z <= 0.0) { return Out(vec4f(sky_full(vdir, 6u) + sun_disc(vdir) + g.sky_side * 0.30 * rain(vdir, 1e4), 1.0)); }
     let rel = unproject(fc.xy, z); let wp = rel + g.cam; let dist = length(rel); let v = -rel / dist;
     let ng = normalize(textureLoad(t_n, px, 0).xyz * 2.0 - 1.0);
     let aux = textureLoad(t_aux, px, 0);
@@ -440,6 +455,6 @@ struct Out { @location(0) hdr: vec4f }
         }
         c += l.col * fall * ao * (dif / PI * sat(dot(s.n, ld)) + ggx(s.n, v, ld, max(s.rough, 0.2), f0));
     }
-    c = apply_fog(c, rel);
+    c = apply_fog(c, rel) + g.sky_side * 0.30 * rain(-v, dist);
     return Out(vec4f(max(c, vec3f(0.0)), 1.0));
 }
