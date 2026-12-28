@@ -1,36 +1,77 @@
-# Plan
+# Plan for v0.2.0
 
-Goal: one square kilometre of European mountain valley, generated from a seed,
-with no external asset, that still holds up with the camera 20 cm above the ground.
+Goal: walking through this square kilometre should feel like walking through a real
+forest of the western Aveyron, where the crystalline Ségala meets the limestone causse,
+in early October after a few days of rain. All the effort goes outdoors; interiors stay
+as they were in v0.1.0. Still no external asset: everything comes from code and a seed.
+
+This file is the place to resume from. `[x]` steps are committed.
 
 ## Shape of the solution
 
-1. **Global plan, CPU, once per seed.** 5 km macro terrain (stream-power erosion),
-   a 1 km window chosen on its trunk river, 1 m heightfield (strata, droplet and
-   thermal erosion), river, village, paths, parcels, buildings, trees.
-2. **Placement data** is the contract between CPU and GPU: height and surface maps,
-   "part" instances (stones, tiles, beams, furniture), tree instances. It is hashed
-   with BLAKE3 to prove determinism.
-3. **Fine detail, GPU, on demand.** Ground cover is scattered by compute shaders
-   around the camera. Materials are functions of position evaluated per pixel, with
-   octaves faded by pixel footprint, so there is no texture resolution to run out of.
-4. **Renderer.** Thin G-buffer, AO, one material and lighting resolve, water, TAA.
+1. **Site first.** Geology (schist, gneiss, limestone), soil depth and acidity, water,
+   exposure are maps. Every species, stone and path reads them; nothing is placed by a
+   habitat name.
+2. **History next.** The forest is the result of 150 simulated years: competition for
+   light, coppicing, grazing, abandonment, storms, regrowth. Position, size, lean and
+   crown of a tree come out of it.
+3. **Paths by use.** Someone goes from one place to another, for some time, with some
+   load. Width, wear, mud, leaves and verges follow.
+4. **Detail around the eye.** Trees near the camera are grown one by one, plants and
+   litter are sown by compute shaders, materials are functions of position.
+5. **Two judges.** `still` renders off screen at full quality, in tiles, and decides on
+   detail. `low` in real time has to hold 15 fps in 1080p on an Intel HD 520.
 
 ## Steps
 
-| # | Step | Done when |
-|---|------|-----------|
-| 1 | Skeleton, `shot`, `probe`, `bench`, CI | captures come out without a window |
-| 2 | Relief and river | aerial view reads as a real valley |
-| 3 | Vertical slice, 20 m x 20 m | detail holds from 100 m to 1 cm |
-| 4 | Materials | rock, soil, wood, stone, tile, metal with wear and moisture |
-| 5 | Vegetation | grown trees, grass, flowers, litter, wind |
-| 6 | Human plan | village, paths, parcels, bridges, walls |
-| 7 | Buildings | grammar, roofs, furnished interiors |
-| 8 | Water, atmosphere, day/night, weather | |
-| 9 | Small detail, wildlife, sound | |
-| 10 | Optimisation, `probe` hunt | |
-| 11 | README, architecture, release | |
+- [ ] 1. Reference: `still`, 12 new cameras, captures before the work
+- [ ] 2. Terrain: geology, soils, moisture, springs, exposure, habitats
+- [ ] 3. Light under the canopy: sky light through the crowns, transmission, sun flecks,
+      morning mist, wet ground
+- [ ] 4. Pilot plot: 40 m x 40 m of chestnut wood with a sunken lane, a rill, a dry
+      stone wall and a fallen tree, taken to the final level
+- [ ] 5. Forest history, 150 years
+- [ ] 6. Trees: growth, bark, crowns, roots, autumn leaves, hollows, ivy, coppice
+- [ ] 7. Paths: whole network and the 2 km loop
+- [ ] 8. Floor and undergrowth: litter, plants, mosses, fungi, dead wood, rocks
+- [ ] 9. Water: river, rills, banks, current, wet pebbles, floating leaves
+- [ ] 10. Countryside: meadows, hedges, walls, orchards, hamlet, small heritage
+- [ ] 11. Life: animals, tracks, wind, falling leaves, sounds by place
+- [ ] 12. Defect hunt, docs, tests, README before/after, local tag v0.2.0
 
-Each step ends with captures that were looked at, three defects written in
-`JOURNAL.md`, and fixes for them.
+## Targets, counted by `onekm stats`
+
+| Domain | Target |
+|---|---|
+| Trees | 18 species, one shape per near tree, from seedling to hollow veteran and snag |
+| Low plants | 50 species, 5 of them ferns, several stages |
+| Fungi, mosses, lichens | 25 species |
+| Soils and litters | 20 types with continuous transitions |
+| Rocks | schist, gneiss, limestone, river pebbles, scree |
+| Outdoor objects | 100 parametric types with wear |
+| Materials | sharp at 0.5 mm with the camera at 20 cm |
+
+## Acceptance
+
+- [ ] Targets above reached and counted by `onekm stats`
+- [ ] At least 6 km of paths, all leading somewhere (animal runs and the abandoned
+      lane excepted)
+- [ ] 2 km loop, one image every 10 m: no repetition spotted, a find every 50 m or so
+- [ ] 40 new probes on 3 seeds: mean of 8 or more, none under 6
+- [ ] Out of 10 wide views the critic recognises southern France in autumn 7 times
+- [ ] `low` at 15 fps or more in 1080p on the HD 520
+- [ ] Last probes and last bench run after the last change
+
+## Quality loop
+
+After each visual step: `still` of the fixed cameras plus 10 new random positions, 7 of
+them in the forest, given to a reviewer that knows neither the code nor the intent. It
+scores each image out of 10, guesses region and season, and names the three things that
+look computer generated. Fix the cause in the generator, never one position. Repeat
+while the mean is under 8 or one image under 6; after three passes without progress,
+write the obstacle down and move on. Scores go to `JOURNAL.md` as given.
+
+## Resuming
+
+`JOURNAL.md` says what was done, what was seen, and what is known to be wrong.
+`ARCHITECTURE.md` describes the code as it is. Nothing is pushed: commits stay local.

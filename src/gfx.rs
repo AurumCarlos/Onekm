@@ -16,6 +16,8 @@ const CASCADES: usize = 4;
 const VIEW_STRIDE: u64 = 256;
 const COVER_BUCKETS: usize = 5 + PLANTS;
 const MAX_RINGS: usize = 16;
+/// Frames thrown away at the start of a tiled still.
+pub const WARM: u32 = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Quality {
@@ -32,14 +34,18 @@ pub struct Quality {
     pub min_px: f32,
     pub terrain: f32,
     pub scale: f32,
+    /// Stills only: the image is sown, drawn and shaded in tiles x tiles pieces.
+    pub tiles: u32,
 }
 
 #[rustfmt::skip]
-pub const PRESETS: [Quality; 4] = [
-    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 2.4, cover_reach: 0.50, trees: 0.16, card: 60.0, min_px: 2.6, terrain: 0.55, scale: 0.5 },
-    Quality { name: "medium", level: 1, shadow_res: 1536, cascades: 3, cover_step: 1.5, cover_reach: 0.8, trees: 0.45, card: 54.0, min_px: 1.6, terrain: 0.8, scale: 0.85 },
-    Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.0, card: 48.0, min_px: 1.1, terrain: 1.0, scale: 1.0 },
-    Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 1.8, card: 36.0, min_px: 0.8, terrain: 1.4, scale: 1.0 },
+pub const PRESETS: [Quality; 5] = [
+    Quality { name: "low", level: 0, shadow_res: 1024, cascades: 2, cover_step: 2.4, cover_reach: 0.50, trees: 0.16, card: 60.0, min_px: 2.6, terrain: 0.55, scale: 0.5, tiles: 1 },
+    Quality { name: "medium", level: 1, shadow_res: 1536, cascades: 3, cover_step: 1.5, cover_reach: 0.8, trees: 0.45, card: 54.0, min_px: 1.6, terrain: 0.8, scale: 0.85, tiles: 1 },
+    Quality { name: "high", level: 2, shadow_res: 2048, cascades: 4, cover_step: 1.0, cover_reach: 1.0, trees: 1.0, card: 48.0, min_px: 1.1, terrain: 1.0, scale: 1.0, tiles: 1 },
+    Quality { name: "ultra", level: 3, shadow_res: 4096, cascades: 4, cover_step: 0.85, cover_reach: 1.3, trees: 1.8, card: 36.0, min_px: 0.8, terrain: 1.4, scale: 1.0, tiles: 1 },
+    // Off-screen judge of detail, minutes per image. Never meant to run in a window.
+    Quality { name: "still", level: 4, shadow_res: 4096, cascades: 4, cover_step: 0.72, cover_reach: 1.8, trees: 4.0, card: 26.0, min_px: 0.45, terrain: 1.8, scale: 1.0, tiles: 4 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -503,6 +509,18 @@ fn planes(vp: Mat4) -> [Vec4; 6] {
         if l < 1e-6 { Vec4::new(0.0, 0.0, 0.0, 1e9) } else { p / l }
     };
     [norm(r[3] + r[0]), norm(r[3] - r[0]), norm(r[3] + r[1]), norm(r[3] - r[1]), norm(r[3] - r[2]), norm(r[2])]
+}
+/// Planes of the part of a view between two abscissas and two ordinates, in clip units.
+fn tile_planes(vp: Mat4, x: [f32; 2], y: [f32; 2]) -> [Vec4; 6] {
+    let (sx, sy) = (2.0 / (x[1] - x[0]), 2.0 / (y[1] - y[0]));
+    let crop = Mat4::from_cols(
+        Vec4::new(sx, 0.0, 0.0, 0.0),
+        Vec4::new(0.0, sy, 0.0, 0.0),
+        Vec4::Z,
+        Vec4::new(-(x[0] + x[1]) * 0.5 * sx, -(y[0] + y[1]) * 0.5 * sy, 0.0, 1.0),
+    );
+    // The offset multiplies w, which is what the last column of a clip-space matrix does.
+    planes(crop * vp)
 }
 /// World to view rotation, camera looking down -z.
 fn look_to(f: Vec3, up: Vec3) -> Mat4 {
@@ -1213,7 +1231,7 @@ impl Renderer {
             .filter(|x| x.0 < 70.0)
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let nl = [6, 10, 16, 16][self.q.level as usize].min(near.len());
+        let nl = [6, 10, 16, 16, 16][self.q.level as usize].min(near.len());
         let mut lights = [GpuLight::zeroed(); 16];
         for (slot, (_, i)) in lights.iter_mut().zip(near.iter().take(nl)) {
             let l = &w.lamps[*i];
@@ -1316,7 +1334,10 @@ impl Renderer {
         let out_blend =
             [out_size.x as f32, out_size.y as f32, if overlay { (out_size.y / 540).max(1) as f32 } else { 0.0 }, 0.0];
         self.queue.write_buffer(&self.fin_u, 0, bytemuck::cast_slice(&out_blend));
-        let blend = if self.still { 1.0 / (self.frame as f32 + 1.0) } else { 0.10 };
+        // Tiles look at their neighbours for occlusion, which only exist from the second frame on,
+        // and exposure needs a few frames to settle: the first ones of a still are thrown away.
+        let warm = if self.q.tiles > 1 { WARM } else { 0 };
+        let blend = if self.still { 1.0 / (self.frame.saturating_sub(warm) as f32 + 1.0) } else { 0.10 };
         self.queue.write_buffer(
             &self.taa_u,
             0,
@@ -1344,6 +1365,13 @@ impl Renderer {
         let mut names = vec![];
         let t = self.targets.as_ref().unwrap();
         let p = &self.pipes;
+        let tiled = self.still && self.q.tiles > 1;
+        // Long submissions are reset by the driver of small GPUs: stills are cut in many short ones.
+        let flush = |enc: &mut wgpu::CommandEncoder| {
+            let done = std::mem::replace(enc, dev.create_command_encoder(&Default::default()));
+            self.queue.submit([done.finish()]);
+            self.wait();
+        };
         let qs = if self.profile { self.queries.as_ref().map(|q| &q.0) } else { None };
         let mut enc = dev.create_command_encoder(&Default::default());
         let stamp = |names: &mut Vec<&'static str>, n: &'static str| {
@@ -1377,7 +1405,7 @@ impl Renderer {
                 }
             }
             c.set_pipeline(&p.scatter);
-            for (i, r) in self.rings.iter().enumerate().filter(|_| sow) {
+            for (i, r) in self.rings.iter().enumerate().filter(|_| sow && !tiled) {
                 c.set_bind_group(1, &self.b_scatter, &[i as u32 * 256]);
                 c.dispatch_workgroups(r.n / 8, r.n / 8, 1);
             }
@@ -1454,25 +1482,38 @@ impl Renderer {
             draw_trees(&mut r, &tree_draws[c + 1].0, &p.s_wood, &p.s_leaf, &p.s_leaf);
             r.set_pipeline(&p.s_card);
             r.draw(0..6, tree_draws[c + 1].1.clone());
-            if c == 0 && self.q.level >= 2 {
+            if c == 0 && self.q.level >= 2 && !tiled {
                 draw_plants(&mut r, &p.s_blade, &p.s_plant);
             }
         }
-        {
-            let ts = stamp(&mut names, "g-buffer");
-            let clear = |view, c| {
+        // What a G-buffer pass draws.
+        const FIXED: u32 = 1;
+        const TREES: u32 = 2;
+        const COVER: u32 = 4;
+        let gbuffer = |enc: &mut wgpu::CommandEncoder,
+                       names: &mut Vec<&'static str>,
+                       what: u32,
+                       first: bool,
+                       scissor: Option<[u32; 4]>| {
+            let ts = stamp(names, "g-buffer");
+            let att = |view| {
                 Some(wgpu::RenderPassColorAttachment {
                     view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(c), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load },
+                        store: wgpu::StoreOp::Store,
+                    },
                 })
             };
-            let zero = wgpu::Color::TRANSPARENT;
             let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("g-buffer"),
-                color_attachments: &[clear(&t.n, zero), clear(&t.aux, zero), clear(&t.id, zero)],
-                depth_stencil_attachment: Some(depth_att(&t.depth, wgpu::LoadOp::Clear(0.0))),
+                color_attachments: &[att(&t.n), att(&t.aux), att(&t.id)],
+                depth_stencil_attachment: Some(depth_att(
+                    &t.depth,
+                    if first { wgpu::LoadOp::Clear(0.0) } else { wgpu::LoadOp::Load },
+                )),
                 timestamp_writes: ts.map(|(q, a, b)| wgpu::RenderPassTimestampWrites {
                     query_set: q,
                     beginning_of_pass_write_index: Some(a),
@@ -1480,41 +1521,54 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
+            if let Some([x, y, w, h]) = scissor {
+                r.set_scissor_rect(x, y, w, h);
+            }
             r.set_bind_group(0, &self.b0, &[]);
+            r.set_bind_group(1, &self.b_cover_draw, &[]);
             r.set_bind_group(2, &self.b_view, &[0]);
-            draw_parts(&mut r, 0, &p.parts);
-            r.set_pipeline(&p.terrain);
-            r.set_vertex_buffer(0, self.patches.slice(..));
-            r.set_index_buffer(self.grid_i.slice(..), wgpu::IndexFormat::Uint32);
-            r.draw_indexed(0..self.grid_n, 0, 0..nland);
-            draw_trees(&mut r, &tree_draws[0].0, &p.wood, &p.leaf_near, &p.leaf_far);
-            r.set_pipeline(&p.card);
-            r.draw(0..6, tree_draws[0].1.clone());
-            draw_plants(&mut r, &p.blade_near, &p.plant);
-            r.set_pipeline(&p.blade_far);
-            r.draw_indirect(&self.cover_args, 20);
-            r.set_pipeline(&p.litter);
-            r.draw_indirect(&self.cover_args, 40);
-            r.set_pipeline(&p.fauna);
-            r.draw(0..192, 0..FAUNA);
-            r.set_pipeline(&p.pebble);
-            r.set_vertex_buffer(0, self.shape_v.slice(..));
-            r.set_index_buffer(self.shape_i.slice(..), wgpu::IndexFormat::Uint32);
-            r.draw_indexed_indirect(&self.cover_args, 60);
-            r.draw_indexed_indirect(&self.cover_args, 80);
-            r.set_pipeline(&p.far);
-            r.set_index_buffer(self.far_i.slice(..), wgpu::IndexFormat::Uint32);
-            r.draw_indexed(0..self.far_n, 0, 0..1);
-        }
+            if what & FIXED != 0 {
+                draw_parts(&mut r, 0, &p.parts);
+                r.set_pipeline(&p.terrain);
+                r.set_vertex_buffer(0, self.patches.slice(..));
+                r.set_index_buffer(self.grid_i.slice(..), wgpu::IndexFormat::Uint32);
+                r.draw_indexed(0..self.grid_n, 0, 0..nland);
+            }
+            if what & TREES != 0 {
+                draw_trees(&mut r, &tree_draws[0].0, &p.wood, &p.leaf_near, &p.leaf_far);
+                r.set_pipeline(&p.card);
+                r.draw(0..6, tree_draws[0].1.clone());
+            }
+            if what & COVER != 0 {
+                draw_plants(&mut r, &p.blade_near, &p.plant);
+                r.set_pipeline(&p.blade_far);
+                r.draw_indirect(&self.cover_args, 20);
+                r.set_pipeline(&p.litter);
+                r.draw_indirect(&self.cover_args, 40);
+                r.set_pipeline(&p.pebble);
+                r.set_vertex_buffer(0, self.shape_v.slice(..));
+                r.set_index_buffer(self.shape_i.slice(..), wgpu::IndexFormat::Uint32);
+                r.draw_indexed_indirect(&self.cover_args, 60);
+                r.draw_indexed_indirect(&self.cover_args, 80);
+            }
+            if what & FIXED != 0 {
+                r.set_bind_group(1, &self.b_cover_draw, &[]);
+                r.set_pipeline(&p.fauna);
+                r.draw(0..192, 0..FAUNA);
+                r.set_pipeline(&p.far);
+                r.set_index_buffer(self.far_i.slice(..), wgpu::IndexFormat::Uint32);
+                r.draw_indexed(0..self.far_n, 0, 0..1);
+            }
+        };
         let full = |enc: &mut wgpu::CommandEncoder,
                     names: &mut Vec<&'static str>,
                     name: &'static str,
                     pipe: &[&wgpu::RenderPipeline],
                     b1: &wgpu::BindGroup,
                     dst: &wgpu::TextureView,
-                    scissor: Option<(u32, u32)>| {
+                    scissor: Option<[u32; 4]>| {
             let ts = stamp(names, name);
-            let load = if scissor.is_some_and(|s| s.0 > 0) {
+            let load = if scissor.is_some_and(|s| s[0] + s[1] > 0 || tiled) {
                 wgpu::LoadOp::Load
             } else {
                 wgpu::LoadOp::Clear(wgpu::Color::BLACK)
@@ -1536,8 +1590,8 @@ impl Renderer {
             });
             r.set_bind_group(0, &self.b0, &[]);
             r.set_bind_group(1, b1, &[]);
-            if let Some((y, h)) = scissor {
-                r.set_scissor_rect(0, y, size.x, h);
+            if let Some([x, y, w, h]) = scissor {
+                r.set_scissor_rect(x, y, w, h);
             }
             for p in pipe {
                 r.set_pipeline(p);
@@ -1545,19 +1599,90 @@ impl Renderer {
             }
         };
         let res: Vec<&wgpu::RenderPipeline> = p.resolve.iter().collect();
-        full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, None);
-        if self.still {
-            // Slow GPUs reset long submissions, so stills shade in bands.
-            self.queue.submit([enc.finish()]);
+        if tiled {
+            flush(&mut enc);
+            gbuffer(&mut enc, &mut names, FIXED, true, None);
+            flush(&mut enc);
+            gbuffer(&mut enc, &mut names, TREES, false, None);
+            flush(&mut enc);
+            let n = self.q.tiles;
+            let sow_tile = |enc: &mut wgpu::CommandEncoder, k: u32, margin: u32| -> [u32; 4] {
+                let (i, j) = (k % n, k / n);
+                let (x0, x1) = (size.x * i / n, size.x * (i + 1) / n);
+                let (y0, y1) = (size.y * j / n, size.y * (j + 1) / n);
+                let (a, b) = (x0.saturating_sub(margin), (x1 + margin).min(size.x));
+                let (c, d) = (y0.saturating_sub(margin), (y1 + margin).min(size.y));
+                let mut rings = self.rings.clone();
+                let s = size.as_vec2();
+                let pl = tile_planes(
+                    clean,
+                    [a as f32 / s.x * 2.0 - 1.0, b as f32 / s.x * 2.0 - 1.0],
+                    [1.0 - d as f32 / s.y * 2.0, 1.0 - c as f32 / s.y * 2.0],
+                );
+                for r in &mut rings {
+                    r.planes = pl.map(|p| p.to_array());
+                }
+                self.queue.write_buffer(&self.rings_buf, 0, bytemuck::cast_slice(&rings));
+                enc.copy_buffer_to_buffer(
+                    &self.cover_args_tpl,
+                    0,
+                    &self.cover_args,
+                    0,
+                    Some(COVER_BUCKETS as u64 * 20),
+                );
+                let mut c_ = enc.begin_compute_pass(&Default::default());
+                c_.set_bind_group(0, &self.b0, &[]);
+                c_.set_pipeline(&p.scatter);
+                for (i, r) in self.rings.iter().enumerate() {
+                    c_.set_bind_group(1, &self.b_scatter, &[i as u32 * 256]);
+                    c_.dispatch_workgroups(r.n / 8, r.n / 8, 1);
+                }
+                [a, c, b - a, d - c]
+            };
+            if lit {
+                // Plants of every tile cast shadows before any tile is shaded.
+                for k in 0..n * n {
+                    sow_tile(&mut enc, k, 0);
+                    let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("shadow of plants"),
+                        color_attachments: &[],
+                        depth_stencil_attachment: Some(depth_att(&self.shadow_layers[0], wgpu::LoadOp::Load)),
+                        ..Default::default()
+                    });
+                    r.set_bind_group(0, &self.b0, &[]);
+                    r.set_bind_group(2, &self.b_view, &[VIEW_STRIDE as u32]);
+                    draw_plants(&mut r, &p.s_blade, &p.s_plant);
+                    drop(r);
+                    flush(&mut enc);
+                }
+            }
+            for k in 0..n * n {
+                let wide = sow_tile(&mut enc, k, 96);
+                gbuffer(&mut enc, &mut names, COVER, false, Some(wide));
+                flush(&mut enc);
+                let (i, j) = (k % n, k / n);
+                let (x0, x1) = (size.x * i / n, size.x * (i + 1) / n);
+                let (y0, y1) = (size.y * j / n, size.y * (j + 1) / n);
+                let near = [x0, y0, x1 - x0, y1 - y0];
+                let half = [x0 / 2, y0 / 2, x1.div_ceil(2) - x0 / 2, y1.div_ceil(2) - y0 / 2];
+                full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, Some(half));
+                full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, Some(near));
+                flush(&mut enc);
+            }
+        } else if self.still {
+            gbuffer(&mut enc, &mut names, FIXED | TREES | COVER, true, None);
+            full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, None);
+            flush(&mut enc);
             let bands = 6;
             for b in 0..bands {
-                enc = dev.create_command_encoder(&Default::default());
                 let (y0, y1) = (size.y * b / bands, size.y * (b + 1) / bands);
-                full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, Some((y0, y1 - y0)));
-                self.queue.submit([enc.finish()]);
+                let band = Some([0, y0, size.x, y1 - y0]);
+                full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, band);
+                flush(&mut enc);
             }
-            enc = dev.create_command_encoder(&Default::default());
         } else {
+            gbuffer(&mut enc, &mut names, FIXED | TREES | COVER, true, None);
+            full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, None);
             full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, None);
         }
         if nwet > 0 {

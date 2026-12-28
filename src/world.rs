@@ -215,6 +215,7 @@ impl World {
         dead_wood(seed, &terrain, &maps, &mut parts);
         lap("rocks");
         find_places(&terrain, &maps, &trees, &mut places);
+        crate::views::find(&terrain, &maps, &trees, &plan.paths, plan.centre, &mut places);
         let groups = group(&mut parts);
         let mut w = World {
             seed,

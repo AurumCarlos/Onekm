@@ -43,7 +43,7 @@ impl Studio {
         let world = World::generate(v.seed, &lib);
         log(&format!("{} parts, {} trees, hash {}", world.parts.len(), world.trees.len(), world.hash));
         let mut q = quality(v.quality.as_deref().or(Some(default_quality)), gpu.integrated())?;
-        if default_quality == "high" {
+        if default_quality != "low" {
             q.scale = 1.0;
         }
         let r = Renderer::new(&gpu, &world, &lib, q, FORMAT);
@@ -66,7 +66,8 @@ impl Studio {
         let view = self.target.create_view(&Default::default());
         self.r.still = true;
         self.r.cut();
-        for _ in 0..frames.max(1) {
+        let warm = if self.r.q.tiles > 1 { crate::gfx::WARM } else { 0 };
+        for _ in 0..frames.max(1) + warm {
             self.r.draw(&self.world, &self.lib, cam, &self.env, &view, self.size, false);
             self.r.wait();
         }
@@ -140,7 +141,7 @@ pub fn shot(
         let [x, h, z, yaw, pitch] = n[..] else { bail!("--at takes x,height,z,yaw,pitch") };
         let pos = Vec3::new(x, s.world.ground(Vec2::new(x, z)) + h, z);
         list.push((
-            out.to_path_buf(),
+            if out.extension().is_none() { out.join("at.png") } else { out.to_path_buf() },
             Camera { pos, yaw: yaw.to_radians(), pitch: pitch.to_radians(), fov: 1.05 },
             None,
         ));
@@ -154,14 +155,17 @@ pub fn shot(
                 it.map(|x| x.parse()).collect::<Result<_, _>>().context("camera@hour@rain takes numbers")?;
             let env =
                 (!set.is_empty()).then(|| Env { hour: set[0], wet: set.get(1).copied().unwrap_or(v.rain), ..s.env });
-            if name == "all" {
+            if name == "new" {
+                let own = all.iter().filter(|(n, _)| crate::views::NAMES.contains(n));
+                list.extend(own.map(|(n, c)| (out.join(format!("{n}.png")), *c, env)));
+            } else if name == "all" {
                 list.extend(all.iter().map(|(n, c)| (out.join(format!("{n}.png")), *c, env)));
             } else {
                 let Some((_, c)) = all.iter().find(|(n, _)| *n == name) else {
                     bail!("unknown camera `{name}`: {}", all.iter().map(|c| c.0).collect::<Vec<_>>().join(", "));
                 };
                 list.push((
-                    if cam.contains(',') {
+                    if cam.contains(',') || out.extension().is_none() {
                         out.join(format!("{}.png", item.replace('@', "_")))
                     } else {
                         out.to_path_buf()
@@ -210,6 +214,39 @@ pub fn probe(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> Re
         let pitch = (g.dot(Vec2::new(yaw.cos(), yaw.sin()))).atan() - 0.22;
         let cam = Camera { pos: Vec3::new(p.x, s.world.ground(p) + 0.20, p.y), yaw, pitch, fov: 1.05 };
         s.still(&cam, frames, &out.join(format!("{k:02}.png")))?;
+    }
+    Ok(())
+}
+
+/// Eye-level stills at random dry places a walker can stand on, seven out of ten in the woods.
+pub fn random(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> Result<()> {
+    let mut s = Studio::new(v, "still")?;
+    let mut rng = Rng::new(v.seed ^ draw.wrapping_mul(0x51_7c), 778);
+    for k in 0..count {
+        let wood = k % 10 < 7;
+        let p = loop {
+            let p = Vec2::new(rng.range(-HALF + 8.0, HALF - 8.0), rng.range(-HALF + 8.0, HALF - 8.0));
+            let (t, i) = (&s.world.terrain, s.world.terrain.h.index(p));
+            let free = s.world.trees.iter().all(|t| Vec2::new(t.pos.x, t.pos.z).distance(p) > 0.9);
+            let built = s.world.indoor(p)[0] > 0.3;
+            if t.water_level.d[i] < t.h.d[i] - 0.05
+                && (s.world.maps.canopy.d[i] > 0.55) == wood
+                && t.h.slope(p) < 0.9
+                && free
+                && !built
+            {
+                break p;
+            }
+        };
+        let yaw = rng.f() * std::f32::consts::TAU;
+        let g = s.world.terrain.h.gradient(p);
+        let low = rng.chance(0.3);
+        let pitch = (0.7 * g.dot(Vec2::new(yaw.cos(), yaw.sin()))).atan() - if low { 0.30 } else { 0.10 };
+        let h = if low { 0.35 } else { 1.62 };
+        let cam = Camera { pos: Vec3::new(p.x, s.world.ground(p) + h, p.y), yaw, pitch, fov: 1.05 };
+        let t = Instant::now();
+        s.still(&cam, frames, &out.join(format!("{k:02}.png")))?;
+        log(&format!("{:.0} s", t.elapsed().as_secs_f32()));
     }
     Ok(())
 }

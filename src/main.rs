@@ -14,6 +14,7 @@ mod terrain;
 mod tests;
 mod trees;
 mod util;
+mod views;
 mod world;
 
 use anyhow::{Result, bail};
@@ -76,6 +77,29 @@ enum Cmd {
         #[arg(long)]
         profile: bool,
     },
+    /// Off-screen render at maximum quality, in tiles, minutes per image
+    Still {
+        /// Camera names, `new` for the twelve of the forest and countryside, or `all`
+        #[arg(long, default_value = "new")]
+        cam: String,
+        /// Explicit camera instead: x,height above ground,z,yaw,pitch in metres and degrees
+        #[arg(long, allow_hyphen_values = true)]
+        at: Option<String>,
+        /// Random eye-level positions instead of cameras
+        #[arg(long)]
+        random: Option<u32>,
+        /// Changes the draw of random positions
+        #[arg(long, default_value_t = 0)]
+        draw: u64,
+        #[arg(long, default_value = "out/still")]
+        out: PathBuf,
+        /// Accumulated frames: noise falls with their square root
+        #[arg(long, default_value_t = 48)]
+        frames: u32,
+        /// Vertical field of view in degrees
+        #[arg(long)]
+        fov: Option<f32>,
+    },
     /// Random spots, camera 20 cm above the ground
     Probe {
         #[arg(long, default_value_t = 20)]
@@ -117,7 +141,7 @@ pub fn quality(name: Option<&str>, integrated: bool) -> Result<gfx::Quality> {
     let name = name.unwrap_or(if integrated { "low" } else { "high" });
     match gfx::PRESETS.iter().find(|q| q.name == name) {
         Some(q) => Ok(*q),
-        None => bail!("unknown quality `{name}`: use low, medium, high or ultra"),
+        None => bail!("unknown quality `{name}`: use low, medium, high, ultra or still"),
     }
 }
 
@@ -129,6 +153,11 @@ fn main() -> Result<()> {
         Cmd::Shot { cam, at, out, frames, fov, profile } => {
             capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile)
         }
+        Cmd::Still { cam, at, random: None, out, frames, fov, .. } => {
+            let v = ViewArgs { quality: v.quality.or(Some("still".into())), ..v };
+            capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, false)
+        }
+        Cmd::Still { random: Some(n), draw, out, frames, .. } => capture::random(&v, n, &out, frames, draw),
         Cmd::Probe { count, out, frames, draw } => capture::probe(&v, count, &out, frames, draw),
         Cmd::Descent { steps, out, frames } => capture::descent(&v, steps, &out, frames),
         Cmd::Bench { seconds } => capture::bench(&v, seconds),
