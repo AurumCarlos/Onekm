@@ -1,0 +1,399 @@
+@group(1) @binding(1) var t_depth: texture_depth_2d;
+@group(1) @binding(2) var t_n: texture_2d<f32>;
+@group(1) @binding(3) var t_aux: texture_2d<f32>;
+@group(1) @binding(4) var t_id: texture_2d<u32>;
+@group(1) @binding(5) var t_ao: texture_2d<f32>;
+@group(1) @binding(6) var t_shadow: texture_depth_2d_array;
+@group(1) @binding(7) var s_cmp: sampler_comparison;
+@group(1) @binding(8) var<storage, read> cover: array<Cover>;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    return vec4f(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
+}
+fn unproject(px: vec2f, z: f32) -> vec3f {
+    let w = g.inv_vp * vec4f(px.x * g.screen.z * 2.0 - 1.0, 1.0 - px.y * g.screen.w * 2.0, z, 1.0);
+    return w.xyz / w.w;
+}
+
+fn shadow_at(rel: vec3f, n: vec3f, px: vec2f) -> f32 {
+    let h = hash2(vec2i(px), u32(g.frame) * 13u + 5u); let a = u01(h) * 6.2832;
+    let rot = mat2x2f(cos(a), sin(a), -sin(a), cos(a));
+    for (var i = 0; i < 4; i++) {
+        let inf = g.cascade_info[i];
+        if (inf.w < 0.5) { continue; }
+        let q = rel + n * inf.y * (1.2 + 1.6 * (1.0 - sat(dot(n, g.sun))));
+        let c = g.cascade[i] * vec4f(q, 1.0);
+        let edge = 0.985 - 0.06 * u01(hash_u(h));
+        if (max(abs(c.x), abs(c.y)) > edge || c.z < 0.0 || c.z > 1.0) { continue; }
+        let uv = c.xy * vec2f(0.5, -0.5) + 0.5;
+        let ts = 1.0 / f32(textureDimensions(t_shadow).x);
+        // Penumbra widens a little with the cascade so that far leaves read as dapple.
+        var s = 0.0;
+        for (var k = 0; k < 6; k++) {
+            let r = sqrt((f32(k) + 0.5) / 6.0) * 1.9; let b = f32(k) * 2.4;
+            s += textureSampleCompareLevel(t_shadow, s_cmp, uv + rot * vec2f(cos(b), sin(b)) * r * ts, i, c.z);
+        }
+        return s / 6.0;
+    }
+    return 1.0;
+}
+// Relief beyond the shadow maps: walk the heightfield toward the sun.
+fn relief_shadow(rel: vec3f) -> f32 {
+    if (g.sun.y > 0.9) { return 1.0; }
+    let p = rel + g.cam; var s = 1.0; var t = 6.0;
+    for (var i = 0; i < 18; i++) {
+        let q = p + g.sun * t;
+        if (q.y > 330.0) { break; }
+        var h: f32;
+        if (max(abs(q.x), abs(q.z)) < 498.0) { h = terrain_h_fast(q.xz); } else { h = macro_h(q.xz); }
+        s = min(s, sat(0.5 + 9.0 * (q.y - h) / t));
+        t *= 1.30;
+    }
+    return s;
+}
+// Short march in the depth buffer for blades, pebbles and nails.
+fn contact(rel: vec3f, px: vec2f, len: f32) -> f32 {
+    let j = u01(hash2(vec2i(px), u32(g.frame) * 3u));
+    for (var i = 0; i < 7; i++) {
+        let q = rel + g.sun * len * (f32(i) + 0.3 + 0.7 * j) / 7.0;
+        let c = g.vp * vec4f(q, 1.0);
+        let uv = c.xy / c.w * vec2f(0.5, -0.5) + 0.5;
+        if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return 1.0; }
+        let z = textureLoad(t_depth, vec2i(uv * g.screen.xy), 0);
+        let behind = 1.0 / max(z, 1e-6) - 1.0 / max(c.z / c.w, 1e-6);
+        if (behind < 0.0 && -behind * 0.05 < len * 0.35 + 0.004 && -behind * 0.05 > 0.0006) { return 0.25; }
+    }
+    return 1.0;
+}
+fn ao_at(px: vec2f, z: f32) -> f32 {
+    let b = vec2i(floor(px * 0.5 - 0.25)); var s = 0.0; var w = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let q = b + vec2i(i % 3 - 1, i / 3 - 1);
+        let zq = textureLoad(t_depth, clamp(q * 2, vec2i(0), vec2i(g.screen.xy) - 1), 0);
+        let k = 1.0 / (1e-3 + abs(zq - z) / max(z, 1e-6)); s += k * textureLoad(t_ao, clamp(q, vec2i(0), vec2i(textureDimensions(t_ao)) - 1), 0).x; w += k;
+    }
+    return s / w;
+}
+fn ggx(n: vec3f, v: vec3f, l: vec3f, rough: f32, f0: vec3f) -> vec3f {
+    let h = normalize(v + l); let nh = sat(dot(n, h)); let nv = max(dot(n, v), 1e-3); let nl = sat(dot(n, l));
+    let a = max(rough * rough, 0.004); let a2 = a * a; let d = nh * nh * (a2 - 1.0) + 1.0;
+    let vis_ = 0.5 / (nl * sqrt(nv*nv*(1.0-a2)+a2) + nv * sqrt(nl*nl*(1.0-a2)+a2) + 1e-4);
+    return (f0 + (1.0 - f0) * pow(1.0 - sat(dot(v, h)), 5.0)) * a2 / (PI * d * d) * vis_ * nl;
+}
+fn ambient(n: vec3f) -> vec3f {
+    let up = n.y * 0.5 + 0.5;
+    return mix(mix(g.sky_ground, g.sky_side, sat(up * 2.0)), g.sky_up, sat(up * 2.0 - 1.0) * 0.8);
+}
+
+fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
+    let p = wp.xz;
+    let rl = ground_relief(p, m, fp * 1.5);
+    let nn = normalize(ng - vec3f(rl.y, 0.0, rl.z) * 0.9);
+    // Bare earth, darker where leaves rot into it.
+    let tone = noise2(p * 0.6, 21u) * 0.5 + noise2(p * 5.0, 22u) * 0.3 * vis(5.0, fp);
+    var c = mix(vec3f(0.150, 0.105, 0.066), vec3f(0.066, 0.046, 0.031), smoothstep(0.2, 0.8, m.canopy + 0.3 * tone));
+    if (m.use_ == 3u) { c = vec3f(0.110, 0.074, 0.046); }
+    c *= 1.0 + 0.35 * tone;
+    var gr = vec3f(0.0);
+    // Crumbs and grit down to the millimetre.
+    let f = fbm3(wp, 42.0, 0.0065, 6u, fp, 23u);
+    c *= 1.0 + 42.0 * f.w * vis(42.0, fp); gr += f.xyz * 1.0;
+    let on_path = 1.0 - smoothstep(-0.3, 0.7, m.path + 0.35 * noise2(p * 1.7, g.seed ^ 203u));
+    c = mix(c, vec3f(0.235, 0.185, 0.125) * (1.0 + 0.3 * tone), on_path * 0.85);
+    var s = Surf(c, 0.95, nn, 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
+
+    // Gravel, sorted by where it comes from.
+    let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), 0.9 * m.scree), max(on_path * 0.45, smoothstep(1.6, -0.5, m.water)));
+    let paved = select(0.0, on_path, m.use_ == 7u);
+    if (paved > 0.02) {
+        let k = pack_stones(p, 0.17, fp, 33u);
+        let sc = vec3f(0.27, 0.25, 0.22) * (0.65 + 0.7 * k.tone);
+        let lf = fbm3(wp, 60.0, 0.002, 4u, fp, 34u);
+        s.alb = mix(s.alb, mix(sc * (1.0 + 60.0 * lf.w), s.alb * 0.75, k.gap), paved);
+        gr += (vec3f(k.gr.x, 0.0, k.gr.y) * 0.9 + lf.xyz) * paved * (1.0 - 0.6 * k.gap);
+        s.rough = mix(s.rough, 0.62, paved * (1.0 - k.gap)); s.occ *= 1.0 - 0.45 * k.gap * paved;
+    } else if (gravel > 0.02) {
+        var h = 0.0;
+        for (var i = 0u; i < 3u; i++) {
+            let sz = array<f32, 3>(0.085, 0.027, 0.008)[i];
+            let k = pack_stones(p + f32(i) * 3.7, sz, fp, 41u + i * 5u);
+            let cover_ = smoothstep(0.25, 0.75, gravel + 0.5 * noise2(p * 1.3 + f32(i) * 9.0, 43u + i) - 0.12 * f32(2u - i));
+            let hue = u01x4(hash_u(k.id + 1u));
+            let sc = mix(mix(vec3f(0.30, 0.285, 0.25), vec3f(0.40, 0.37, 0.31), hue.x), vec3f(0.22, 0.18, 0.15), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
+            let on = cover_ * (1.0 - k.gap);
+            s.alb = mix(s.alb, sc, on * 0.95); s.occ = mix(s.occ, 1.0 - 0.55 * k.gap, cover_ * 0.7);
+            s.rough = mix(s.rough, 0.75, on);
+            gr = mix(gr, vec3f(k.gr.x, 0.0, k.gr.y) * 0.8, cover_);
+        }
+    }
+    s.n = bump(nn, gr);
+    if (m.rock > 0.02) {
+        let rk = mat_rock(wp, normalize(mix(nn, ng, 0.3)), fp, m.moist);
+        let k = smoothstep(0.25, 0.55, m.rock + 6.0 * rl.x * 0.2 + 0.25 * noise2(p * 2.7, 45u));
+        s.alb = mix(s.alb, rk.alb, k); s.n = normalize(mix(s.n, rk.n, k)); s.rough = mix(s.rough, rk.rough, k); s.occ = mix(s.occ, rk.occ, k);
+    }
+    // Damp earth is darker and a little shiny; puddles sit in the ruts.
+    let damp = smoothstep(0.35, 0.95, m.moist) * 0.55 + 0.4 * g.wet + 0.5 * smoothstep(0.7, -0.1, m.water);
+    s.alb *= 1.0 - 0.5 * sat(damp); s.rough = mix(s.rough, 0.45, sat(damp) * 0.6);
+    let puddle = smoothstep(0.012, 0.028, -rl.x - 0.03 + 0.05 * g.wet) * on_path * smoothstep(0.2, 0.7, g.wet) * smoothstep(0.93, 0.985, ng.y);
+    s.n = normalize(mix(s.n, vec3f(0.0, 1.0, 0.0), puddle)); s.rough = mix(s.rough, 0.04, puddle); s.alb *= 1.0 - 0.6 * puddle;
+
+    // Moss and dead thatch between the blades, then turf as blades become too small to draw.
+    let gd = grass_density(p, m); let dry = dryness(p, m);
+    let thatch = smoothstep(-0.1, 0.5, noise2(p * 9.0, 47u) + 0.6 * noise2(p * 60.0, 48u) * vis(60.0, fp)) * gd * 0.6;
+    s.alb = mix(s.alb, mix(vec3f(0.055, 0.075, 0.018), vec3f(0.17, 0.135, 0.065), 0.35 + 0.6 * dry), thatch);
+    let far = smoothstep(18.0, 95.0, dist);
+    var turf = mix(vec3f(0.060, 0.098, 0.022), vec3f(0.165, 0.150, 0.052), dry * 0.85);
+    turf *= 1.0 + 0.30 * noise2(p * 0.9, 49u) * vis(0.9, fp) + 0.2 * noise2(p * 0.17, 50u);
+    if (m.use_ == 2u) { turf = vec3f(0.33, 0.24, 0.085) * (1.0 + 0.18 * noise2(p * 0.5, 49u)); s.alb = mix(s.alb, turf, smoothstep(6.0, 60.0, dist) * smoothstep(0.4, 1.0, m.path)); }
+    if (m.use_ == 6u) { turf = mix(turf, vec3f(0.16, 0.155, 0.055), 0.45); }
+    s.alb = mix(s.alb, turf, gd * mix(0.35, 0.96, far));
+    s.trans = 0.25 * gd * far;
+    s.n = normalize(mix(s.n, ng, 0.75 * far * gd));
+    overgrow(&s, wp, ng, m.moist - 0.25, sat(0.25 + m.rock + 0.5 * m.canopy - on_path), fp);
+    return s;
+}
+
+fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32, idx: u32) -> Surf {
+    let q = part_quat(p); let lp = quat_inv_rot(q, wp - vec3f(p.px, p.py, p.pz));
+    let mat = (p.shape_mat >> 8u) & 0xffu; let r = u01x4(hash_u(p.seed ^ 0x51edu));
+    let tint = f32((p.shape_mat >> 16u) & 0xffu) / 255.0;
+    var axis = 1u; if (p.hx > p.hy && p.hx > p.hz) { axis = 0u; } else if (p.hz > p.hy) { axis = 2u; }
+    let expo = 1.0 - inside;
+    var s: Surf;
+    switch mat {
+        case 0u: { s = mat_stone(lp, ng, p.seed, mix(vec3f(0.36, 0.33, 0.275), vec3f(0.27, 0.25, 0.225), tint), fp); overgrow(&s, wp, ng, moist, expo, fp); }
+        case 1u: { s = mat_rock(wp + r.xyz * 3.0, ng, fp, moist); overgrow(&s, wp, ng, moist + 0.12, 1.0, fp); }
+        case 2u: { // mortar and render, patched and stained
+            let a = fbm3(wp, 1.1, 0.5, 5u, fp, 101u); let b = fbm3(wp, 45.0, 0.0022, 5u, fp, 102u);
+            let k = smoothstep(0.1, 0.35, a.w);
+            var c = mix(vec3f(0.42, 0.37, 0.29), vec3f(0.60, 0.55, 0.455), tint) * (1.0 + 0.25 * a.w + 40.0 * b.w * 0.6);
+            c = mix(c, c * vec3f(0.80, 0.74, 0.66), k * 0.6);
+            s = Surf(c, 0.94, bump(ng, b.xyz * 1.3 + a.xyz * 0.006), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
+            overgrow(&s, wp, ng, moist - 0.25, expo * 0.8, fp);
+        }
+        case 3u: { s = mat_wood(lp, ng, q, axis, p.seed, vec3f(0.235, 0.150, 0.085), 0.85, fp); overgrow(&s, wp, ng, moist - 0.12, expo * 0.7, fp); }
+        case 4u: { s = mat_wood(lp, ng, q, axis, p.seed, mix(vec3f(0.30, 0.175, 0.085), vec3f(0.16, 0.085, 0.040), tint), 0.15, fp); s.rough = 0.42 + 0.2 * r.x; }
+        case 5u: { // bark on logs and posts
+            let ph = atan2(lp.z, lp.x); let v = vec3f(cos(ph) * 0.3, lp.y * 0.35, sin(ph) * 0.3) + r.xyz * 9.0;
+            let b = fbm3(v, 14.0, 0.014, 6u, fp * 1.5, 105u);
+            let c = mix(vec3f(0.10, 0.075, 0.052), vec3f(0.24, 0.20, 0.155), sat(0.5 + 50.0 * b.w));
+            s = Surf(c, 0.95, bump(ng, b.xyz * 0.8), 0.0, vec3f(0.0), 0.0, sat(0.7 + 40.0 * b.w), 0.03); overgrow(&s, wp, ng, moist, expo, fp);
+        }
+        case 6u: { // terracotta, fired unevenly
+            let a = fbm3(lp + r.xyz * 11.0, 7.0, 0.5, 4u, fp, 107u); let b = fbm3(lp + r.xyz * 5.0, 70.0, 0.0016, 5u, fp, 108u);
+            var c = mix(vec3f(0.36, 0.145, 0.070), vec3f(0.46, 0.235, 0.125), r.x) * (0.70 + 0.5 * r.y);
+            c = mix(c, vec3f(0.19, 0.095, 0.065), smoothstep(0.72, 0.95, r.z) * 0.8) * (1.0 + 0.35 * a.w + 50.0 * b.w);
+            s = Surf(c, 0.88, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.035); overgrow(&s, wp, ng, moist + 0.06, 1.0, fp);
+        }
+        case 7u: { // slate
+            let b = fbm3(vec3f(lp.x, lp.y * 9.0, lp.z), 16.0, 0.0034, 6u, fp, 109u);
+            let c = mix(vec3f(0.115, 0.120, 0.128), vec3f(0.205, 0.195, 0.180), r.x) * (0.75 + 0.4 * r.y) * (1.0 + 40.0 * b.w);
+            s = Surf(c, 0.62, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.045); overgrow(&s, wp, ng, moist + 0.04, 1.0, fp);
+        }
+        case 8u: { s = mat_metal(lp + r.xyz, ng, vec3f(0.20, 0.19, 0.18), 0.30 + 0.35 * expo * r.x, fp); }
+        case 9u: { // old window glass
+            let w = fbm3(wp, 5.0, 0.0035, 2u, fp, 111u);
+            let lit = step(0.45, r.y) * g.night * tint;
+            s = Surf(vec3f(0.012, 0.016, 0.016), 0.05, bump(ng, w.xyz), 0.0, vec3f(1.0, 0.55, 0.20) * 1.1 * lit, 0.0, 1.0, 0.06);
+        }
+        case 10u: { s = mat_cloth(lp, ng, q, array<vec3f, 4>(vec3f(0.42, 0.09, 0.07), vec3f(0.55, 0.50, 0.40), vec3f(0.10, 0.16, 0.28), vec3f(0.30, 0.32, 0.20))[u32(tint * 3.99)], fp); }
+        case 11u: { // straw
+            let v = vec3f(lp.x * 90.0, lp.y * 130.0, lp.z * 12.0); let n1 = noise3d(v + r.xyz * 9.0, 113u); let n2 = noise3d(v.zyx * 1.3, 114u); let k = vis(90.0, fp);
+            let c = vec3f(0.42, 0.31, 0.12) * (0.8 + 0.35 * r.x) * (1.0 + 0.45 * (n1.w + n2.w) * k);
+            s = Surf(c, 0.9, bump(ng, quat_rot(q, (n1.xyz + n2.zyx) * 0.35 * k)), 0.0, vec3f(0.0), 0.15, sat(0.8 + 0.3 * n1.w * k), 0.03);
+        }
+        case 12u: { // glazed earthenware
+            let a = fbm3(lp + r.xyz * 3.0, 12.0, 0.5, 4u, fp, 115u);
+            let glaze = smoothstep(-0.15, -0.05, lp.y / max(p.hy, 0.01) + 0.25 * noise2(vec2f(atan2(lp.z, lp.x) * 3.0, r.x * 50.0), 4u));
+            let gc = array<vec3f, 4>(vec3f(0.36, 0.20, 0.06), vec3f(0.12, 0.17, 0.10), vec3f(0.55, 0.50, 0.40), vec3f(0.10, 0.14, 0.24))[u32(tint * 3.99)];
+            s = Surf(mix(vec3f(0.40, 0.21, 0.12), gc, glaze) * (1.0 + 0.3 * a.w), mix(0.85, 0.16, glaze), ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.045);
+        }
+        case 13u: { s = mat_metal(lp + r.xyz, ng, vec3f(0.72, 0.38, 0.20), 0.05, fp); s.rough = 0.30; }
+        case 14u: { // embers and flame tongues
+            let n1 = noise3d(wp * 22.0 + vec3f(0.0, -g.time * 1.2, 0.0), 117u).w;
+            s = Surf(vec3f(0.03), 0.9, ng, 0.0, vec3f(5.0, 1.35, 0.22) * sat(0.45 + 0.8 * n1) * mix(0.8, 3.0, tint), 0.0, 1.0, 0.03);
+        }
+        case 15u: { let on = 0.35 + 0.65 * max(g.night, inside); s = Surf(vec3f(0.6, 0.5, 0.35), 0.5, ng, 0.0, vec3f(3.6, 1.9, 0.62) * on * tint, 0.0, 1.0, 0.04); }
+        case 16u: { let b = fbm3(lp, 60.0, 0.0016, 4u, fp, 119u); s = Surf(mix(vec3f(0.17, 0.075, 0.035), vec3f(0.07, 0.04, 0.025), tint) * (1.0 + 90.0 * b.w), 0.55, bump(ng, b.xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.04); }
+        case 17u: { // books: leather boards, paper edges
+            let edge = step(0.9, abs(lp.x) / p.hx) + step(0.92, abs(lp.y) / p.hy);
+            let c = array<vec3f, 4>(vec3f(0.24, 0.04, 0.03), vec3f(0.05, 0.10, 0.06), vec3f(0.05, 0.06, 0.15), vec3f(0.20, 0.12, 0.05))[u32(r.x * 3.99)];
+            let band = step(0.80, fract(lp.y * 24.0)); let page = step(0.5, edge) * step(ng.y, 2.0);
+            s = Surf(mix(c * (1.0 + 0.5 * band), vec3f(0.60, 0.53, 0.38) * (0.85 + 0.15 * sin(lp.z * 4000.0) * vis(700.0, fp)), page * step(0.0, lp.x)), 0.6, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.04);
+        }
+        case 18u: { // fruit, bread, vegetables
+            let a = fbm3(lp + r.xyz, 40.0, 0.5, 4u, fp, 121u);
+            let c = array<vec3f, 4>(vec3f(0.42, 0.045, 0.030), vec3f(0.36, 0.40, 0.06), vec3f(0.48, 0.26, 0.09), vec3f(0.55, 0.20, 0.03))[u32(tint * 3.99)];
+            s = Surf(c * (0.8 + 0.4 * r.x) * (1.0 + 0.35 * a.w), 0.42, ng, 0.0, vec3f(0.0), 0.05, 1.0, 0.04);
+        }
+        case 19u: { // painted wood, flaking
+            let w = mat_wood(lp, ng, q, axis, p.seed, vec3f(0.235, 0.150, 0.085), 0.8, fp);
+            let k = smoothstep(-0.05, 0.02, fbm3(wp, 7.0, 0.5, 6u, fp, 123u).w - 0.16);
+            let c = array<vec3f, 4>(vec3f(0.10, 0.18, 0.21), vec3f(0.11, 0.19, 0.11), vec3f(0.30, 0.075, 0.05), vec3f(0.40, 0.38, 0.32))[u32(tint * 3.99)];
+            s = w; s.alb = mix(c * (0.9 + 0.2 * r.x), w.alb, k); s.rough = mix(0.55, w.rough, k); s.n = normalize(mix(w.n, ng, 0.5 * (1.0 - k)));
+        }
+        default: { s = Surf(vec3f(0.09, 0.062, 0.04), 0.95, bump(ng, fbm3(wp, 20.0, 0.012, 6u, fp, 125u).xyz), 0.0, vec3f(0.0), 0.0, 1.0, 0.03); }
+    }
+    // Rain and spray darken whatever drinks water.
+    let wet = g.wet * expo * smoothstep(-0.3, 0.6, ng.y + 0.3);
+    s.alb *= 1.0 - 0.35 * wet * (1.0 - s.metal); s.rough = mix(s.rough, 0.25, wet * 0.6);
+    // Walls darken near the ground, where splash and hands reach.
+    return s;
+}
+
+fn droplets(s: ptr<function, Surf>, uv: vec2f, fp: f32, wet: f32) {
+    let v = vis(1.0 / 0.004, fp); if (v <= 0.0 || wet < 0.05) { return; }
+    let c = cells(uv / 0.007, 501u, 0.9); let r = 0.10 + 0.24 * u01(hash_u(c.h));
+    if (c.d1 < r && u01(c.h) < wet) {
+        (*s).n = normalize((*s).n + vec3f(c.dir.x, 0.0, c.dir.y) / r * 0.9); (*s).rough = 0.03; (*s).spec = 0.05; (*s).alb *= 0.8;
+    }
+}
+
+struct Out { @location(0) hdr: vec4f }
+@fragment fn fs(@builtin(position) fc: vec4f) -> Out {
+    let px = vec2i(fc.xy); let z = textureLoad(t_depth, px, 0);
+    let far_p = unproject(fc.xy, 1e-5); let vdir = normalize(far_p);
+    if (z <= 0.0) { return Out(vec4f(sky_full(vdir, 6u) + sun_disc(vdir), 1.0)); }
+    let rel = unproject(fc.xy, z); let wp = rel + g.cam; let dist = length(rel); let v = -rel / dist;
+    let ng = normalize(textureLoad(t_n, px, 0).xyz * 2.0 - 1.0);
+    let aux = textureLoad(t_aux, px, 0); let id = textureLoad(t_id, px, 0).x; let kind = id >> 28u; let low = id & 0xfffffffu;
+    let fp = dist * g.pix / sqrt(max(abs(dot(ng, v)), 0.06));
+    let roof = textureLoad(t_indoor, clamp(vec2i(world_uv(wp.xz) * 2048.0), vec2i(0), vec2i(2047)), 0);
+    let inside = roof.x * step(wp.y, roof.y);
+    let ma = textureSampleLevel(t_map_a, s_lin, world_uv(wp.xz), 0.0);
+    let hg = terrain_h_fast(wp.xz);
+    var s: Surf; var sky_vis = 1.0; var contact_len = 0.10;
+    switch kind {
+        case K_TERRAIN: {
+            let m = ground_at(wp.xz);
+            s = soil_surface(wp, ng, m, fp, dist);
+            sky_vis = 1.0 - 0.45 * smoothstep(0.2, 0.9, m.canopy);
+        }
+        case K_FAR: {
+            let sl = 1.0 - ng.y; let n1 = noise2(wp.xz * 0.011, 5u) + 0.5 * noise2(wp.xz * 0.03, 6u);
+            let wood = smoothstep(-0.25, 0.15, n1 + 1.6 * sl); let tr = cells(wp.xz / 7.0, 7u, 1.0);
+            var c = mix(mix(vec3f(0.075, 0.100, 0.026), vec3f(0.140, 0.135, 0.050), sat(0.5 + n1)), vec3f(0.024, 0.046, 0.017) * (0.7 + 0.6 * u01(tr.h)), wood);
+            c = mix(c, vec3f(0.27, 0.25, 0.215), smoothstep(0.20, 0.30, sl + 0.05 * n1));
+            s = Surf(c, 0.95, normalize(ng + vec3f(tr.dir.x, 0.0, tr.dir.y) * 0.9 * wood), 0.0, vec3f(0.0), 0.1, 1.0 - 0.45 * wood * smoothstep(0.3, 0.7, tr.d1), 0.02);
+        }
+        case K_PART: { s = part_surface(parts[low], wp, ng, fp, ma.z + 0.35 * exp(-max(wp.y - hg, 0.0) * 1.4) - 0.1, inside, low); }
+        case K_WOOD: {
+            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu)); let rad = max(aux.z, 0.004);
+            let ph = aux.y * 2.0 * PI; let bp = vec3f(cos(ph) * rad, aux.x, sin(ph) * rad) + r.xyz * 17.0;
+            var c: vec3f; var gr = vec3f(0.0); var occ = 1.0;
+            let young = 1.0 - smoothstep(0.012, 0.07, rad);
+            if (sp == 0u || sp == 8u) { // beech and hazel, smooth and grey
+                let b = fbm3(vec3f(bp.x, bp.y * 2.6, bp.z), 7.0, 0.004, 6u, fp, 131u);
+                c = vec3f(0.235, 0.225, 0.200) * (1.0 + 60.0 * b.w); gr = b.xyz;
+                let eye = noise3d(vec3f(bp.x * 9.0, bp.y * 34.0, bp.z * 9.0), 132u).w; c *= 1.0 - 0.35 * smoothstep(0.35, 0.6, eye) * vis(34.0, fp);
+            } else if (sp == 2u) { // birch, papery with dark lenticels
+                let b = noise3d(vec3f(bp.x * 7.0, bp.y * 46.0, bp.z * 7.0), 133u); let big = noise3d(vec3f(bp.x * 3.0, bp.y * 3.2, bp.z * 3.0), 134u).w;
+                let dark = max(smoothstep(0.42, 0.62, b.w) * vis(46.0, fp), smoothstep(0.38, 0.62, big - 0.10 * aux.w * 0.3 + 0.12));
+                c = mix(vec3f(0.62, 0.60, 0.55), vec3f(0.045, 0.040, 0.035), dark); gr = vec3f(0.0, b.y * 0.05, 0.0) + fbm3(bp, 60.0, 0.001, 4u, fp, 135u).xyz;
+            } else { // furrowed plates
+                let deep = select(0.022, 0.014, sp >= 6u); let st = select(0.22, 0.75, sp >= 6u);
+                let w = noise3d(vec3f(bp.x * 9.0, bp.y * 2.0, bp.z * 9.0), 136u);
+                let a = noise3d(vec3f(bp.x, bp.y * st, bp.z) * 26.0 + w.xyz * 0.12, 137u);
+                let av = vis(26.0, fp); let ridge = 1.0 - abs(a.w);
+                let b = fbm3(vec3f(bp.x, bp.y * 0.5, bp.z), 70.0, 0.0030, 4u, fp, 138u);
+                let base = select(select(vec3f(0.150, 0.122, 0.090), vec3f(0.185, 0.115, 0.072), sp == 7u), vec3f(0.120, 0.090, 0.068), sp == 6u);
+                c = base * mix(1.0, 0.32 + 0.95 * smoothstep(0.35, 0.95, 1.55 - 1.4 * ridge), av) * (1.0 + 60.0 * b.w);
+                gr = (sign(a.w) * a.xyz * vec3f(1.0, st, 1.0) * 26.0 * deep * av * smoothstep(0.008, 0.05, rad) + b.xyz); occ = mix(1.0, 1.0 - 0.5 * smoothstep(0.75, 1.0, ridge), av);
+            }
+            c = mix(c, vec3f(0.115, 0.080, 0.050), young * 0.6);
+            s = Surf(c, 0.92, bump(ng, gr), 0.0, vec3f(0.0), 0.0, occ, 0.03);
+            overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.28 * exp(-aux.w * 0.55) - 0.08, 1.0 - young, fp);
+            sky_vis = 0.62;
+        }
+        case K_LEAF: {
+            let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu));
+            var c = foliage_colour(sp, r); var n = ng; let size = max(aux.w, 0.01);
+            if (sp != 6u && sp != 7u) {
+                let ve = veins(aux.x, aux.y, fp / size); let blotch = noise2(aux.xy * vec2f(5.0, 9.0) + r.xy * 30.0, 141u) * (1.0 - smoothstep(0.02, 0.1, fp / size));
+                c = mix(c, c * 1.7 + vec3f(0.02, 0.025, 0.004), ve.x * 0.45) * (1.0 + 0.22 * blotch);
+                let bite = smoothstep(0.55, 0.62, noise2(aux.xy * vec2f(4.0, 8.0) + r.zw * 90.0, 142u)) * step(0.7, r.w); c = mix(c, vec3f(0.16, 0.085, 0.03), bite * 0.8);
+                let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.30 * (1.0 - smoothstep(0.03, 0.2, fp / size)));
+            } else { c *= 0.8 + 0.5 * aux.y; }
+            s = Surf(c, select(0.48, 0.55, sp >= 6u), n, 0.0, vec3f(0.0), 0.62, 0.45 + 0.55 * aux.z, 0.035);
+            droplets(&s, aux.xy * size, fp, g.wet); sky_vis = 0.72;
+        }
+        case K_BLADE: {
+            let c0 = cover[low]; let t = unpack4x8unorm(c0.tint); let r = u01x4(hash_u(c0.seed ^ 77u));
+            var c = mix(vec3f(0.052, 0.105, 0.016), vec3f(0.105, 0.150, 0.030), r.x); c = mix(c, vec3f(0.27, 0.205, 0.085), smoothstep(0.35, 1.1, t.x + 0.55 * (r.y - 0.4)));
+            if ((c0.kind & 255u) == 1u) { c = vec3f(0.40, 0.285, 0.105) * (0.8 + 0.4 * r.x); }
+            c *= 0.62 + 0.62 * aux.y;
+            let rib = abs(fract(aux.x * 3.0) - 0.5) * vis(900.0, fp); c *= 1.0 + 0.35 * rib;
+            c = mix(c, c * vec3f(1.5, 1.1, 0.7), smoothstep(0.8, 1.0, aux.y) * r.z);
+            s = Surf(c, 0.48, ng, 0.0, vec3f(0.0), 0.55, mix(0.30, 1.0, smoothstep(0.0, 0.7, aux.y)), 0.035);
+            droplets(&s, vec2f(aux.x * 0.004, aux.y * aux.z), fp, max(g.wet, g.fog * 260.0)); contact_len = 0.06;
+        }
+        case K_PLANT: {
+            let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); let sp = c0.kind >> 8u; var c: vec3f; var tr = 0.5; var ro = 0.55; var n = ng;
+            if (aux.z < 0.5) { c = vec3f(0.070, 0.115, 0.028); }                                   // stem
+            else if (aux.z < 1.5) { // leaf
+                c = select(vec3f(0.050, 0.105, 0.020), vec3f(0.085, 0.150, 0.050), sp == 7u) * (0.75 + 0.5 * r.x); let ve = veins(aux.x, aux.y, fp / 0.05); c = mix(c, c * 1.8, ve.x * 0.4);
+            } else if (aux.z < 2.5) { // petal
+                c = array<vec3f, 4>(vec3f(0.78, 0.78, 0.74), vec3f(0.80, 0.56, 0.02), vec3f(0.42, 0.11, 0.40), vec3f(0.72, 0.045, 0.02))[min(sp, 3u)];
+                c *= 0.75 + 0.35 * aux.y + 0.12 * sin(aux.x * 14.0) * vis(700.0, fp); if (sp == 3u) { c *= mix(0.12, 1.0, smoothstep(0.05, 0.3, aux.y)); } tr = 0.6;
+            } else if (aux.z < 3.5) { // heart
+                let k = cells(aux.xy * 9.0, 9u, 0.7); c = select(vec3f(0.62, 0.36, 0.02), vec3f(0.05, 0.05, 0.03), sp == 3u) * (1.25 - 0.8 * k.d1); tr = 0.0; ro = 0.85;
+            } else if (aux.z < 4.5) { c = vec3f(0.45, 0.32, 0.12) * (0.75 + 0.5 * aux.y); ro = 0.7; } // ear
+            else if (aux.z < 5.5) { // cap
+                c = mix(vec3f(0.30, 0.13, 0.05), vec3f(0.52, 0.40, 0.26), r.x) * (0.8 + 0.3 * noise2(aux.xy * 20.0, 3u)); tr = 0.05; ro = 0.45;
+            } else { c = vec3f(0.62, 0.56, 0.44) * (0.85 + 0.15 * sin(aux.x * 200.0) * vis(900.0, fp)); tr = 0.1; } // stipe and gills
+            s = Surf(c, ro, n, 0.0, vec3f(0.0), tr, 0.4 + 0.6 * smoothstep(0.0, 0.25, wp.y - c0.y), 0.035);
+            droplets(&s, wp.xz, fp, max(g.wet, g.fog * 260.0));
+        }
+        case K_LITTER: {
+            let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u)); let sp = c0.kind >> 8u;
+            var c = mix(vec3f(0.23, 0.115, 0.042), vec3f(0.36, 0.215, 0.080), r.x); c = mix(c, vec3f(0.115, 0.070, 0.040), r.y * r.y); c = mix(c, vec3f(0.42, 0.31, 0.045), step(0.93, r.z));
+            let ve = veins(aux.x, aux.y, fp / 0.07); c *= 1.0 + 0.55 * ve.x; c *= 1.0 + 0.3 * noise2(aux.xy * vec2f(6.0, 11.0) + r.xy * 50.0, 5u);
+            if (sp == 6u || sp == 7u) { c = vec3f(0.19, 0.105, 0.045); }
+            let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55)));
+            s = Surf(c * mix(1.0, 0.6, unpack4x8unorm(c0.tint).y), 0.68, normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.35), 0.0, vec3f(0.0), 0.25, 0.8, 0.035); sky_vis = 0.7;
+        }
+        case K_PEBBLE: {
+            let c0 = cover[low]; let r = u01x4(hash_u(c0.seed ^ 77u));
+            let b = mix(mix(vec3f(0.30, 0.285, 0.25), vec3f(0.42, 0.385, 0.32), r.x), vec3f(0.20, 0.155, 0.13), step(0.8, r.y));
+            s = mat_stone(wp - vec3f(c0.x, c0.y, c0.z), ng, c0.seed, b, fp); if (r.z > 0.88) { s.alb = mix(s.alb, vec3f(0.62, 0.60, 0.56), smoothstep(0.6, 0.9, sin((wp.y - c0.y) * 260.0 + r.w * 9.0) * vis(60.0, fp))); }
+            let wet = smoothstep(0.65, 1.0, unpack4x8unorm(c0.tint).y) + g.wet; s.alb *= 1.0 - 0.4 * sat(wet); s.rough = mix(s.rough, 0.25, sat(wet)); contact_len = 0.05;
+        }
+        default: { s = Surf(vec3f(1.0, 0.0, 1.0), 1.0, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.04); }
+    }
+    s.alb = clamp(s.alb, vec3f(0.004), vec3f(0.9));
+
+    let nl = dot(s.n, g.sun); var sh = 0.0;
+    let leafy = s.trans > 0.0;
+    if (g.sun_col.x + g.sun_col.y > 1e-4 && (nl > 0.0 || leafy)) {
+        sh = cloud_shadow(wp);
+        if (kind != K_FAR) { sh *= shadow_at(rel, ng * sign(dot(ng, v)), fc.xy); }
+        sh *= relief_shadow(rel);
+        if (sh > 0.01 && dist < 14.0 && g.quality > 0u) { sh *= contact(rel, fc.xy, contact_len); }
+    }
+    let ao = ao_at(fc.xy, z) * s.occ;
+    // Indoors the sky only enters through openings, which are listed as portal lights.
+    let indoor = mix(1.0, 0.035, inside); sky_vis *= indoor;
+    let f0 = mix(vec3f(s.spec), s.alb, s.metal); let dif = s.alb * (1.0 - s.metal);
+    var c = s.emit;
+    c += g.sun_col * sh * (dif / PI * sat(nl) + ggx(s.n, v, g.sun, s.rough, f0));
+    if (leafy) { c += g.sun_col * sh * dif * vec3f(1.25, 1.35, 0.55) / PI * s.trans * sat(-nl * 0.8 + 0.2) * (1.0 + 2.0 * pow(sat(-dot(v, g.sun)), 5.0)); }
+    // Coloured multi-bounce keeps occluded corners from going grey.
+    let mb = max(vec3f(ao), pow(vec3f(ao), 1.0 / (1.0 + 1.6 * dif)));
+    c += dif * ambient(s.n) * sky_vis * mb;
+    if (leafy) { c += dif * ambient(-s.n) * s.trans * 0.5 * sky_vis * ao; }
+    let rd = reflect(-v, s.n); let fr = f0 + (max(vec3f(1.0 - s.rough), f0) - f0) * pow(1.0 - sat(dot(s.n, v)), 5.0);
+    let env = mix(mix(sky_clear(normalize(rd + vec3f(0.0, 0.02, 0.0))), ambient(rd), smoothstep(0.1, 0.6, s.rough)), g.sky_ground, smoothstep(0.05, -0.15, rd.y));
+    c += env * fr * sky_vis * ao * (1.0 - 0.6 * s.rough);
+    for (var i = 0u; i < g.nlights; i++) {
+        let l = g.lights[i]; let d = l.pos - rel; let d2 = dot(d, d);
+        if (d2 > l.radius * l.radius) { continue; }
+        // Portals light the room they open into, nothing outside.
+        if (l.kind > 0.5 && inside < 0.5) { continue; }
+        let ld = d / sqrt(d2); let fall = pow(sat(1.0 - pow(d2 / (l.radius * l.radius), 2.0)), 2.0) / (d2 + 0.25);
+        let w = select(sat(dot(s.n, ld)), sat(dot(s.n, ld) * 0.7 + 0.3), l.kind > 0.5);
+        c += l.col * fall * ao * (dif / PI * w + ggx(s.n, v, ld, max(s.rough, 0.2), f0));
+    }
+    c = apply_fog(c, rel);
+    return Out(vec4f(max(c, vec3f(0.0)), 1.0));
+}

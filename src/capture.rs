@@ -1,0 +1,313 @@
+//! Rendering without a window: stills, random probes, benchmark, plan view.
+
+use crate::gfx::{Camera, Env, Gpu, Renderer};
+use crate::terrain::{HALF, N};
+use crate::trees::{self, Library};
+use crate::util::*;
+use crate::world::{World, log};
+use crate::{ViewArgs, quality};
+use anyhow::{Context, Result, bail};
+use glam::{UVec2, Vec2, Vec3};
+use std::path::Path;
+use std::time::Instant;
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+struct Studio {
+    gpu: Gpu,
+    world: World,
+    lib: Library,
+    r: Renderer,
+    size: UVec2,
+    target: wgpu::Texture,
+    env: Env,
+}
+
+pub fn parse_size(s: &str) -> Result<UVec2> {
+    let (w, h) = s.split_once('x').context("size must look like 1920x1080")?;
+    let v = UVec2::new(w.parse()?, h.parse()?);
+    if v.min_element() < 64 || v.max_element() > 8192 {
+        bail!("size must be between 64 and 8192");
+    }
+    Ok(v)
+}
+
+impl Studio {
+    fn new(v: &ViewArgs, default_quality: &str) -> Result<Studio> {
+        let size = parse_size(&v.size)?;
+        let gpu = Gpu::new(Gpu::instance(None), None)?;
+        log(&gpu.name());
+        let t = Instant::now();
+        let lib = trees::grow_library();
+        log(&format!("tree library {:>6.2} s", t.elapsed().as_secs_f32()));
+        let world = World::generate(v.seed, &lib);
+        log(&format!("{} parts, {} trees, hash {}", world.parts.len(), world.trees.len(), world.hash));
+        let mut q = quality(v.quality.as_deref().or(Some(default_quality)), gpu.integrated())?;
+        if default_quality == "high" {
+            q.scale = 1.0;
+        }
+        let r = Renderer::new(&gpu, &world, &lib, q, FORMAT);
+        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("target"),
+            size: wgpu::Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+ texture_binding_view_dimension: None,
+        });
+        let env = Env { hour: v.hour, wet: v.rain, wind: v.wind, time: 10.0 };
+        Ok(Studio { gpu, world, lib, r, size, target, env })
+    }
+
+    fn still(&mut self, cam: &Camera, frames: u32, out: &Path) -> Result<()> {
+        let view = self.target.create_view(&Default::default());
+        self.r.still = true;
+        self.r.cut();
+        for _ in 0..frames.max(1) {
+            self.r.draw(&self.world, &self.lib, cam, &self.env, &view, self.size, false);
+            self.r.wait();
+        }
+        let row = (self.size.x * 4).next_multiple_of(256);
+        let buf = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (row * self.size.y) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut e = self.gpu.device.create_command_encoder(&Default::default());
+        e.copy_texture_to_buffer(
+            self.target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+            self.target.size(),
+        );
+        self.gpu.queue.submit([e.finish()]);
+        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        self.r.wait();
+        let data = buf.slice(..).get_mapped_range().map_err(|e| anyhow::anyhow!("read back: {e:?}"))?;
+        let mut img = image::RgbImage::new(self.size.x, self.size.y);
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            let i = (y * row + x * 4) as usize;
+            *p = image::Rgb([data[i], data[i + 1], data[i + 2]]);
+        }
+        if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(d)?;
+        }
+        img.save(out).with_context(|| format!("write {}", out.display()))?;
+        println!("{}", out.display());
+        Ok(())
+    }
+}
+
+/// The twelve fixed cameras, from the whole kilometre to a hand's width.
+pub fn cameras(w: &World) -> Vec<(&'static str, Camera)> {
+    let g = |x: f32, z: f32| w.ground(Vec2::new(x, z));
+    let mut v = vec![
+        ("aerial", Camera::look(Vec3::new(-430.0, 330.0, 560.0), Vec3::new(20.0, 10.0, 20.0), 0.95)),
+        ("valley", {
+            let r = &w.terrain.streams[0];
+            let a = r.pts.iter().copied().find(|p| p.abs().max_element() < 440.0).unwrap();
+            let b = r.pts[r.pts.len() / 2];
+            Camera::look(Vec3::new(a.x, g(a.x, a.y) + 38.0, a.y), Vec3::new(b.x, g(b.x, b.y) + 4.0, b.y), 0.95)
+        }),
+    ];
+    for (n, p) in &w.places {
+        let fov = if matches!(*n, "macro" | "lichen") { 0.6 } else { 1.05 };
+        v.push((n, Camera::look(p.pos, p.look, fov)));
+    }
+    v
+}
+
+pub fn shot(v: &ViewArgs, cam: &str, at: Option<&str>, out: &Path, frames: u32, fov: Option<f32>, profile: bool) -> Result<()> {
+    let mut s = Studio::new(v, "high")?;
+    let mut list = vec![];
+    if let Some(at) = at {
+        let n: Vec<f32> = at.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>().context("--at takes five numbers")?;
+        let [x, h, z, yaw, pitch] = n[..] else { bail!("--at takes x,height,z,yaw,pitch") };
+        let pos = Vec3::new(x, s.world.ground(Vec2::new(x, z)) + h, z);
+        list.push((out.to_path_buf(), Camera { pos, yaw: yaw.to_radians(), pitch: pitch.to_radians(), fov: 1.05 }));
+    } else {
+        let all = cameras(&s.world);
+        for name in cam.split(',') {
+            if name == "all" {
+                list.extend(all.iter().map(|(n, c)| (out.join(format!("{n}.png")), *c)));
+            } else {
+                let Some((_, c)) = all.iter().find(|(n, _)| *n == name) else {
+                    bail!("unknown camera `{name}`: {}", all.iter().map(|c| c.0).collect::<Vec<_>>().join(", "));
+                };
+                list.push((if cam.contains(',') { out.join(format!("{name}.png")) } else { out.to_path_buf() }, *c));
+            }
+        }
+    }
+    s.r.profile = profile;
+    for (path, mut c) in list {
+        if let Some(f) = fov {
+            c.fov = f.to_radians();
+        }
+        let t = Instant::now();
+        s.still(&c, frames, &path)?;
+        log(&format!("{:.0} ms per frame", t.elapsed().as_secs_f32() * 1000.0 / frames as f32));
+        if profile {
+            for p in s.r.pass_times() {
+                println!("  {:<22} {:>8.2} ms", p.name, p.ms);
+            }
+        }
+    }
+    println!("GPU memory: {:.0} MB", s.r.vram() as f64 / 1e6);
+    Ok(())
+}
+
+pub fn probe(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> Result<()> {
+    let mut s = Studio::new(v, "high")?;
+    let mut rng = Rng::new(v.seed ^ draw.wrapping_mul(0x9e37), 777);
+    for k in 0..count {
+        // Any dry spot of the square counts; only water and roofs are redrawn.
+        let p = loop {
+            let p = Vec2::new(rng.range(-HALF + 5.0, HALF - 5.0), rng.range(-HALF + 5.0, HALF - 5.0));
+            let i = s.world.terrain.h.index(p);
+            if s.world.terrain.water_level.d[i] < s.world.terrain.h.d[i] - 0.05 {
+                break p;
+            }
+        };
+        let yaw = rng.f() * std::f32::consts::TAU;
+        let g = s.world.terrain.h.gradient(p);
+        // Look along the slope, slightly down.
+        let pitch = (g.dot(Vec2::new(yaw.cos(), yaw.sin()))).atan() - 0.22;
+        let cam = Camera { pos: Vec3::new(p.x, s.world.ground(p) + 0.20, p.y), yaw, pitch, fov: 1.05 };
+        s.still(&cam, frames, &out.join(format!("{k:02}.png")))?;
+    }
+    Ok(())
+}
+
+/// Path of the benchmark: down the valley from the air, then along the ground.
+pub fn flight(w: &World, t: f32) -> Camera {
+    let r = &w.terrain.streams[0];
+    let pts: Vec<Vec2> = r.pts.iter().copied().filter(|p| p.abs().max_element() < 430.0).collect();
+    let at = |s: f32| {
+        let x = sat(s) * (pts.len() - 1) as f32;
+        let i = (x as usize).min(pts.len() - 2);
+        pts[i].lerp(pts[i + 1], x - i as f32)
+    };
+    let p = at(0.04 + 0.80 * t);
+    let q = at(0.10 + 0.80 * t);
+    let side = (q - p).normalize_or(Vec2::X).perp() * 13.0;
+    let h = 1.6 + 118.0 * (1.0 - smooth(0.0, 0.45, t)) + 0.0 * smooth(0.8, 1.0, t);
+    let pos = p + side;
+    let look = q + side * 0.8;
+    Camera::look(Vec3::new(pos.x, w.ground(pos) + h, pos.y), Vec3::new(look.x, w.ground(look) + 1.2, look.y), 1.05)
+}
+
+pub fn bench(v: &ViewArgs, seconds: f32) -> Result<()> {
+    let start = Instant::now();
+    let mut s = Studio::new(v, if v.quality.is_some() { "low" } else { "low" })?;
+    if v.quality.is_none() && !s.gpu.integrated() {
+        let q = quality(Some("high"), false)?;
+        s.r = Renderer::new(&s.gpu, &s.world, &s.lib, q, FORMAT);
+    }
+    let view = s.target.create_view(&Default::default());
+    let cam0 = flight(&s.world, 0.0);
+    s.r.draw(&s.world, &s.lib, &cam0, &s.env, &view, s.size, false);
+    s.r.wait();
+    let startup = start.elapsed().as_secs_f32();
+    for _ in 0..4 {
+        s.r.draw(&s.world, &s.lib, &cam0, &s.env, &view, s.size, false);
+    }
+    s.r.wait();
+    let mut times = vec![];
+    let begin = Instant::now();
+    let mut pending: std::collections::VecDeque<std::sync::Arc<std::sync::atomic::AtomicBool>> = Default::default();
+    let mut last = Instant::now();
+    loop {
+        let t = begin.elapsed().as_secs_f32() / seconds;
+        if t >= 1.0 {
+            break;
+        }
+        s.env.time = 10.0 + t * seconds;
+        let cam = flight(&s.world, t);
+        s.r.draw(&s.world, &s.lib, &cam, &s.env, &view, s.size, false);
+        // Two frames in flight, as with a swapchain.
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = done.clone();
+        s.gpu.queue.on_submitted_work_done(move || d.store(true, std::sync::atomic::Ordering::Release));
+        pending.push_back(done);
+        while pending.len() > 2 {
+            if pending[0].load(std::sync::atomic::Ordering::Acquire) {
+                pending.pop_front();
+            } else {
+                let _ = s.gpu.device.poll(wgpu::PollType::Poll);
+                std::thread::sleep(std::time::Duration::from_micros(100));
+            }
+        }
+        times.push(last.elapsed().as_secs_f32());
+        last = Instant::now();
+    }
+    s.r.wait();
+    times.sort_by(f32::total_cmp);
+    let avg = times.len() as f32 / times.iter().sum::<f32>();
+    let worst = &times[times.len() - (times.len() / 100).max(1)..];
+    let low = worst.len() as f32 / worst.iter().sum::<f32>();
+    let rs = s.r.render_size(s.size);
+    println!("GPU          {}", s.gpu.name());
+    println!("preset       {} at {}x{} (rendered at {}x{})", s.r.q.name, s.size.x, s.size.y, rs.x, rs.y);
+    println!("average      {avg:.1} fps");
+    println!("1% low       {low:.1} fps");
+    println!("GPU memory   {:.0} MB", s.r.vram() as f64 / 1e6);
+    println!("first frame  {startup:.1} s after launch");
+    s.r.profile = true;
+    for t in [0.02, 0.9] {
+        let cam = flight(&s.world, t);
+        for _ in 0..3 {
+            s.r.draw(&s.world, &s.lib, &cam, &s.env, &view, s.size, false);
+            s.r.wait();
+        }
+        println!("GPU passes at {:.0}% of the path", t * 100.0);
+        for p in s.r.pass_times() {
+            println!("  {:<22} {:>8.2} ms", p.name, p.ms);
+        }
+    }
+    Ok(())
+}
+
+pub fn map(w: &World, out: &Path) -> Result<()> {
+    let n = N as u32;
+    let t = &w.terrain;
+    let mut img = image::RgbImage::new(n, n);
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        let i = (y * n + x) as usize;
+        let g = t.h.gradient(t.h.pos(i));
+        let l = Vec3::new(-g.x, 1.0, -g.y).normalize().dot(Vec3::new(-0.6, 0.6, -0.5).normalize()).max(0.0) * 0.9 + 0.2;
+        let c3 = |r, g, b| Vec3::new(r, g, b);
+        let mut c = match w.maps.parcel[i][0] {
+            1 => c3(0.45, 0.60, 0.30),
+            2 => c3(0.85, 0.72, 0.35),
+            3 => c3(0.45, 0.32, 0.22),
+            4 => c3(0.40, 0.62, 0.40),
+            5 => c3(0.35, 0.50, 0.20),
+            6 => c3(0.65, 0.68, 0.35),
+            7 => c3(0.60, 0.56, 0.48),
+            _ => c3(0.40, 0.54, 0.28),
+        };
+        c = c.lerp(c3(0.6, 0.55, 0.5), t.rock.d[i]).lerp(c3(0.75, 0.68, 0.5), t.scree.d[i]).lerp(c3(0.7, 0.7, 0.6), t.alluvium.d[i]);
+        c = c.lerp(c3(0.10, 0.24, 0.10).lerp(c3(0.05, 0.16, 0.12), w.maps.conifer.d[i]), 0.85 * w.maps.canopy.d[i]);
+        c = c.lerp(c3(0.85, 0.75, 0.6), 1.0 - smooth(-0.2, 0.8, w.maps.path.d[i]));
+        if t.water_level.d[i] > t.h.d[i] {
+            c = c3(0.1, 0.3, 0.8);
+        }
+        let c = (c * l * 330.0).clamp(Vec3::ZERO, Vec3::splat(255.0));
+        *p = image::Rgb([c.x as u8, c.y as u8, c.z as u8]);
+    }
+    for p in w.parts.iter().filter(|p| p.max_half() > 1.5 || (p.shape_mat >> 8 & 0xff) == 6) {
+        let q = (Vec2::new(p.pos[0], p.pos[2]) + HALF) / crate::terrain::STEP;
+        if q.min_element() >= 0.0 && q.max_element() < n as f32 {
+            img.put_pixel(q.x as u32, q.y as u32, image::Rgb([190, 80, 50]));
+        }
+    }
+    if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d)?;
+    }
+    img.save(out)?;
+    println!("{}", out.display());
+    Ok(())
+}

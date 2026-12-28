@@ -1,0 +1,509 @@
+//! The contract between generation and rendering: maps, parts, trees, lights, hash.
+
+use crate::terrain::{self, HALF, N, Terrain};
+use crate::trees::{Library, VARIANTS};
+use crate::util::*;
+use glam::{Quat, Vec2, Vec3};
+use rayon::prelude::*;
+
+pub const INDOOR_N: usize = 2048;
+
+pub mod shape {
+    pub const BOX: u32 = 0;
+    pub const CYL: u32 = 1;
+    pub const ROCK: u32 = 2;
+    pub const LATHE: u32 = 3;
+    pub const TILE: u32 = 4;
+    pub const RING: u32 = 5;
+}
+#[rustfmt::skip]
+pub mod mat {
+    pub const STONE: u32 = 0; pub const ROCK: u32 = 1; pub const RENDER: u32 = 2; pub const OLD_WOOD: u32 = 3;
+    pub const WOOD: u32 = 4; pub const BARK: u32 = 5; pub const TERRACOTTA: u32 = 6; pub const SLATE: u32 = 7;
+    pub const IRON: u32 = 8; pub const GLASS: u32 = 9; pub const CLOTH: u32 = 10; pub const STRAW: u32 = 11;
+    pub const CERAMIC: u32 = 12; pub const COPPER: u32 = 13; pub const FIRE: u32 = 14; pub const LAMP: u32 = 15;
+    pub const LEATHER: u32 = 16; pub const BOOK: u32 = 17; pub const FOOD: u32 = 18; pub const PAINT: u32 = 19;
+    pub const EARTH: u32 = 20;
+}
+#[rustfmt::skip]
+pub mod land {
+    pub const WILD: u8 = 0; pub const PASTURE: u8 = 1; pub const WHEAT: u8 = 2; pub const PLOUGHED: u8 = 3;
+    pub const ORCHARD: u8 = 4; pub const GARDEN: u8 = 5; pub const HAY: u8 = 6; pub const VILLAGE: u8 = 7;
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Debug)]
+pub struct Part {
+    pub pos: [f32; 3],
+    /// shape | material << 8 | tint << 16
+    pub shape_mat: u32,
+    pub rot: [i16; 4],
+    pub half: [f32; 3],
+    pub seed: u32,
+    pub p0: f32,
+    pub p1: f32,
+}
+
+impl Part {
+    pub fn new(shape: u32, mat: u32, pos: Vec3, rot: Quat, half: Vec3, seed: u32) -> Self {
+        let q = rot.normalize();
+        let s = |x: f32| (x * 32767.0) as i16;
+        Part {
+            pos: pos.to_array(),
+            shape_mat: shape | mat << 8,
+            rot: [s(q.x), s(q.y), s(q.z), s(q.w)],
+            half: half.to_array(),
+            seed,
+            p0: 0.0,
+            p1: 0.0,
+        }
+    }
+    pub fn tint(mut self, t: f32) -> Self {
+        self.shape_mat = (self.shape_mat & 0xff00_ffff) | ((sat(t) * 255.0) as u32) << 16;
+        self
+    }
+    pub fn p(mut self, a: f32, b: f32) -> Self {
+        self.p0 = a;
+        self.p1 = b;
+        self
+    }
+    pub fn max_half(&self) -> f32 {
+        self.half[0].max(self.half[1]).max(self.half[2])
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Tree {
+    pub pos: Vec3,
+    pub scale: f32,
+    pub yaw: f32,
+    pub seed: u32,
+    pub variant: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Lamp {
+    pub pos: Vec3,
+    pub radius: f32,
+    pub col: Vec3,
+    /// 0 flame, 1 opening that lets the sky into a room.
+    pub portal: bool,
+    pub night_only: bool,
+}
+
+/// Up to 64 consecutive parts with a common bound.
+#[derive(Clone, Copy)]
+pub struct Group {
+    pub first: u32,
+    pub count: u32,
+    pub centre: Vec3,
+    pub radius: f32,
+    pub biggest: f32,
+}
+
+pub struct Maps {
+    pub path: Grid,
+    pub wear: Grid,
+    pub canopy: Grid,
+    pub conifer: Grid,
+    /// use, id, row angle
+    pub parcel: Vec<[u8; 3]>,
+    /// roofed, roof height
+    pub indoor: Vec<[f32; 2]>,
+}
+
+impl Maps {
+    fn new(g: &Grid) -> Self {
+        Maps {
+            path: g.like(8.0),
+            wear: g.like(0.0),
+            canopy: g.like(0.0),
+            conifer: g.like(0.0),
+            parcel: vec![[0; 3]; N * N],
+            indoor: vec![[0.0; 2]; INDOOR_N * INDOOR_N],
+        }
+    }
+    pub fn indoor_pos(i: usize) -> Vec2 {
+        let uv = |k: usize| ((k as f32 + 0.5) / INDOOR_N as f32 * N as f32 - 0.5) * terrain::STEP - HALF;
+        Vec2::new(uv(i % INDOOR_N), uv(i / INDOOR_N))
+    }
+}
+
+/// Places a camera can look at, found while planning.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Place {
+    pub pos: Vec3,
+    pub look: Vec3,
+}
+
+pub struct World {
+    pub seed: u64,
+    pub terrain: Terrain,
+    pub maps: Maps,
+    pub parts: Vec<Part>,
+    pub groups: Vec<Group>,
+    pub trees: Vec<Tree>,
+    pub lamps: Vec<Lamp>,
+    pub places: std::collections::BTreeMap<&'static str, Place>,
+    pub hash: String,
+}
+
+impl World {
+    pub fn generate(seed: u64, lib: &Library) -> World {
+        let t0 = std::time::Instant::now();
+        let mut lap = |what: &str| log(&format!("{what:<12} {:>6.2} s", t0.elapsed().as_secs_f32()));
+        let mut terrain = terrain::generate(seed);
+        lap("relief");
+        let mut maps = Maps::new(&terrain.h);
+        let mut parts = vec![];
+        let mut lamps = vec![];
+        let mut places = Default::default();
+        let mut reserved: Vec<(Vec2, f32)> = vec![];
+        let _ = (&mut terrain, &mut lamps, &mut reserved);
+        lap("village");
+        let trees = plant(seed, &terrain, &mut maps, &reserved, lib);
+        lap("trees");
+        scatter_rocks(seed, &terrain, &maps, &mut parts);
+        dead_wood(seed, &terrain, &maps, &mut parts);
+        lap("rocks");
+        find_places(&terrain, &maps, &trees, &mut places);
+        let groups = group(&mut parts);
+        let mut w = World { seed, terrain, maps, parts, groups, trees, lamps, places, hash: String::new() };
+        w.hash = w.digest();
+        lap("done");
+        w
+    }
+
+    /// Hash of everything that decides where things are.
+    fn digest(&self) -> String {
+        let mut h = blake3::Hasher::new();
+        h.update(bytemuck::cast_slice(&self.terrain.h.d));
+        h.update(bytemuck::cast_slice(&self.terrain.water_level.d));
+        h.update(bytemuck::cast_slice(&self.maps.path.d));
+        h.update(bytemuck::cast_slice(&self.maps.canopy.d));
+        h.update(bytemuck::cast_slice(self.maps.parcel.as_flattened()));
+        h.update(bytemuck::cast_slice(&self.parts));
+        for t in &self.trees {
+            h.update(bytemuck::cast_slice(&[t.pos.x, t.pos.y, t.pos.z, t.scale, t.yaw]));
+            h.update(bytemuck::cast_slice(&[t.seed, t.variant]));
+        }
+        h.finalize().to_hex()[..32].to_string()
+    }
+
+    pub fn ground(&self, p: Vec2) -> f32 {
+        self.terrain.height(p)
+    }
+}
+
+pub fn log(s: &str) {
+    if std::env::var_os("ONEKM_QUIET").is_none() {
+        eprintln!("[onekm] {s}");
+    }
+}
+
+fn ground_quat(t: &Terrain, p: Vec2, yaw: f32) -> Quat {
+    let g = t.h.gradient(p);
+    Quat::from_rotation_arc(Vec3::Y, Vec3::new(-g.x, 1.0, -g.y).normalize()) * Quat::from_rotation_y(yaw)
+}
+
+/// Forest where the ground is steep, far from the village or unused; species by water,
+/// altitude and exposure. Trees compete for room, so spacing follows crown size.
+fn plant(seed: u64, t: &Terrain, maps: &mut Maps, reserved: &[(Vec2, f32)], lib: &Library) -> Vec<Tree> {
+    let s = mix64(seed ^ 0x9a) as u32;
+    let top = t.h.d.iter().cloned().fold(0.0, f32::max);
+    for i in 0..N * N {
+        let p = t.h.pos(i);
+        let g = t.h.gradient(p);
+        let north = sat(0.5 + 0.9 * g.y);
+        maps.conifer.d[i] = sat(0.10 + 0.75 * smooth(0.25, 0.85, t.h.d[i] / top.max(80.0)) + 0.40 * (north - 0.5) + 0.45 * fbm(s ^ 3, p.x / 140.0, p.y / 140.0, 3));
+    }
+    let cell = 1.9;
+    let m = (terrain::SIZE / cell) as i32;
+    let mut cand: Vec<(u32, Vec2, u32)> = (0..m * m)
+        .into_par_iter()
+        .map(|k| {
+            let (x, y) = (k % m, k / m);
+            let h = hash2(s ^ 17, x, y);
+            let p = Vec2::new(x as f32 + (h & 0xffff) as f32 / 65536.0, y as f32 + (h >> 16) as f32 / 65536.0) * cell - HALF;
+            (hash2(s ^ 18, x, y), p, h)
+        })
+        .collect();
+    cand.sort_by_key(|c| (c.0, c.2));
+    let gcell = 8.0;
+    let gn = (terrain::SIZE / gcell) as usize + 1;
+    let mut occ: Vec<Vec<(Vec2, f32)>> = vec![vec![]; gn * gn];
+    let mut out = vec![];
+    for (prio, p, h) in cand {
+        let i = t.h.index(p);
+        let r = u01x4(mix64(h as u64 ^ prio as u64) as u32);
+        let use_ = maps.parcel[i][0];
+        let sl = t.h.slope(p);
+        let wd = t.water_dist.d[i];
+        if t.rock.d[i] > 0.45 || wd < 0.6 || t.scree.d[i] > 0.75 || maps.path.d[i] < 1.3 || t.alluvium.d[i] > 0.5 && r[0] > 0.06 {
+            continue;
+        }
+        if reserved.iter().any(|(c, rad)| c.distance_squared(p) < rad * rad) {
+            continue;
+        }
+        let clear = fbm(s ^ 21, p.x / 95.0, p.y / 95.0, 4);
+        let wood = smooth(-0.12, 0.10, clear + 1.1 * (sl - 0.22) + 0.25 * maps.conifer.d[i] - 0.06);
+        let bank = (1.0 - smooth(2.0, 11.0, wd)) * smooth(-0.15, 0.2, noise(s ^ 23, p.x / 28.0, p.y / 28.0));
+        let open = use_ != land::WILD;
+        let (sp, scale, want) = if open {
+            // Orchard rows are planted by the plan; fields keep only a rare lone tree.
+            if use_ == land::PASTURE && r[1] < 0.004 { (if r[2] < 0.6 { 1 } else { 0 }, 0.85 + 0.3 * r[3], 1.0) } else { continue }
+        } else if bank > 0.3 && wd < 13.0 {
+            (if r[2] < 0.55 { 3 } else if r[2] < 0.85 { 4 } else { 2 }, 0.6 + 0.5 * r[3], bank * 0.9)
+        } else if r[2] < maps.conifer.d[i] {
+            (if r[1] < 0.22 + 0.5 * smooth(0.45, 0.8, sl) { 7 } else { 6 }, 0.5 + 0.62 * r[3], wood)
+        } else if r[1] < 0.16 {
+            (2, 0.6 + 0.5 * r[3], wood)
+        } else if r[1] < 0.36 {
+            // Shrubs like the edge.
+            (8, 0.55 + 0.6 * r[3], smooth(0.1, 0.5, wood) * (1.2 - 0.8 * wood))
+        } else {
+            (if clear > 0.1 || r[1] > 0.78 { 0 } else { 1 }, 0.5 + 0.6 * r[3] * r[3] + 0.1, wood)
+        };
+        if r[0] > want {
+            continue;
+        }
+        let v = (sp * VARIANTS) as u32 + (mix64(prio as u64) % VARIANTS as u64) as u32;
+        let var = &lib.variants[v as usize];
+        let need = var.radius * scale * if sp == 6 || sp == 7 { 0.62 } else { 0.70 };
+        let (cx, cy) = (((p.x + HALF) / gcell) as i32, ((p.y + HALF) / gcell) as i32);
+        let mut free = true;
+        'o: for y in cy - 1..=cy + 1 {
+            for x in cx - 1..=cx + 1 {
+                if x < 0 || y < 0 || x >= gn as i32 || y >= gn as i32 {
+                    continue;
+                }
+                for (q, rq) in &occ[y as usize * gn + x as usize] {
+                    if q.distance(p) < (need + rq) * 0.80 {
+                        free = false;
+                        break 'o;
+                    }
+                }
+            }
+        }
+        if !free {
+            continue;
+        }
+        occ[cy as usize * gn + cx as usize].push((p, need));
+        out.push(Tree { pos: Vec3::new(p.x, t.height(p) - 0.10, p.y), scale, yaw: r[1] * 40.0 + r[3] * 6.0, seed: h ^ prio, variant: v });
+    }
+    shade(&out, maps, lib);
+    out
+}
+
+pub fn u01x4(h: u32) -> [f32; 4] {
+    h.to_le_bytes().map(|b| b as f32 / 255.0)
+}
+
+/// Splats crowns into the canopy map.
+fn shade(trees: &[Tree], maps: &mut Maps, lib: &Library) {
+    let g = &mut maps.canopy;
+    for t in trees {
+        let r = lib.variants[t.variant as usize].radius * t.scale * 1.15;
+        let p = Vec2::new(t.pos.x, t.pos.z);
+        let c = (p - g.origin) / g.step;
+        let k = (r / g.step).ceil() as i32;
+        for y in c.y as i32 - k..=c.y as i32 + k {
+            for x in c.x as i32 - k..=c.x as i32 + k {
+                if x < 0 || y < 0 || x >= g.n as i32 || y >= g.n as i32 {
+                    continue;
+                }
+                let i = y as usize * g.n + x as usize;
+                let d = g.pos(i).distance(p) / r;
+                g.d[i] = g.d[i].max(1.0 - smooth(0.55, 1.05, d));
+            }
+        }
+    }
+    g.blur(1, 1);
+}
+
+/// Boulders: talus under cliffs sorted by size, river blocks, and a few erratics.
+fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
+    let s = mix64(seed ^ 0x80cc) as u32;
+    let cell = 0.9;
+    let m = (terrain::SIZE / cell) as i32;
+    let found: Vec<Part> = (0..m * m)
+        .into_par_iter()
+        .filter_map(|k| {
+            let h = hash2(s, k % m, k / m);
+            let r = u01x4(h);
+            let r2 = u01x4(mix64(h as u64) as u32);
+            let p = Vec2::new((k % m) as f32 + r[0], (k / m) as f32 + r[1]) * cell - HALF;
+            let i = t.h.index(p);
+            let use_ = maps.parcel[i][0];
+            if maps.path.d[i] < 0.5 || (use_ != land::WILD && use_ != land::PASTURE) {
+                return None;
+            }
+            let (rock, scree, al, wd) = (t.rock.d[i], t.scree.d[i], t.alluvium.d[i], t.water_dist.d[i]);
+            let clump = 0.5 + 0.5 * noise(s ^ 5, p.x / 13.0, p.y / 13.0);
+            let small = r2[0] * r2[0];
+            let trunk = t.water_level.d[i] > -900.0;
+            let (q, size, round) = if scree > 0.15 {
+                (0.42 * scree * (0.3 + clump), 0.10 + 0.55 * small * small + 0.14 * small, 1.0)
+            } else if rock > 0.3 {
+                (0.16 * rock * clump, 0.18 + 1.1 * small, 1.1)
+            } else if trunk && wd < 2.5 && wd > -5.0 {
+                (0.16 * (0.2 + clump * clump), 0.10 + 0.52 * small * small, 0.55)
+            } else if al > 0.4 {
+                (0.05 * clump, 0.07 + 0.25 * small, 0.5)
+            } else {
+                // Glacial blocks, half buried and rare.
+                (0.0020 + 0.020 * smooth(0.72, 0.95, clump) + 0.02 * smooth(0.4, 0.7, t.h.slope(p)), 0.10 + 1.0 * small * small, 0.8)
+            };
+            if r[2] > q {
+                return None;
+            }
+            let half = Vec3::new(1.0, 0.55 + 0.35 * r2[1], 0.65 + 0.35 * r2[2]) * size;
+            let rot = ground_quat(t, p, r2[3] * 6.28) * Quat::from_rotation_x((r[3] - 0.5) * 0.7);
+            let y = t.height(p) + half.y * (0.25 - 0.45 * r2[2] * smooth(0.2, 0.6, size));
+            Some(Part::new(shape::ROCK, mat::ROCK, Vec3::new(p.x, y, p.y), rot, half, h).p(round, 0.0))
+        })
+        .collect();
+    out.extend(found);
+}
+
+/// Fallen trunks, stumps and shed branches under old trees.
+fn dead_wood(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
+    let s = mix64(seed ^ 0xdead) as u32;
+    let mut rng = Rng::new(seed, 41);
+    for _ in 0..26_000 {
+        let p = Vec2::new(rng.range(-HALF + 4.0, HALF - 4.0), rng.range(-HALF + 4.0, HALF - 4.0));
+        let i = t.h.index(p);
+        let yaw = rng.f() * 6.28;
+        let kind = rng.f();
+        let sd = rng.u32();
+        if maps.canopy.d[i] < 0.35 || maps.path.d[i] < 1.2 || t.water_dist.d[i] < 1.5 || t.rock.d[i] > 0.4 {
+            continue;
+        }
+        if noise(s, p.x / 19.0, p.y / 19.0) < -0.25 {
+            continue;
+        }
+        let y = t.height(p);
+        let dir = Vec2::new(cos(yaw), sin(yaw));
+        if kind < 0.035 {
+            // A log rests on two points of the ground.
+            let l = rng.range(1.2, 4.0);
+            let r = rng.range(0.10, 0.27);
+            let (a, b) = (p - dir * l * 0.8, p + dir * l * 0.8);
+            let (pa, pb) = (Vec3::new(a.x, t.height(a), a.y), Vec3::new(b.x, t.height(b), b.y));
+            let c = (pa + pb) * 0.5 + Vec3::Y * (r * 0.72);
+            let q = Quat::from_rotation_arc(Vec3::Y, (pb - pa).normalize());
+            out.push(Part::new(shape::CYL, mat::BARK, c, q, Vec3::new(r, l, r), sd).p(rng.range(0.6, 0.9), 0.05));
+            for e in [-1.0f32, 1.0] {
+                out.push(Part::new(shape::CYL, mat::OLD_WOOD, c + q * Vec3::Y * e * l, q, Vec3::new(r * 0.9, 0.012, r * 0.9) * if e > 0.0 { 0.75 } else { 1.0 }, sd).p(1.0, 0.0));
+            }
+        } else if kind < 0.075 {
+            let r = rng.range(0.13, 0.32);
+            let hh = rng.range(0.12, 0.36);
+            out.push(Part::new(shape::CYL, mat::BARK, Vec3::new(p.x, y + hh - 0.08, p.y), Quat::from_rotation_y(yaw), Vec3::new(r * 1.35, hh, r * 1.35), sd).p(0.78, 0.02));
+            out.push(Part::new(shape::CYL, mat::OLD_WOOD, Vec3::new(p.x, y + 2.0 * hh - 0.08, p.y), Quat::from_rotation_y(yaw), Vec3::new(r * 0.99, 0.012, r * 0.99), sd).p(1.0, 0.0));
+            for k in 0..5 {
+                let a = yaw + k as f32 * 1.26 + rng.signed() * 0.3;
+                let d = Vec3::new(cos(a), -0.38, sin(a)).normalize();
+                out.push(Part::new(shape::CYL, mat::BARK, Vec3::new(p.x, y + 0.05, p.y) + d * r * 1.7, Quat::from_rotation_arc(Vec3::Y, d), Vec3::new(r * 0.36, r * 1.2, r * 0.30), sd ^ k).p(0.35, 0.03));
+            }
+        } else {
+            let l = rng.range(0.10, 0.62);
+            let r = rng.range(0.004, 0.013) * (0.5 + l * 2.0);
+            let q = ground_quat(t, p, yaw) * Quat::from_rotation_z(1.57 + rng.signed() * 0.12);
+            let c = Vec3::new(p.x, y + r + 0.012, p.y);
+            out.push(Part::new(shape::CYL, mat::BARK, c, q, Vec3::new(r, l, r), sd).p(0.4, 0.05));
+            for k in 0..rng.below(4) {
+                let along = rng.range(-0.5, 0.8) * l;
+                let d = q * (Vec3::new(rng.signed(), rng.range(0.5, 1.2), rng.signed()) * Vec3::new(0.3, 1.0, 1.0)).normalize();
+                let ll = l * rng.range(0.15, 0.35);
+                out.push(Part::new(shape::CYL, mat::BARK, c + q * Vec3::Y * along + d * ll, Quat::from_rotation_arc(Vec3::Y, d), Vec3::new(r * 0.5, ll, r * 0.5), sd ^ k as u32).p(0.4, 0.03));
+            }
+        }
+    }
+}
+
+fn find_places(t: &Terrain, maps: &Maps, trees: &[Tree], out: &mut std::collections::BTreeMap<&'static str, Place>) {
+    let at = |p: Vec2, h: f32| Vec3::new(p.x, t.height(p) + h, p.y);
+    let river = &t.streams[0];
+    let inside: Vec<usize> = (4..river.pts.len() - 5).filter(|&k| river.pts[k].abs().max_element() < 420.0).collect();
+    let mid = inside[inside.len() / 2];
+    let dir = (river.pts[mid + 4] - river.pts[mid]).normalize();
+    let bank = river.pts[mid] + dir.perp() * (river.half[mid] + 2.0);
+    out.insert("river", Place { pos: at(bank, 1.5).max(Vec3::new(-1e9, river.level[mid] + 1.4, -1e9)), look: at(river.pts[mid] + dir * 30.0, 0.5) });
+    let best = |f: &dyn Fn(usize) -> f32| -> Vec2 {
+        let mut b = (f32::MIN, 0);
+        for i in (0..N * N).step_by(7) {
+            let p = t.h.pos(i);
+            if p.abs().max_element() < 430.0 {
+                let v = f(i) - p.length() * 0.0004;
+                if v > b.0 {
+                    b = (v, i);
+                }
+            }
+        }
+        t.h.pos(b.1)
+    };
+    let forest = best(&|i| {
+        let p = t.h.pos(i);
+        if maps.canopy.d[i] < 0.6 || t.h.slope(p) > 0.35 { return -9.0; }
+        let near = trees.iter().filter(|q| Vec2::new(q.pos.x, q.pos.z).distance_squared(p) < 144.0).count() as f32;
+        let touch = trees.iter().any(|q| Vec2::new(q.pos.x, q.pos.z).distance_squared(p) < 2.2);
+        near.min(14.0) - if touch { 20.0 } else { 0.0 }
+    });
+    let g = t.h.gradient(forest).normalize_or(Vec2::X).perp();
+    out.insert("forest", Place { pos: at(forest, 1.65), look: at(forest + g * 12.0, 1.9) });
+    let meadow = best(&|i| {
+        let p = t.h.pos(i);
+        let bad = maps.canopy.d[i] + t.rock.d[i] + t.scree.d[i] + t.alluvium.d[i] + if maps.path.d[i] < 5.0 { 1.0 } else { 0.0 } + if maps.parcel[i][0] > 1 { 2.0 } else { 0.0 };
+        smooth(0.0, 0.1, t.h.slope(p)) - 4.0 * bad - if t.water_dist.d[i] < 10.0 { 3.0 } else { 0.0 }
+    });
+    out.insert("meadow", Place { pos: at(meadow, 0.20), look: at(meadow + Vec2::new(1.3, 0.8), 0.10) });
+    let cliff = best(&|i| {
+        let p = t.h.pos(i);
+        let mut r = 0.0;
+        for k in 0..6 {
+            let a = k as f32 * 1.05;
+            r += t.rock.d[t.h.index(p + Vec2::new(cos(a), sin(a)) * 14.0)];
+        }
+        r * 0.35 + 1.4 * t.scree.d[i] - 3.0 * t.rock.d[i] - 1.5 * maps.canopy.d[i]
+    });
+    let up = t.h.gradient(cliff).normalize_or(Vec2::X);
+    out.insert("cliff", Place { pos: at(cliff - up * 9.0, 2.2), look: at(cliff + up * 14.0, 3.0) });
+    let shore = river.pts[mid] + dir.perp() * (river.half[mid] + 0.5) + dir * 9.0;
+    out.insert("gravel", Place { pos: at(shore, 0.20).max(Vec3::new(-1e9, river.level[mid] + 0.12, -1e9)), look: at(shore + dir * 0.9, 0.0) });
+}
+
+/// Sorts parts along a coarse Morton curve and cuts them into culling groups.
+fn group(parts: &mut Vec<Part>) -> Vec<Group> {
+    let key = |p: &Part| {
+        let (x, y) = (((p.pos[0] + 512.0) / 6.0) as u32, ((p.pos[2] + 512.0) / 6.0) as u32);
+        let mut k = 0u32;
+        for b in 0..8 {
+            k |= ((x >> b) & 1) << (2 * b) | ((y >> b) & 1) << (2 * b + 1);
+        }
+        // Big and small things are kept apart so small ones can be skipped far away.
+        let size = if p.max_half() > 0.6 { 0 } else if p.max_half() > 0.12 { 1 } else { 2 };
+        (k, size, (p.pos[1] * 0.6) as i32)
+    };
+    parts.sort_by_cached_key(|p| (key(p), p.seed, p.pos[0].to_bits(), p.pos[2].to_bits()));
+    let mut out = vec![];
+    let mut a = 0;
+    while a < parts.len() {
+        let k = key(&parts[a]);
+        let mut b = a;
+        while b < parts.len() && b - a < 64 && key(&parts[b]).0 == k.0 && key(&parts[b]).1 == k.1 {
+            b += 1;
+        }
+        let (mut lo, mut hi, mut big) = (Vec3::MAX, Vec3::MIN, 0.0f32);
+        for p in &parts[a..b] {
+            let c = Vec3::from(p.pos);
+            let r = Vec3::splat(Vec3::from(p.half).length() * 1.15);
+            lo = lo.min(c - r);
+            hi = hi.max(c + r);
+            big = big.max(p.max_half());
+        }
+        out.push(Group { first: a as u32, count: (b - a) as u32, centre: (lo + hi) * 0.5, radius: (hi - lo).length() * 0.5, biggest: big });
+        a = b;
+    }
+    out
+}

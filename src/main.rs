@@ -1,33 +1,130 @@
-#![allow(dead_code)]
-mod terrain;
-mod util;
-use glam::Vec2;
+//! onekm: one square kilometre of procedural valley.
 
-fn main() {
-    let seed: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(1);
-    let t0 = std::time::Instant::now();
-    let t = terrain::generate(seed);
-    eprintln!("terrain {:?}", t0.elapsed());
-    let n = terrain::N as u32;
-    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-    for v in &t.h.d { lo = lo.min(*v); hi = hi.max(*v); }
-    eprintln!("h {lo} {hi} streams {:?}", t.streams.iter().map(|s| (s.pts.len(), s.level[0], *s.level.last().unwrap())).collect::<Vec<_>>());
-    let mut img = image::RgbImage::new(n, n);
-    for (x, y, p) in img.enumerate_pixels_mut() {
-        let i = (y * n + x) as usize;
-        let q: Vec2 = t.h.pos(i);
-        let g = t.h.gradient(q);
-        let nn = glam::Vec3::new(-g.x, 1.0, -g.y).normalize();
-        let l = nn.dot(glam::Vec3::new(-0.6, 0.6, -0.5).normalize()).max(0.0) * 0.9 + 0.15;
-        let mut c = glam::Vec3::new(0.35, 0.5, 0.25);
-        c = c.lerp(glam::Vec3::new(0.6, 0.55, 0.5), t.rock.d[i]);
-        c = c.lerp(glam::Vec3::new(0.75, 0.68, 0.5), t.scree.d[i]);
-        c = c.lerp(glam::Vec3::new(0.7, 0.7, 0.6), t.alluvium.d[i]);
-        c *= 1.0 - 0.4 * t.moisture.d[i];
-        if t.water_level.d[i] > t.h.d[i] { c = glam::Vec3::new(0.1, 0.3, 0.8); }
-        let c = (c * l * 255.0 * 1.3).clamp(glam::Vec3::ZERO, glam::Vec3::splat(255.0));
-        *p = image::Rgb([c.x as u8, c.y as u8, c.z as u8]);
+mod app;
+mod atmosphere;
+mod capture;
+mod gfx;
+mod shapes;
+mod terrain;
+mod trees;
+mod util;
+mod world;
+
+use anyhow::{Result, bail};
+use clap::{Args, Parser, Subcommand};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "onekm", version, about = "One square kilometre of procedural mountain valley")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
+    #[command(flatten)]
+    view: ViewArgs,
+}
+
+#[derive(Args, Clone)]
+pub struct ViewArgs {
+    /// World seed
+    #[arg(long, default_value_t = 1, global = true)]
+    pub seed: u64,
+    /// low, medium, high or ultra (default: high on a discrete GPU, low otherwise)
+    #[arg(long, global = true)]
+    pub quality: Option<String>,
+    /// Local solar time, 0 to 24
+    #[arg(long, default_value_t = 9.6, global = true)]
+    pub hour: f32,
+    /// Rain, 0 to 1
+    #[arg(long, default_value_t = 0.0, global = true)]
+    pub rain: f32,
+    /// Wind, 0 to 1
+    #[arg(long, default_value_t = 0.45, global = true)]
+    pub wind: f32,
+    /// Output size of captures and bench, or window size
+    #[arg(long, default_value = "1920x1080", global = true)]
+    pub size: String,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Open a window (default)
+    Run,
+    /// Render one camera to a PNG, without a window
+    Shot {
+        /// Camera name, or `all`. See `onekm cams`
+        #[arg(long, default_value = "aerial")]
+        cam: String,
+        /// Explicit camera instead: x,height above ground,z,yaw,pitch in metres and degrees
+        #[arg(long, allow_hyphen_values = true)]
+        at: Option<String>,
+        /// File, or folder with `--cam all`
+        #[arg(long, default_value = "out/shot.png")]
+        out: PathBuf,
+        /// Jittered frames accumulated in the still
+        #[arg(long, default_value_t = 24)]
+        frames: u32,
+        /// Vertical field of view in degrees
+        #[arg(long)]
+        fov: Option<f32>,
+        /// Print the GPU time of each pass
+        #[arg(long)]
+        profile: bool,
+    },
+    /// Random spots, camera 20 cm above the ground
+    Probe {
+        #[arg(long, default_value_t = 20)]
+        count: u32,
+        #[arg(long, default_value = "out/probe")]
+        out: PathBuf,
+        #[arg(long, default_value_t = 16)]
+        frames: u32,
+        /// Changes the draw of positions, not the world
+        #[arg(long, default_value_t = 0)]
+        draw: u64,
+    },
+    /// Fixed flight: average fps, 1% low, GPU passes, memory
+    Bench {
+        #[arg(long, default_value_t = 20.0)]
+        seconds: f32,
+    },
+    /// Print the hash of all placement data
+    Hash,
+    /// List the fixed cameras
+    Cams,
+    /// Plan view of the generated kilometre
+    Map {
+        #[arg(long, default_value = "out/map.png")]
+        out: PathBuf,
+    },
+}
+
+pub fn quality(name: Option<&str>, integrated: bool) -> Result<gfx::Quality> {
+    let name = name.unwrap_or(if integrated { "low" } else { "high" });
+    match gfx::PRESETS.iter().find(|q| q.name == name) {
+        Some(q) => Ok(*q),
+        None => bail!("unknown quality `{name}`: use low, medium, high or ultra"),
     }
-    std::fs::create_dir_all("out").unwrap();
-    img.save(format!("out/map{seed}.png")).unwrap();
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let v = cli.view;
+    match cli.cmd.unwrap_or(Cmd::Run) {
+        Cmd::Run => app::run(v),
+        Cmd::Shot { cam, at, out, frames, fov, profile } => capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile),
+        Cmd::Probe { count, out, frames, draw } => capture::probe(&v, count, &out, frames, draw),
+        Cmd::Bench { seconds } => capture::bench(&v, seconds),
+        Cmd::Hash => {
+            println!("{}", world::World::generate(v.seed, &trees::grow_library()).hash);
+            Ok(())
+        }
+        Cmd::Cams => {
+            let w = world::World::generate(v.seed, &trees::grow_library());
+            for (n, c) in capture::cameras(&w) {
+                println!("{n:<10} {:>8.1} {:>7.1} {:>8.1}", c.pos.x, c.pos.y, c.pos.z);
+            }
+            Ok(())
+        }
+        Cmd::Map { out } => capture::map(&world::World::generate(v.seed, &trees::grow_library()), &out),
+    }
 }
