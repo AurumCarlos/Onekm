@@ -41,8 +41,7 @@ pub struct Found {
 }
 
 #[rustfmt::skip]
-/// A find smaller than this goes unnoticed beside a path, and so does one farther than that.
-pub const NOTICED: f32 = 0.6;
+/// A find farther than this from the path does not belong to the walk.
 pub const NEAR_PATH: f32 = 5.0;
 
 pub const THINGS: &[Thing] = &[
@@ -2281,6 +2280,58 @@ pub fn floating(found: &[Found], t: &Terrain) -> Vec<(&'static str, Vec2, usize,
         .collect()
 }
 
+/// Where along the walk a thing shows best to somebody who looks ahead, if it does: large enough in
+/// the picture, and not behind the lie of the land. `onekm loop` checks it on real images.
+fn shows(parts: &[Part], at: Vec2, walk: &[Vec2], t: &Terrain, least: f32) -> Option<(usize, f32)> {
+    const FRAME: f32 = 2.38; // what a lens 60 degrees high frames at one metre, m2
+    let mut best = (least, None);
+    for k in 0..walk.len().saturating_sub(5) {
+        let d = walk[k].distance(at);
+        if !(2.0..14.0).contains(&d) {
+            continue;
+        }
+        let eye = v3(walk[k].x, t.height(walk[k]) + 1.62, walk[k].y);
+        let ahead = (v3(walk[k + 5].x, t.height(walk[k + 5]) + 1.05, walk[k + 5].y) - eye).normalize_or(Vec3::X);
+        let mut share = 0.0;
+        for p in parts {
+            let c = Vec3::from_array(p.pos);
+            let to = c - eye;
+            let far = to.length().max(1.0);
+            if ahead.dot(to) < 0.75 * far {
+                continue;
+            }
+            if (1..8).any(|i| { let q = eye + to * (i as f32 / 8.5); q.y < t.height(Vec2::new(q.x, q.z)) }) {
+                continue;
+            }
+            let [x, y, z] = p.half;
+            // The mean outline of a box is a quarter of its surface.
+            share += 2.0 * (x * y + y * z + z * x) / (far * far * FRAME);
+        }
+        if share > best.0 {
+            best = (share, Some(k));
+        }
+    }
+    best.1.map(|k| (k, best.0))
+}
+
+/// Large on paper, but the eye passes over them.
+const FAINT: &[&str] = &["spider's web", "plucked feathers", "chestnut basket", "axe head in a stump", "spent cartridges", "boar wallow", "badger sett", "hunting sign", "old bottles"];
+
+/// Where along the walk each find shows, and the ruined tower.
+pub fn shown(found: &[Found], along: &[Vec2], ruin: Vec2, t: &Terrain) -> Vec<usize> {
+    let mut at: Vec<usize> = found
+        .iter()
+        .filter(|f| !FAINT.contains(&THINGS[f.kind].name))
+        .filter_map(|f| {
+            let mut own = Out::default();
+            put(&mut own, t, f.kind, f.at, f.front, f.seed);
+            shows(&own.parts, f.at, along, t, 0.003).map(|x| x.0)
+        })
+        .collect();
+    at.extend((0..along.len()).filter(|k| along[*k].distance(ruin) < 13.0).take(1));
+    at
+}
+
 /// Walks every path and sets down something worth stopping for, a new kind each time as
 /// long as there are any left; then fills the yards and the fields.
 pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) -> Vec<Found> {
@@ -2290,7 +2341,6 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
     let mut taken: Vec<(Vec2, f32)> = vec![(plan.centre, plan.square), (plan.ruin, 8.0)];
     taken.extend(plan.bridges.iter().map(|b| ((b.a + b.b) * 0.5, b.a.distance(b.b) * 0.5)));
     taken.extend(plan.bounds.iter().map(|b| ((b.a + b.b) * 0.5, 1.4)));
-    let first = taken.len();
     let mut used = vec![0u32; THINGS.len()];
     let by = |n: &str| THINGS.iter().position(|x| x.name == n).unwrap();
     let mut drop = |out: &mut Out, taken: &mut Vec<(Vec2, f32)>, used: &mut Vec<u32>, kind: usize, at: Vec2, front: Vec2, seed: u64| {
@@ -2433,18 +2483,19 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
     for i in 1..walk.len() {
         gone[i] = gone[i - 1] + walk[i].0.pts[walk[i].1].distance(walk[i - 1].0.pts[walk[i - 1].1]);
     }
+    // Where along the walk each thing shows.
+    let along: Vec<Vec2> = walk.iter().map(|(p, k)| p.pts[*k]).collect();
+    let mut heard = shown(&found, &along, plan.ruin, t);
+    heard.extend([0, walk.len().saturating_sub(1)]);
     for _ in 0..4 {
-        let seen = |at: Vec2, r: f32| if r < NOTICED { None } else { walk.iter().position(|(p, k)| p.pts[*k].distance(at) - r < NEAR_PATH) };
-        let mut heard: Vec<usize> = taken.iter().skip(1).take(1).chain(&taken[first..]).filter_map(|(q, r)| seen(*q, *r)).collect();
-        heard.extend([0, walk.len().saturating_sub(1)]);
         heard.sort_unstable();
-        for w in heard.windows(2) {
+        for w in heard.clone().windows(2) {
             let (a, b) = (gone[w[0]], gone[w[1]]);
-            let n = ((b - a) / 38.0) as i32;
+            let n = ((b - a) / 34.0) as i32;
             for j in 1..=n {
                 let goal = a + (b - a) * j as f32 / (n + 1) as f32;
-                for tried in 0..160 {
-                    let d = goal + rng2.signed() * (4.0 + 0.10 * tried as f32);
+                for tried in 0..420 {
+                    let d = goal + rng2.signed() * (4.0 + 0.04 * tried as f32);
                     let (path, k) = walk[gone.partition_point(|g| *g < d).min(walk.len() - 1)];
                     if k == 0 || k + 1 >= path.pts.len() {
                         continue;
@@ -2453,18 +2504,70 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
                     let p = path.pts[k];
                     let Some(kind) = pick(&mut rng2, &used, site.offers(p + side * (path.half + 1.5), Some(path.kind))) else { continue };
                     let r = THINGS[kind].r;
-                    // Something one can see from the path first, whatever fits last.
-                    if tried < 130 && r < NOTICED {
+                    let at = p + side * (path.half + r + 0.25 + rng2.range(0.0, 1.0 + 0.007 * tried as f32));
+                    // A post or a marker is driven into the verge itself, however steep the bank behind it.
+                    let post = r < 0.55 && tried > 150;
+                    let at = if post { p + side * (path.half + 0.15 + 0.5 * r) } else { at };
+                    let steep = if post { 3.0 } else if r < 0.55 { 0.9 + 0.004 * tried as f32 } else if r < 0.9 { 0.9 + 0.002 * tried as f32 } else { 0.62 - 0.05 * r };
+                    let seed = rng2.u32() as u64;
+                    if FAINT.contains(&THINGS[kind].name) || !site.room_on(at, r, &taken, 0.4, steep) {
                         continue;
                     }
-                    let at = p + side * (path.half + r + 0.25 + rng2.range(0.0, 1.0));
-                    let steep = if r < 0.9 { 0.9 + 0.005 * tried as f32 } else { 0.62 - 0.05 * r };
-                    if site.room_on(at, r, &taken, 0.4, steep) && drop(out, &mut taken, &mut used, kind, at, -side, rng2.u32() as u64) {
-                        break;
+                    let mut trial = Out::default();
+                    put(&mut trial, t, kind, at, -side, seed);
+                    let Some((from, _)) = shows(&trial.parts, at, &along, t, if tried < 250 { 0.010 } else { 0.005 }) else { continue };
+                    if !loose(&trial.parts, t).is_empty() {
+                        continue;
+                    }
+                    put(out, t, kind, at, -side, seed);
+                    taken.push((at, r));
+                    used[kind] += 1;
+                    found.push(Found { kind, at, front: -side, r, seed });
+                    heard.push(from);
+                    break;
+                }
+            }
+        }
+    }
+    // Between two banks nothing fits but a marker driven into the verge.
+    let marks = ["waymark post", "milestone", "boundary stone"].map(by);
+    let mut lost = vec![];
+    for _ in 0..16 {
+        heard.sort_unstable();
+        let Some(w) = heard.windows(2).filter(|w| gone[w[1]] - gone[w[0]] > 42.0 && !lost.contains(&w[0])).max_by(|v, w| (gone[v[1]] - gone[v[0]]).total_cmp(&(gone[w[1]] - gone[w[0]]))) else { break };
+        let (a, b) = (gone[w[0]], gone[w[1]]);
+        let mut spots: Vec<usize> = (w[0] + 1..w[1]).filter(|&i| walk[i].1 > 0 && walk[i].1 + 1 < walk[i].0.pts.len()).collect();
+        spots.sort_by(|i, j| (gone[*i] - (a + b) * 0.5).abs().total_cmp(&(gone[*j] - (a + b) * 0.5).abs()));
+        let mut best: Option<(f32, usize, usize, Vec2, Vec2, u64)> = None;
+        for &i in spots.iter().take(40) {
+            let (path, k) = walk[i];
+            for s in [-1.0, 1.0] {
+                let side = (path.pts[k + 1] - path.pts[k - 1]).normalize_or(Vec2::X).perp() * s;
+                let at = path.pts[k] + side * (path.half + 0.33);
+                let seed = rng2.u32() as u64;
+                if !site.room_on(at, 0.15, &taken, 0.1, 9.0) {
+                    continue;
+                }
+                for kind in marks {
+                    let mut trial = Out::default();
+                    put(&mut trial, t, kind, at, -side, seed);
+                    let Some((from, share)) = shows(&trial.parts, at, &along, t, 0.003) else { continue };
+                    let worth = share / (1 + used[kind]) as f32;
+                    if loose(&trial.parts, t).is_empty() && best.is_none_or(|b| worth > b.0) {
+                        best = Some((worth, from, kind, at, -side, seed));
                     }
                 }
             }
         }
+        let Some((_, from, kind, at, front, seed)) = best else {
+            lost.push(w[0]);
+            continue;
+        };
+        put(out, t, kind, at, front, seed);
+        taken.push((at, THINGS[kind].r));
+        used[kind] += 1;
+        found.push(Found { kind, at, front, r: THINGS[kind].r, seed });
+        heard.push(from);
     }
     // Walls hold the banks of the old lanes, whole here, fallen there.
     for path in plan.paths.iter().filter(|p| matches!(p.kind, Way::Sunken | Way::Lost)) {

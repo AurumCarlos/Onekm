@@ -217,18 +217,19 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
     let base = s.base.min(h * 0.85) * lerp(1.0, 0.45, wait);
     let dead = matches!(s.form, Form::Snag | Form::Fallen);
     let step = (0.10 + 0.0115 * h).min(0.36) * if s.form == Form::Bush { 0.85 } else { 1.0 };
+    // A sapling is as ragged as a bush: a few shoots ahead of the others, never a ball.
+    let low = matches!(s.form, Form::Bush | Form::Sapling);
     // Storms, shade and old wounds make the outline uneven.
-    let lobes: Vec<(Vec3, f32)> = (0..9).map(|_| (unit(rng), rng.range(-0.42, 0.24) * if s.form == Form::Bush { 1.7 } else { 1.0 })).collect();
+    let lobes: Vec<(Vec3, f32)> = (0..9).map(|_| (unit(rng), rng.range(-0.42, 0.24) * if low { 1.7 } else { 1.0 })).collect();
     // Foliage gathers in clouds with gaps between them, never in an even shell.
-    let puff = (0.24 * r + 0.25, rng.u32(), if s.form == Form::Bush { 0.16 } else { 0.04 });
+    let puff = (0.24 * r + 0.25, rng.u32(), if low { 0.16 } else { 0.04 });
     let volume = 2.0 * r * r * (h - base);
     let full = (volume / (step * step * step * 9.0)).clamp(120.0, if s.fine { 4800.0 } else { 2600.0 });
     let want = (full * if dead { 0.22 } else { 1.0 }) as usize;
     let mut attract = vec![];
-    let bush = s.form == Form::Bush;
-    let belly = if s.form == Form::Open { 0.42 } else if bush { (w.belly * rng.range(0.5, 1.7)).clamp(0.15, 0.85) } else { w.belly };
+    let belly = if s.form == Form::Open { 0.42 } else if low { (w.belly * rng.range(0.5, 1.7)).clamp(0.15, 0.85) } else { w.belly };
     // A bush leans to the light and has lost a side to browsing or to a fallen limb.
-    let (tip, bite) = if bush { (flat(rng.f() * TAU) * rng.range(0.0, 0.55), (flat(rng.f() * TAU) + Vec3::Y * rng.range(-0.3, 0.9)).normalize()) } else { (Vec3::ZERO, Vec3::Y) };
+    let (tip, bite) = if low { (flat(rng.f() * TAU) * rng.range(0.0, 0.55), (flat(rng.f() * TAU) + Vec3::Y * rng.range(-0.3, 0.9)).normalize()) } else { (Vec3::ZERO, Vec3::Y) };
     let mut tries = 0;
     while attract.len() < want && tries < want * 60 {
         tries += 1;
@@ -242,9 +243,9 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         let d = Vec3::new(p2.x, (t - 0.5) * 1.6, p2.y).normalize_or_zero();
         let lob: f32 = 1.0 + lobes.iter().map(|(l, a)| a * d.dot(*l).max(0.0).powi(4)).sum::<f32>();
         // Shrubs have no outline to speak of: shoots run out wherever there was light.
-        let wild = if s.form == Form::Bush { 0.75 } else { lerp(0.22, 0.95, wait) };
+        let wild = if low { 0.85 } else { lerp(0.22, 0.95, wait) };
         let edge = 1.0 + wild * noise(puff.1 ^ 9, d.x * 1.9 + d.y * 1.3, d.z * 1.9 - d.y * 1.1);
-        let gnawed = if bush { 1.0 - 0.55 * smooth(0.45, 0.85, d.dot(bite)) } else { 1.0 };
+        let gnawed = if low { 1.0 - 0.55 * smooth(0.45, 0.85, d.dot(bite)) } else { 1.0 };
         let rad = prof * lob * edge * gnawed * side(s, atan2(p2.y, p2.x));
         let q = (p2 - Vec2::new(tip.x, tip.z) * t * t).length();
         // Light keeps the shell denser than the core.
@@ -942,12 +943,16 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
         // Bark is laid along the skin, not along the axis: from the top down, so that only the
         // flare of the foot moves it.
         if stem || c.collar > 0.012 {
-            for j in 0..w as usize {
-                let at = |k: usize| b0 as usize + k * w as usize + j;
-                let mut y = v[at(pts.len() - 1)].uv[0];
-                for k in (0..pts.len() - 1).rev() {
-                    y -= Vec3::from(v[at(k)].p).distance(Vec3::from(v[at(k + 1)].p)).min(3.0 * pts[k].0.distance(pts[k + 1].0) + 0.02);
-                    v[at(k)].uv[0] = y;
+            // The lumps of a trunk do not lengthen it: only what a whole ring gains counts in full.
+            let ring = |k: usize, j: usize| b0 as usize + k * w as usize + j;
+            for k in (0..pts.len() - 1).rev() {
+                let axis = pts[k].0.distance(pts[k + 1].0);
+                let long: Vec<f32> = (0..w as usize)
+                    .map(|j| Vec3::from(v[ring(k, j)].p).distance(Vec3::from(v[ring(k + 1, j)].p)).min(3.0 * axis + 0.02))
+                    .collect();
+                let mean = long.iter().sum::<f32>() / w as f32;
+                for (j, l) in long.iter().enumerate() {
+                    v[ring(k, j)].uv[0] = v[ring(k + 1, j)].uv[0] - lerp(mean, *l, 0.3);
                 }
             }
         }
@@ -1072,16 +1077,16 @@ pub fn typical(species: usize, form: Form, rng: &mut Rng) -> Spec {
 fn stock(species: usize) -> &'static [Form] {
     use Form::*;
     match species {
-        flora::CHESTNUT => &[Forest, Forest, Forest, Coppice, Coppice, Coppice, Coppice, Coppice, Open, Open, Open, Veteran, Veteran, Sapling, Snag, Fallen, Stump],
-        flora::OAK | flora::BEECH => &[Forest, Forest, Forest, Forest, Open, Open, Open, Veteran, Sapling, Sapling, Snag, Fallen, Stump],
-        flora::DOWNY_OAK => &[Forest, Forest, Coppice, Open, Sapling, Snag],
-        flora::BIRCH => &[Forest, Forest, Forest, Sapling, Snag, Fallen],
+        flora::CHESTNUT => &[Forest, Forest, Forest, Coppice, Coppice, Coppice, Coppice, Coppice, Open, Open, Open, Veteran, Veteran, Sapling, Sapling, Sapling, Sapling, Sapling, Snag, Fallen, Stump],
+        flora::OAK | flora::BEECH => &[Forest, Forest, Forest, Forest, Open, Open, Open, Veteran, Sapling, Sapling, Sapling, Sapling, Sapling, Snag, Fallen, Stump],
+        flora::DOWNY_OAK => &[Forest, Forest, Coppice, Open, Sapling, Sapling, Sapling, Snag],
+        flora::BIRCH => &[Forest, Forest, Forest, Sapling, Sapling, Sapling, Snag, Fallen],
         flora::PINE => &[Forest, Forest, Open, Sapling, Snag, Fallen],
         flora::DOUGLAS => &[Forest, Forest, Sapling, Stump],
-        flora::ALDER | flora::WILLOW => &[Forest, Forest, Coppice, Coppice, Sapling],
-        flora::ASH => &[Forest, Forest, Open, Sapling],
+        flora::ALDER | flora::WILLOW => &[Forest, Forest, Coppice, Coppice, Sapling, Sapling, Sapling],
+        flora::ASH => &[Forest, Forest, Open, Sapling, Sapling, Sapling],
         flora::APPLE | flora::WALNUT => &[Open, Open],
-        flora::MAPLE | flora::CHERRY => &[Forest, Coppice, Sapling],
+        flora::MAPLE | flora::CHERRY => &[Forest, Coppice, Sapling, Sapling, Sapling, Sapling],
         _ => &[Bush, Bush, Bush, Bush, Bush, Bush, Bush, Bush],
     }
 }

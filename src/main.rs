@@ -192,9 +192,9 @@ enum Cmd {
     Stats,
     /// Walk the two-kilometre loop and measure which finds are really seen from the path
     Loop {
-        /// Metres between two looks ahead
-        #[arg(long, default_value_t = 6.0)]
-        step: f32,
+        /// Metres between two looks ahead, then from and to
+        #[arg(long, default_value = "7")]
+        step: String,
     },
     /// List the fixed cameras
     Cams,
@@ -241,7 +241,7 @@ fn main() -> Result<()> {
             println!("{}", world::World::generate(v.seed, &trees::grow_library()).hash);
             Ok(())
         }
-        Cmd::Loop { step } => capture::loop_seen(&v, step),
+        Cmd::Loop { step } => capture::loop_seen(&v, &step),
         Cmd::Stats => {
             stats::print(&world::World::open(v.seed, &trees::grow_library()));
             Ok(())

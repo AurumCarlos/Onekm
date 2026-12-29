@@ -35,26 +35,15 @@ pub fn loop_sites(w: &World) -> Vec<(glam::Vec2, f32, &'static str)> {
     sites
 }
 
-/// Distances along the loop between one discovery and the next, by geometry alone: large enough
-/// to be noticed and at most a few steps from the path. `onekm loop` measures what is truly seen.
+/// Distances along the loop between one discovery and the next, for finds that show to a walker by
+/// their size and the lie of the land. `onekm loop` measures what is truly seen, plants included.
 pub fn loop_gaps(w: &World) -> Vec<f32> {
     let pts: Vec<glam::Vec2> = w.paths.iter().filter(|p| p.looped).flat_map(|p| p.pts.iter().copied()).collect();
-    let mut sites = loop_sites(w);
-    sites.retain(|s| s.1 >= crate::build::things::NOTICED);
-    let mut seen = vec![false; sites.len()];
-    let (mut gone, mut last, mut gaps) = (0.0, 0.0, vec![]);
-    for k in 1..pts.len() {
-        gone += pts[k].distance(pts[k - 1]);
-        for ((at, r, _), s) in sites.iter().zip(&mut seen) {
-            if !*s && at.distance(pts[k]) - r < crate::build::things::NEAR_PATH {
-                *s = true;
-                gaps.push(gone - last);
-                last = gone;
-            }
-        }
-    }
-    gaps.push(gone - last);
-    gaps
+    let ruin = w.places.get("ruin").map_or(glam::Vec2::MAX, |p| glam::Vec2::new(p.look.x, p.look.z));
+    let mut at = crate::build::things::shown(&w.found, &pts, ruin, &w.terrain);
+    at.extend([0, pts.len() - 1]);
+    at.sort_unstable();
+    at.windows(2).map(|k| (k[0]..k[1]).map(|i| pts[i].distance(pts[i + 1])).sum()).collect()
 }
 
 /// How steep the woods are over 2 m, what a foot feels, and over 20 m, the hillside itself; and how
@@ -113,11 +102,12 @@ pub fn print(w: &World) {
     println!("  {:<32} {:>7.2} km", "loop", km(&|p| p.looped));
     let gaps = loop_gaps(w);
     println!(
-        "  {:<32} {:>7}      one every {:.0} m, widest gap {:.0} m",
+        "  {:<32} {:>7}      one every {:.0} m, widest gap {:.0} m, at {:.0} m",
         "finds along the loop",
         gaps.len() - 1,
         gaps.iter().sum::<f32>() / (gaps.len() - 1).max(1) as f32,
-        gaps.iter().copied().fold(0.0, f32::max)
+        gaps.iter().copied().fold(0.0, f32::max),
+        gaps[..(0..gaps.len()).max_by(|a, b| gaps[*a].total_cmp(&gaps[*b])).unwrap_or(0)].iter().sum::<f32>()
     );
     let loose = crate::build::things::floating(&w.found, &w.terrain);
     println!("  {:<32} {:>7}", "objects with loose parts", loose.len());

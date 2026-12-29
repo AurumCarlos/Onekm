@@ -366,6 +366,7 @@ pub fn things(v: &ViewArgs, names: &str, out: &Path, frames: u32) -> Result<()> 
             let d = Vec3::new(0.75, 0.0, 0.66) * (1.0 + 2.2 * t.bole);
             let look = t.pos + Vec3::Y * 1.25;
             let cam = Camera::look(look + d + Vec3::Y * 0.2, look, 0.9);
+            println!("{sp:02}  --at {}", at(&s.world, &cam));
             s.still(&cam, frames, &out.join(format!("trunk_{sp:02}.png")))?;
         }
     }
@@ -429,7 +430,9 @@ pub fn walk(v: &ViewArgs, how: &str, out: &Path, frames: u32) -> Result<()> {
 /// ahead is drawn as identifiers; a find counts when it covers at least `SEEN_SHARE` of it, no
 /// farther than `SEEN_FAR`: whatever stands in front has already hidden its share. Each find is
 /// then put where it is seen largest, and the stretches between them are what the walk lacks.
-pub fn loop_seen(v: &ViewArgs, step: f32) -> Result<()> {
+pub fn loop_seen(v: &ViewArgs, how: &str) -> Result<()> {
+    let n: Vec<f32> = how.split(',').map(str::parse).collect::<Result<_, _>>().context("--step takes step,from,to")?;
+    let (step, from, to) = (n[0], n.get(1).copied().unwrap_or(0.0), n.get(2).copied().unwrap_or(f32::MAX));
     const SEEN_SHARE: f32 = 0.0008; // 41 pixels square of a 1080p image
     const SEEN_FAR: f32 = 25.0;
     let mut s = Studio::new(&ViewArgs { size: "640x360".into(), ..v.clone() }, "high")?;
@@ -447,14 +450,14 @@ pub fn loop_seen(v: &ViewArgs, step: f32) -> Result<()> {
     }
     let pts: Vec<Vec2> = s.world.paths.iter().filter(|p| p.looped).flat_map(|p| p.pts.iter().copied()).collect();
     let view = s.target.create_view(&Default::default());
-    let (mut gone, mut next) = (0.0, 0.0);
+    let (mut gone, mut next) = (0.0, from);
     let mut feet = pts.first().map_or(0.0, |p| s.world.ground(*p));
     let mut best: std::collections::BTreeMap<usize, (f32, f32)> = std::collections::BTreeMap::new();
     let (mut blind, mut since) = (vec![], None::<f32>);
     for k in 1..pts.len().saturating_sub(6) {
         feet = s.world.footing(pts[k], feet.max(s.world.ground(pts[k])) + 0.4);
         gone += pts[k].distance(pts[k - 1]);
-        if gone < next {
+        if gone < next || gone > to {
             continue;
         }
         next += step;
@@ -499,6 +502,18 @@ pub fn loop_seen(v: &ViewArgs, step: f32) -> Result<()> {
     let gaps: Vec<(f32, f32)> = marks.windows(2).map(|w| (w[0], w[1])).filter(|w| w.1 - w.0 > 50.0).collect();
     let widest = marks.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
     println!("seed {}: {} finds seen over {gone:.0} m, widest gap {widest:.0} m, gaps over 50 m: {gaps:.0?}", s.world.seed, at.len());
+    // Finds beside the path that never show: behind a bank, a wall or a thicket, or too small.
+    let mut along = 0.0;
+    let mut told: Vec<usize> = best.keys().copied().collect();
+    for k in 1..pts.len() {
+        along += pts[k].distance(pts[k - 1]);
+        for (i, (at, r, name)) in sites.iter().enumerate() {
+            if at.distance(pts[k]) - r < crate::build::things::NEAR_PATH && (from..to).contains(&along) && !told.contains(&i) {
+                told.push(i);
+                println!("  not seen: {along:>5.0} m  r {r:.2}  {name}");
+            }
+        }
+    }
     let longest = blind.iter().map(|b| b.1 - b.0).fold(0.0, f32::max);
     println!("longest stretch with none in sight {longest:.0} m");
     Ok(())
