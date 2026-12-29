@@ -407,7 +407,7 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
     var s: Surf;
     switch mat {
         case 0u: { let own = mix(vec3f(0.285, 0.228, 0.158), vec3f(0.170, 0.150, 0.126), tint) * mix(vec3f(1.0), vec3f(1.15, 0.92, 0.72), 0.6 * smoothstep(0.55, 1.0, r.w)); s = mat_stone(lp, ng, p.seed, mix(mix(vec3f(0.36, 0.33, 0.275), vec3f(0.27, 0.25, 0.225), tint), own, expo), fp); overgrow(&s, wp, ng, moist, expo, fp); }
-        case 1u: { s = mat_rock(wp + r.xyz * 3.0, ng, fp, moist); overgrow(&s, wp, ng, moist + 0.12, 1.0, fp); }
+        case 1u: { s = mat_rock(wp + r.xyz * 3.0, ng, fp, moist); s.alb *= vec3f(0.74, 0.73, 0.70); overgrow(&s, wp, ng, moist + 0.12, 1.0, fp); }
         case 2u: { // mortar and render, patched and stained
             let a = fbm3(wp, 1.1, 0.5, 5u, fp, 101u); let b = fbm3(wp, 45.0, 0.0022, 5u, fp, 102u);
             let k = smoothstep(0.1, 0.35, a.w);
@@ -594,7 +594,7 @@ struct Out { @location(0) hdr: vec4f }
         } }
         case K_PART: { if (GROUP == 1u) {
             let mat = (parts[low].shape_mat >> 8u) & 255u; let rock = mat == 1u || mat == 22u || mat == 23u; var shade = 0.0;
-            if (rock && g.quality > 1u) { shade = map_at(wp.xz, 1u).z; }
+            if (rock && g.quality > 1u) { shade = sat(map_at(wp.xz, 1u).z * 2.0); }
             s = part_surface(parts[low], wp, ng, fp, ma.z + 0.35 * exp(-max(wp.y - hg, 0.0) * 1.4) - 0.1 + 0.16 * shade, inside, low);
             // Under trees stone is black with algae, leaf stains and runs, never bare.
             if (shade > 0.0) { let st = fbm3(wp * vec3f(1.0, 0.45, 1.0), 3.1, 0.5, 6u, fp, 172u).w; s.alb = mix(s.alb, s.alb * vec3f(0.46, 0.45, 0.38), shade * smoothstep(-0.45, 0.25, st)); }
@@ -731,7 +731,7 @@ struct Out { @location(0) hdr: vec4f }
         // Crowns glow with the sun and the sky they strain: warm, from above and from the sunny side,
         // and shut out of every hollow.
         let glow = (g.sun_col * max(g.sun.y, 0.0) * 0.0125 + g.sky_up * 0.050) * vec3f(1.06, 1.0, 0.68) * sat(shade * 1.1);
-        c += dif * glow * (0.16 + 0.84 * near_.x) * mix(0.42, 1.0, close_) * mix(1.0, s.occ, 0.7) * 1.08 * max(0.50 + 0.50 * max(nd, 0.0) + 0.34 * s.n.y + 0.42 * dot(s.n.xz, normalize(g.sun.xz)), 0.10) * indoor * (1.0 + 0.8 * s.trans);
+        c += dif * glow * (0.36 + 0.64 * near_.x) * mix(0.62, 1.0, close_) * mix(1.0, s.occ, 0.5) * 1.06 * max(0.58 + 0.50 * max(nd, 0.0) + 0.32 * s.n.y + 0.30 * dot(s.n.xz, normalize(g.sun.xz)), 0.34) * indoor * (1.0 + 0.8 * s.trans);
     } else {
         sky_vis *= under;
         c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.03, 1.05, 0.74), sat((1.0 - under) * 1.9)) * sky_vis * mb;
