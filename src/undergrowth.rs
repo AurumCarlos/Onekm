@@ -98,6 +98,8 @@ pub struct Bed {
     v: Vec<PlantVertex>,
     i: Vec<u32>,
     r: Dice,
+    /// Share of the leaflets that wind and rain have taken.
+    torn: f32,
 }
 
 /// Random numbers through a shared reference, so that they can be drawn in arguments.
@@ -138,13 +140,17 @@ impl Bed {
         let n = (up - d * up.dot(d)).normalize_or(side_of(d));
         let s = d.cross(n);
         let b = self.v.len() as u32;
+        // No blade is flat: it turns on its rib and its rims rise and fall.
+        let (twist, rim, phase) = if l.organ == LEAF { (0.55 * self.r.signed(), 0.22, 6.0 * self.r.f()) } else { (0.0, 0.0, 0.0) };
         for k in 0..=l.rows {
             let t = k as f32 / l.rows as f32;
             let c = p + d * l.len * t * (1.0 - 0.3 * l.droop * l.droop * t * t) - n * l.droop * l.len * t * t * 0.8;
-            let nn = n + d * l.droop * 1.5 * t;
+            let (s, m) = (s * cos(twist * t) + n * sin(twist * t), n * cos(twist * t) - s * sin(twist * t));
+            let nn = m + d * l.droop * 1.5 * t;
             for u in [-1.0f32, 0.0, 1.0] {
-                let q = c + (s * u + n * u.abs() * l.fold) * l.len * l.wid * 0.5;
-                self.vert(q, nn - s * u * l.fold, u, t, l.organ, l.out, l.len);
+                let wave = rim * sin(9.0 * t + phase + 1.7 * u) * smooth(0.0, 0.3, t);
+                let q = c + (s * u + m * u.abs() * (l.fold + wave)) * l.len * l.wid * 0.5;
+                self.vert(q, nn - s * u * (l.fold + wave), u, t, l.organ, l.out, l.len);
             }
         }
         for k in 0..l.rows {
@@ -199,7 +205,7 @@ impl Bed {
         for k in 0..n as u32 - 1 {
             for j in 0..seg {
                 let q = b + k * (seg + 1) + j;
-                self.i.extend([q, q + 1, q + seg + 1, q + 1, q + seg + 2, q + seg + 1]);
+                self.i.extend([q, q + seg + 1, q + 1, q + 1, q + seg + 1, q + seg + 2]);
             }
         }
     }
@@ -257,7 +263,12 @@ impl Bed {
         let d = d.normalize();
         let s = side_of(d);
         let up = s.cross(d);
-        let at = |t: f32| p + d * len * t * (1.0 - 0.35 * droop * droop * t * t) - Vec3::Y * droop * len * t * t;
+        let (sway, hook) = (0.16 * self.r.signed(), 0.22 * self.r.range(-0.3, 1.0) * droop.min(1.0));
+        // It sags, swings to one side, and its soft tip hooks down or sideways.
+        let at = |t: f32| {
+            let tip = smooth(0.55, 1.0, t) * t;
+            p + d * len * (t * (1.0 - 0.35 * droop * droop * t * t) - 0.25 * hook * tip) - Vec3::Y * len * (droop * t * t + hook * tip) + s * len * sway * (sin(t * 2.6) + 0.8 * tip)
+        };
         let pts: Vec<_> = (0..=6).map(|k| k as f32 / 6.0).map(|t| (at(t), len * 0.008 * (1.15 - t))).collect();
         self.tube(&pts, 4, organ);
         for k in 0..pairs {
@@ -273,8 +284,11 @@ impl Bed {
             };
             let along = (at(t + 0.03) - at(t)).normalize();
             for z in [-1.0f32, 1.0] {
-                let e = (s * z + along * 0.35 + self.wob() * 0.07).normalize();
-                self.leaf(at(t), e, up + self.wob() * 0.15, Lf { len: l.len * size.max(0.08) * self.r.range(0.92, 1.05), ..l });
+                if self.torn > 0.0 && self.r.f() < self.torn {
+                    continue;
+                }
+                let e = (s * z + along * (0.35 + 0.25 * q) + self.wob() * (0.09 + 0.35 * self.torn)).normalize();
+                self.leaf(at(t), e, up + self.wob() * (0.18 + self.torn), Lf { len: l.len * size.max(0.08) * self.r.range(0.88, 1.08), ..l });
             }
         }
         self.leaf(at(0.97), (at(1.0) - at(0.94)).normalize(), up, Lf { len: l.len * if shape < 0.5 { 1.0 } else { 0.25 }, ..l });
@@ -376,30 +390,42 @@ fn bracken(b: &mut Bed, stage: usize) {
     };
     let pts: Vec<_> = (0..=6).map(|k| k as f32 / 6.0).map(|t| (at(t), 0.0034 * (1.1 - t))).collect();
     b.tube(&pts, 4, STEM);
-    let n = 11;
+    // Cut three times: pinnae, pinnules, and the lobes that the outline draws on them.
+    let n = 12;
+    b.torn = if dead { 0.16 } else { 0.0 };
     for k in 0..n {
-        let t = 0.02 + 0.93 * k as f32 / n as f32;
+        let t = 0.02 + 0.95 * k as f32 / n as f32;
         for z in [-1.0f32, 1.0] {
             // Dead fronds lose a pinna here and there, and the others hang at all angles.
             if dead && b.r.f() < 0.22 {
                 continue;
             }
-            let l = (len * 0.56 * pow(1.0 - t, 0.85) + 0.02) * if dead { b.r.range(0.45, 1.05) } else { b.r.range(0.88, 1.05) };
-            let e = s * z + ax * 0.32 + b.wob() * if dead { 0.45 } else { 0.14 } - Vec3::Y * if dead { 0.30 } else { 0.05 };
-            let pairs = ((l / 0.021) as usize).clamp(3, 15);
-            let leaf = Lf { len: 0.056 * (0.35 + 0.65 * (1.0 - t)) + 0.10 * l * 0.3, wid: 0.30, rows: 1, droop: if dead { 0.35 } else { 0.12 }, fold: if dead { 0.35 } else { 0.08 }, out: 21, organ: LEAF };
-            b.pinnate(at(t), e, l, pairs, 0.06, if dead { b.r.range(0.45, 1.2) } else { 0.22 }, 2.0, leaf, STEM);
+            // Some pinnae have snapped halfway.
+            let snapped = dead && b.r.chance(0.25);
+            let whole = len * 0.56 * pow(1.0 - t, 0.85) + 0.025;
+            let l = whole * if dead { b.r.range(0.6, 1.05) } else { b.r.range(0.88, 1.05) };
+            let e = s * z + ax * (0.32 + 0.4 * t) + b.wob() * if dead { 0.45 } else { 0.14 } - Vec3::Y * if dead { 0.30 } else { 0.05 };
+            let pairs = ((l / 0.0165) as usize).clamp(4, 18);
+            let leaf = Lf { len: (0.018 + 0.155 * l).min(0.062), wid: 0.27, rows: if l > 0.12 { 2 } else { 1 }, droop: if dead { 0.6 } else { 0.24 }, fold: if dead { 0.45 } else { 0.12 }, out: 21, organ: if snapped { DRY } else { LEAF } };
+            let droop = if dead { b.r.range(0.45, 1.2) } else { b.r.range(0.18, 0.42) };
+            b.pinnate(at(t), e, l * if snapped { 0.55 } else { 1.0 }, if snapped { pairs / 2 } else { pairs }, 0.06, droop, if snapped { 0.0 } else { 2.0 }, leaf, STEM);
         }
     }
+    b.torn = 0.0;
 }
 fn shuttle(b: &mut Bed, fronds: usize, len: f32, pairs: usize, pinna: f32, wid: f32, out: u32, up: f32) {
+    let big = pinna > 0.05;
     for k in 0..fronds {
         let a = k as f32 / fronds as f32 * TAU + 0.35 * b.r.signed();
-        let u = up * b.r.range(0.45, 1.3);
+        // Last year's fronds lie brown around the foot, half stripped.
+        let old = big && k % 4 == 3;
+        let u = if old { -0.02 } else { up * b.r.range(0.45, 1.3) };
         let l = len * b.r.range(0.7, 1.08);
-        let leaf = Lf { len: pinna * l / len, wid, rows: 3, droop: 0.12, fold: 0.06, out, organ: LEAF };
-        b.pinnate(dir(a, 0.0) * 0.015, dir(a, u), l, pairs, 0.10, 0.55, 1.0, leaf, STEM);
+        b.torn = if old { 0.35 } else { 0.015 };
+        let leaf = Lf { len: pinna * l / len, wid, rows: if big { 4 } else { 3 }, droop: if old { 0.6 } else if big { 0.30 } else { 0.14 }, fold: if old { 0.4 } else { 0.08 }, out, organ: if old { DRY } else { LEAF } };
+        b.pinnate(dir(a, 0.0) * 0.015 + Vec3::Y * if old { 0.03 } else { 0.0 }, dir(a, u), l, pairs, 0.10, if old { 0.05 } else { b.r.range(0.40, 0.72) }, 1.0, leaf, if old { DRY } else { STEM });
     }
+    b.torn = 0.0;
 }
 fn male_fern(b: &mut Bed, s: usize) {
     shuttle(b, [7, 5][s], [0.72, 0.42][s], 21, 0.115 * [1.0, 0.6][s], 0.22, 21, 1.1);
@@ -522,21 +548,34 @@ fn wild_rose(b: &mut Bed, _: usize) {
     }
 }
 fn ivy_mat(b: &mut Bed, _: usize) {
-    for k in 0..5 {
-        let a = k as f32 * 1.26 + 0.4 * b.r.signed();
-        let mut q = dir(a, 0.0) * 0.02 + Vec3::Y * 0.008;
-        let mut an = a;
-        for _ in 0..9 {
-            an += 0.5 * b.r.signed();
-            let n = q + dir(an, 0.0) * 0.045;
-            b.tube(&[(q, 0.0016), (n, 0.0015)], 4, TWIG);
-            q = n;
-            let e = dir(an + if b.r.chance(0.5) { 1.3 } else { -1.3 }, 1.1);
-            b.tube(&[(q, 0.0009), (q + e * 0.035, 0.0008)], 3, STEM);
-            let len = 0.045 * b.r.range(0.6, 1.25);
-            let f = b.wob() * 0.35;
-            b.leaf(q + e * 0.035, e * Vec3::new(1.0, 0.0, 1.0) + Vec3::Y * 0.15, Vec3::Y + f, Lf { len, wid: 1.0, rows: 2, droop: 0.12, fold: 0.05, out: 16, organ: LEAF });
+    // Runners creep over the ground, part now and then, and lay leaf over leaf.
+    let mut runs: Vec<(Vec3, f32, usize, f32)> = (0..4).map(|k| (dir(k as f32 * 1.57, 0.0) * 0.02 + Vec3::Y * 0.005, k as f32 * 1.57 + 0.6 * b.r.signed(), 15, 1.0)).collect();
+    while let Some((mut q, mut an, n, thick)) = runs.pop() {
+        let mut line = vec![(q, 0.0022 * thick)];
+        let old = b.r.range(0.7, 1.25);
+        for k in 0..n {
+            an += 0.42 * b.r.signed();
+            q += dir(an, 0.0) * b.r.range(0.018, 0.040);
+            q.y = 0.004 + 0.006 * b.r.f();
+            let young = k as f32 / n as f32;
+            line.push((q, 0.0022 * thick * (1.0 - 0.6 * young)));
+            if n > 9 && b.r.chance(0.16) && runs.len() < 4 {
+                runs.push((q, an + if b.r.chance(0.5) { 0.9 } else { -0.9 }, 7, 0.75));
+            }
+            if b.r.chance(0.12) {
+                continue;
+            }
+            let e = dir(an + if k % 2 == 0 { 1.2 } else { -1.2 } + 0.5 * b.r.signed(), b.r.range(0.4, 1.9));
+            // Large old leaves near the root, small ones at the growing end.
+            let len = 0.056 * old * (1.15 - 0.70 * young) * b.r.range(0.60, 1.30);
+            let foot = q + e * len * b.r.range(0.35, 1.0);
+            b.tube(&[(q, 0.0009), (foot, 0.0007)], 3, STEM);
+            let f = b.wob() * 0.45;
+            let out = [16, 16, 28, 28, 29, 30][(b.r.f() * 5.99) as usize];
+            let wid = [1.0, 1.12, 0.72, 0.80][[16, 28, 29, 30].iter().position(|o| *o == out).unwrap_or(0)] * b.r.range(0.9, 1.1);
+            b.leaf(foot, e * Vec3::new(1.0, 0.0, 1.0) + dir(an, 0.0) * 0.5 + Vec3::Y * 0.12 * b.r.signed(), Vec3::Y + f, Lf { len, wid, rows: 3, droop: 0.20 + 0.25 * b.r.signed(), fold: 0.10 + 0.10 * b.r.signed(), out, organ: LEAF });
         }
+        b.tube(&line, 4, TWIG);
     }
 }
 fn honeysuckle(b: &mut Bed, _: usize) {
@@ -1327,7 +1366,7 @@ pub const HERBS: &[Herb] = &[
     Herb { layer: TALL, stages: 6, light: [0.12, 1.0], moist: [0.15, 0.80], lime: -0.9, patch: 16.0, fill: 0.42, rate: 0.42, cols: [[0.070, 0.100, 0.024], [0.235, 0.128, 0.055], [0.3, 0.2, 0.05], [0.28, 0.17, 0.06]], turned: 0.55, ..h("Bracken", Fern, bracken) },
     Herb { layer: TALL, stages: 2, light: [0.0, 0.55], moist: [0.42, 1.0], patch: 5.0, fill: 0.30, rate: 0.09, cols: [[0.040, 0.082, 0.018], [0.22, 0.16, 0.04], [0.3, 0.2, 0.05], [0.19, 0.13, 0.05]], turned: 0.12, ..h("Male fern", Fern, male_fern) },
     Herb { layer: TALL, stages: 2, light: [0.0, 0.5], moist: [0.45, 1.0], lime: 0.2, patch: 6.0, fill: 0.20, rate: 0.07, cols: [[0.034, 0.075, 0.020], [0.18, 0.14, 0.04], [0.3, 0.2, 0.05], [0.17, 0.11, 0.05]], turned: 0.05, rock: 0.3, ..h("Soft shield fern", Fern, shield_fern) },
-    Herb { stages: 2, light: [0.0, 0.5], moist: [0.55, 1.0], patch: 2.5, fill: 0.25, rate: 0.14, rock: 0.7, water: 9.0, cols: [[0.034, 0.090, 0.018], [0.16, 0.14, 0.03], [0.3, 0.2, 0.05], [0.12, 0.09, 0.04]], turned: 0.03, ..h("Hart's-tongue", Fern, hart_tongue) },
+    Herb { stages: 2, light: [0.0, 0.5], moist: [0.55, 1.0], patch: 2.5, fill: 0.25, rate: 0.14, rock: 0.7, water: 9.0, cols: [[0.036, 0.070, 0.022], [0.16, 0.13, 0.04], [0.3, 0.2, 0.05], [0.12, 0.09, 0.04]], turned: 0.03, ..h("Hart's-tongue", Fern, hart_tongue) },
     Herb { light: [0.0, 0.7], moist: [0.3, 1.0], patch: 2.0, fill: 0.22, rate: 0.16, rock: 0.9, cols: [[0.050, 0.092, 0.022], [0.20, 0.16, 0.04], [0.3, 0.2, 0.05], [0.14, 0.10, 0.04]], turned: 0.06, ..h("Polypody", Fern, polypody) },
     Herb { light: [0.0, 0.6], moist: [0.45, 1.0], lime: -0.9, patch: 4.0, fill: 0.16, rate: 0.09, cols: [[0.032, 0.062, 0.018], [0.18, 0.12, 0.04], [0.3, 0.2, 0.05], [0.10, 0.06, 0.04]], turned: 0.04, ..h("Hard fern", Fern, hard_fern) },
     Herb { light: [0.3, 1.0], moist: [0.0, 0.5], lime: 0.8, patch: 1.2, fill: 0.22, rate: 0.14, rock: 1.0, cols: [[0.046, 0.074, 0.026], [0.20, 0.13, 0.06], [0.3, 0.2, 0.05], [0.16, 0.10, 0.06]], turned: 0.10, ..h("Rustyback", Fern, rustyback) },
@@ -1405,7 +1444,7 @@ pub const HERBS: &[Herb] = &[
     Herb { stages: 2, light: [0.05, 0.75], moist: [0.25, 0.8], lime: -0.6, patch: 5.0, fill: 0.045, rate: 0.030, host: NOBLE, cols: [[0.1; 3], [0.1; 3], [0.235, 0.105, 0.042], [0.60, 0.50, 0.33]], ..h("Cep", Fungus, cep) },
     Herb { light: [0.0, 0.7], moist: [0.3, 0.9], lime: -0.7, patch: 6.0, fill: 0.05, rate: 0.035, host: on(&[CHESTNUT, PINE, DOUGLAS, BEECH]), cols: [[0.1; 3], [0.1; 3], [0.150, 0.062, 0.028], [0.44, 0.27, 0.12]], ..h("Bay bolete", Fungus, bay_bolete) },
     Herb { light: [0.0, 0.7], moist: [0.4, 0.95], lime: -0.6, patch: 3.5, fill: 0.040, rate: 0.10, host: NOBLE, cols: [[0.1; 3], [0.1; 3], [0.74, 0.42, 0.030], [0.70, 0.42, 0.06]], ..h("Chanterelle", Fungus, chanterelle) },
-    Herb { light: [0.0, 0.5], moist: [0.5, 1.0], patch: 3.0, fill: 0.030, rate: 0.14, host: on(&[BEECH, OAK, HAZEL]), cols: [[0.1; 3], [0.1; 3], [0.040, 0.033, 0.030], [0.13, 0.12, 0.115]], ..h("Horn of plenty", Fungus, horn_of_plenty) },
+    Herb { light: [0.0, 0.5], moist: [0.5, 1.0], patch: 3.0, fill: 0.030, rate: 0.14, host: on(&[BEECH, OAK, HAZEL]), cols: [[0.1; 3], [0.1; 3], [0.075, 0.062, 0.055], [0.16, 0.145, 0.13]], ..h("Horn of plenty", Fungus, horn_of_plenty) },
     Herb { stages: 2, light: [0.05, 0.9], moist: [0.3, 0.9], lime: -0.7, patch: 6.0, fill: 0.060, rate: 0.035, host: on(&[BIRCH, PINE]), cols: [[0.1; 3], [0.1; 3], [0.44, 0.055, 0.020], [0.70, 0.67, 0.58]], ..h("Fly agaric", Fungus, fly_agaric) },
     Herb { light: [0.0, 0.8], moist: [0.2, 0.9], patch: 6.0, fill: 0.05, rate: 0.025, host: on(&[OAK, BEECH, CHESTNUT, DOWNY_OAK]), cols: [[0.1; 3], [0.1; 3], [0.33, 0.19, 0.12], [0.60, 0.50, 0.42]], ..h("Blusher", Fungus, blusher) },
     Herb { stages: 2, light: [0.45, 1.0], moist: [0.15, 0.75], patch: 7.0, fill: 0.045, rate: 0.030, ground: 3, cols: [[0.1; 3], [0.1; 3], [0.50, 0.38, 0.25], [0.56, 0.46, 0.33]], ..h("Parasol", Fungus, parasol) },
@@ -1449,7 +1488,7 @@ pub fn templates() -> (Mesh<PlantVertex>, Vec<Range>) {
     let made: Vec<Bed> = jobs
         .par_iter()
         .map(|&(k, s)| {
-            let mut b = Bed { v: vec![], i: vec![], r: Dice(Rng::new(0x9e2b, (k * 8 + s) as u64).into()) };
+            let mut b = Bed { v: vec![], i: vec![], r: Dice(Rng::new(0x9e2b, (k * 8 + s) as u64).into()), torn: 0.0 };
             (HERBS[k].build)(&mut b, s);
             b
         })

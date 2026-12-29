@@ -382,6 +382,7 @@ impl World {
             trees.push(lone(p, sp, scale, &terrain, &mut rng, lib));
         }
         shade(&trees, &mut maps);
+        slide(&terrain, &trees, &mut maps);
         recast(&mut trees, lib);
         let trees = plant_outside(seed, &terrain, trees, lib);
         lap("trees");
@@ -700,7 +701,70 @@ pub fn shade(trees: &[Tree], maps: &mut Maps) {
     }
 }
 
-/// Boulders: talus under cliffs sorted by size, river blocks, and a few erratics.
+/// Share of the fallen leaves that stay where they land: all of them on gentle ground, none
+/// beyond 42 degrees. Past 35 most have slid.
+pub fn holds(slope: f32) -> f32 {
+    1.0 - smooth(0.60, 0.90, slope)
+}
+
+/// Leaves slide off steep ground, catch against the upper side of trunks and pile up below.
+pub fn slide(t: &Terrain, trees: &[Tree], maps: &mut Maps) {
+    let n = N;
+    let slope: Vec<f32> = (0..n * n)
+        .into_par_iter()
+        .map(|i| {
+            let p = t.h.pos(i);
+            let e = 1.0;
+            Vec2::new(t.height(p + Vec2::X * e) - t.height(p - Vec2::X * e), t.height(p + Vec2::Y * e) - t.height(p - Vec2::Y * e)).length() / (2.0 * e)
+        })
+        .collect();
+    let amount = |l: [u8; 4]| l[2] as f32 + l[3] as f32;
+    let mut order: Vec<u32> = (0..(n * n) as u32).filter(|&i| amount(maps.litter[i as usize]) > 0.0).collect();
+    order.sort_unstable_by(|a, b| t.h.d[*b as usize].total_cmp(&t.h.d[*a as usize]).then(a.cmp(b)));
+    let mut moving = vec![0.0f32; n * n];
+    let mut left: Vec<f32> = maps.litter.iter().map(|l| amount(*l)).collect();
+    // From the top down, so that a leaf slides all the way in one pass.
+    for i in order {
+        let i = i as usize;
+        let (x, y) = (i % n, i / n);
+        let k = holds(slope[i]);
+        let come = moving[i];
+        let stay = left[i] * k + come * 0.45 * k;
+        let go = left[i] * (1.0 - k) + come * (1.0 - 0.45 * k);
+        left[i] = stay;
+        if x == 0 || y == 0 || x == n - 1 || y == n - 1 || go < 0.5 {
+            continue;
+        }
+        let low = [i - 1, i + 1, i - n, i + n, i - n - 1, i - n + 1, i + n - 1, i + n + 1]
+            .into_iter()
+            .min_by(|a, b| t.h.d[*a].total_cmp(&t.h.d[*b]))
+            .unwrap();
+        if t.h.d[low] < t.h.d[i] {
+            moving[low] += go;
+        } else {
+            left[i] += go;
+        }
+    }
+    for o in trees.iter().filter(|o| o.alive() && o.bole > 0.07) {
+        let p = Vec2::new(o.pos.x, o.pos.z);
+        if p.abs().max_element() > HALF - 3.0 {
+            continue;
+        }
+        let g = t.h.gradient(p);
+        let i = t.h.index(p + g.normalize_or_zero() * (o.bole + 0.35));
+        if slope[i] > 0.45 {
+            left[i] = left[i].max(amount(maps.litter[i]) * 0.9);
+        }
+    }
+    for (l, a) in maps.litter.iter_mut().zip(&left) {
+        // Piles reach the ceiling of the map; beyond it they only grow deeper.
+        let f = a / amount(*l).max(1.0);
+        for c in 2..4 {
+            l[c] = (l[c] as f32 * f).min(255.0) as u8;
+        }
+    }
+}
+
 /// Dead trees, standing or down, that have fewer than four grown living ones within 11 m.
 pub fn lonely_dead(trees: &[Tree]) -> Vec<bool> {
     let cell = |p: Vec3| ((p.x / 11.0).floor() as i32, (p.z / 11.0).floor() as i32);
@@ -735,6 +799,7 @@ pub fn boulder(m: u32, at: Vec3, rot: Quat, size: f32, r: [f32; 3], seed: u32) -
     Part::new(shape::ROCK, m, at + Vec3::Y * sunk, rot, half, seed).tint(r[0]).p(0.8 + 0.5 * r[2], square)
 }
 
+/// Boulders: talus under cliffs sorted by size, river blocks, and a few erratics.
 pub fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
     let s = mix64(seed ^ 0x80cc) as u32;
     let cell = 0.9;

@@ -492,10 +492,12 @@ pub fn studio(v: &ViewArgs, what: &str, only: &str, out: &Path, frames: u32) -> 
 fn plants(s: &mut Studio, only: &str, out: &Path, frames: u32) -> Result<()> {
     use crate::undergrowth::HERBS;
     // Tall ones 1.2 m apart, the others 40 cm.
-    for (group, apart) in [("tall", 3u32), ("small", 1)] {
-        let list: Vec<u32> = (0..HERBS.len() as u32).filter(|&k| (HERBS[k as usize].layer == 0) == (apart == 3)).collect();
+    let cell = crate::undergrowth::RINGS[0].1.0 * s.r.q.cover_step;
+    for (group, wide) in [("tall", 1.2f32), ("small", 0.4)] {
+        let apart = (wide / cell).round().max(1.0) as u32;
+        let list: Vec<u32> = (0..HERBS.len() as u32).filter(|&k| (HERBS[k as usize].layer == 0) == (group == "tall")).collect();
         s.r.lay_out(&list, apart);
-        let step = 0.4 * apart as f32;
+        let step = cell * apart as f32;
         for (light, at) in [("sun", crate::studio::SUN), ("shade", crate::studio::SHADE)] {
             for page in 0..list.len().div_ceil(36) * 3 {
                 // A page is four by three: three pages to a band of three rows.
@@ -504,7 +506,8 @@ fn plants(s: &mut Studio, only: &str, out: &Path, frames: u32) -> Result<()> {
                 if !name.contains(only) {
                     continue;
                 }
-                let c = at + Vec2::new(bx as f32 * 4.0 - 6.0 + 1.5, bz as f32 * 3.0 - 4.0 + 1.0) * step + 0.2;
+                let at = (at / cell).round() * cell;
+                let c = at + Vec2::new(bx as f32 * 4.0 - 6.0 + 1.5, bz as f32 * 3.0 - 4.0 + 1.0) * step + 0.5 * cell;
                 let g = s.world.ground(c);
                 let look = Vec3::new(c.x, g + 0.12 * step, c.y);
                 let cam = Camera::look(look + Vec3::new(0.0, 2.3, 2.5) * step, look, 0.86);

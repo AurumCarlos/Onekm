@@ -598,9 +598,11 @@ pub fn generate(seed: u64) -> Terrain {
             let warp = Vec2::new(noise(s ^ 41, p.x / 60.0, p.y / 60.0), noise(s ^ 42, p.x / 60.0, p.y / 60.0)) * 14.0;
             let q = p + warp;
             let mut z = b;
-            z += edge * steep * 3.4 * (ridged(s ^ 51, q.x / 85.0, q.y / 85.0, 4) - 0.45);
-            z += edge * (0.3 + 0.7 * steep) * 1.4 * fbm(s ^ 61, p.x / 38.0, p.y / 38.0, 5);
-            z += edge * tor * 2.6 * smooth(-0.1, 0.3, noise(s ^ 62, q.x / 11.0, q.y / 11.0)) * (1.0 - li);
+            // Spurs and hollows of the hillside, 40 m and up. Nothing shorter without a cause: rock,
+            // water, a path or a fallen tree make the small forms, each where it is.
+            z += edge * steep * 3.4 * (ridged(s ^ 51, q.x / 85.0, q.y / 85.0, 2) - 0.45);
+            z += edge * (0.3 + 0.7 * steep) * 1.4 * fbm(s ^ 61, p.x / 46.0, p.y / 46.0, 2);
+            z += edge * smooth(0.25, 0.6, tor * steep) * 2.6 * smooth(-0.1, 0.3, noise(s ^ 62, q.x / 11.0, q.y / 11.0)) * (1.0 - li);
             let (c, ledge) = fault.causse(p, z);
             z = lerp(z, c, li * edge.max(0.3));
             let bare = lerp(tor * steep, ledge, li);
@@ -616,11 +618,12 @@ pub fn generate(seed: u64) -> Terrain {
     }
     let mut flow = h.like(0.0);
     droplets(&mut h, &hard, &mut flow, seed, 120_000);
-    // Take the comb-like rills out of open ground, keep them on rock.
+    // Soil creeps: under trees and turf ten thousand years have rubbed out every bump and rill of a
+    // few metres. Rock keeps them.
     let mut soft = h.clone();
-    soft.blur(1, 2);
+    soft.blur((3.0 / STEP).round() as usize, 3);
     for i in 0..N * N {
-        h.d[i] = lerp(soft.d[i], h.d[i], 0.25 + 0.6 * rock.d[i]);
+        h.d[i] = lerp(soft.d[i], h.d[i], 0.06 + 0.94 * smooth(0.25, 0.6, rock.d[i]));
     }
     let mut debris = h.like(0.0);
     // Only real outcrops may stand steeper than loose ground.
@@ -930,7 +933,7 @@ impl Terrain {
                 let n2 = fbm(s ^ 102, p.x / 34.0, p.y / 34.0, 3);
                 let li = self.lime.d[i];
                 // Woods hold soil on slopes that would be bare elsewhere; limestone sheds it.
-                let start = lerp(0.98, 0.80, li);
+                let start = lerp(0.90, 0.80, li);
                 let rock = smooth(start, start + 0.42, sl + 0.35 * n1 + lerp(0.30, 0.45, li) * self.rock.d[i]);
                 let scree =
                     smooth(0.25, 1.5, debris.d[i] + 0.5 * n1 + 0.35 * li) * (1.0 - rock) * smooth(0.34, 0.60, sl);

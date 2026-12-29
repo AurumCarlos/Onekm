@@ -56,6 +56,33 @@ fn species_at(m: Ground, r: f32) -> u32 {
     return select(m.leaf.x, m.leaf.y, r * (a + b) > a);
 }
 
+// Raises the painted leaves of one column of cubes, see litter.wgsl.
+fn litter(c: vec2i, at: vec2f, m: Ground) {
+    if (textureSampleLevel(t_indoor, s_lin, world_uv(at), 0.0).x > 0.3) { return; }
+    let cov = leaf_cover(at, m); if (cov < 0.02) { return; }
+    let mid = (vec2f(c) + 0.5) * LC; let hg = terrain_hg(mid); let n = normalize(vec3f(-hg.y, 1.0, -hg.z));
+    let half_ = LREACH / n.y + 0.08 + 0.5 * LC * (abs(hg.y) + abs(hg.z));
+    let share = f32(m.leaf.w) / (f32(m.leaf.z + m.leaf.w) + 0.001); let per = select(LPER, 6u, g.quality == 0u);
+    for (var y = i32(floor((hg.x - half_) / LC)); y <= i32(floor((hg.x + half_) / LC)); y++) {
+        let cell = vec3i(c.x, y, c.y); let hole = litter_hole(cell);
+        for (var k = 0u; k < per; k++) {
+            let f = fallen_at(cell, k); if (f.keep > cov * 1.2 - 0.75 * hole) { continue; }
+            let q = f.c.xz; let d = length(q - g.cam.xz) / ring.r_out; let flat_ = 1.0 - smoothstep(0.62, 0.97, d);
+            if (flat_ <= 0.02 || any(abs(q) > vec2f(HALF_KM))) { continue; }
+            let rel = ground_relief(q, m, max(0.02, d * ring.r_out * 0.004));
+            let away = (f.c.y - hg.x - rel.x - dot(q - mid, hg.yz)) * n.y; if (abs(away) > LREACH) { continue; }
+            let foot = q - n.xz * away; if (outside(vec3f(foot.x, f.c.y - n.y * away, foot.y) - g.cam, 0.10)) { continue; }
+            let sp = select(m.leaf.x, m.leaf.y, f.pick < share); var o: Cover; o.seed = f.h; o.x = foot.x; o.z = foot.y;
+            let h2 = terrain_hg(foot); let r2 = ground_relief(foot, m, max(0.02, d * ring.r_out * 0.004));
+            o.y = h2.x + r2.x; o.normal = pack2x16float(h2.yz + r2.yz * 0.7);
+            var len = fallen_len(sp, f) * smoothstep(LREACH, 0.8 * LREACH, abs(away)); if (W_LEAF[sp].z == 6.0) { len = 0.11 * f.long; }
+            if (len < 0.01) { continue; }
+            o.yaw_scale = pack2x16float(vec2f(f.turn, len)); o.tint = pack4x8unorm(vec4f(f.high, m.moist, flat_, m.canopy)); o.kind = sp << 8u;
+            emit(ring.bucket, o);
+        }
+    }
+}
+
 @compute @workgroup_size(8, 8) fn cs(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_id) l: vec3u) {
     let origin = vec2i(floor(g.cam.xz / ring.cell / 8.0)) * 8 - vec2i(i32(ring.n) / 2);
     let tile = origin + vec2i(w.xy) * 8;
@@ -75,8 +102,10 @@ fn species_at(m: Ground, r: f32) -> u32 {
     let j = 0.75 + 0.25 * r.z;
     var k = 1.0 - smoothstep(0.80, 1.0, d / (ring.r_out * j));
     if (ring.r_in > 0.0) { k *= smoothstep(0.80, 1.0, d / (ring.r_in * j)); }
+    if (ring.layer == 1u) { k = 1.0; }
     if (k <= 0.02 || any(abs(p) > vec2f(HALF_KM))) { return; }
     let m = ground_at(p);
+    if (ring.layer == 1u) { litter(c, p, m); return; }
     let roof = textureSampleLevel(t_indoor, s_lin, world_uv(p), 0.0).x;
     if (roof > 0.3) { return; }
 
@@ -99,15 +128,6 @@ fn species_at(m: Ground, r: f32) -> u32 {
             } else { size = grass_height(p, m); }
             kind |= u32(ring.width * 10000.0 * (0.6 + 0.8 * r2.y)) << 8u;
         }
-        case 1u: { // fallen leaves and needles
-            let hollow = 0.5 + 0.5 * noise2(p * 0.9, g.seed ^ 301u);
-            let q = leaf_cover(p, m) * (0.30 + 0.8 * hollow) * (1.0 - 0.5 * m.rock);
-            if (r2.x > q) { return; }
-            let sp = species_at(m, r2.y);
-            // Whole leaves of every size, and a good share of scraps.
-            size = min(W_LEAF[sp].x, 0.145) * (0.50 + 0.52 * sqrt(r2.z)) * select(1.0, 0.45, r3.w < 0.30) * ring.width;
-            kind = sp << 8u;
-        }
         case 2u: { // pebbles
             let bank = smoothstep(2.5, 0.0, m.water) * smoothstep(0.1, 0.6, m.alluv + 0.3);
             var q = max(max(0.75 * m.scree, 0.85 * smoothstep(0.25, 0.8, m.alluv)), bank * 0.8);
@@ -123,7 +143,7 @@ fn species_at(m: Ground, r: f32) -> u32 {
             var q = h ^ 0x3c6ef372u; var found = 999u;
             let board = u32(g.mill_axis.w);
             if (board > 0u) { // studio: one of each on a grid, twelve to a row, every `board` cells
-                let o = c - vec2i(select(150, -150, c.x < 0), 0) + vec2i(6, 4) * i32(board);
+                let o = c - vec2i(i32(round(60.0 / ring.cell)) * select(1, -1, c.x < 0), 0) + vec2i(6, 4) * i32(board);
                 if (ring.layer != 3u || ring.r_in > 0.0 || any(o < vec2i(0)) || any(o % i32(board) != vec2i(0)) || any(o / i32(board) >= vec2i(12, 9))) { return; }
                 let at = o / i32(board); found = picks[at.x + at.y * 12]; o_at = (vec2f(c) + 0.5) * ring.cell;
             } else { for (var i = 0u; i < 8u; i++) {

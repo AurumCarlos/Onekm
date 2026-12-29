@@ -2550,11 +2550,12 @@ fn steps(seed: u64, plan: &Plan, t: &Terrain, out: &mut Out) {
 pub fn bare_roots(seed: u64, t: &Terrain, paths: &[Path], trees: &[crate::world::Tree], out: &mut Vec<Part>) {
     use crate::trees::Form;
     let mut rng = Rng::new(seed, 174);
+    let grown = |tree: &crate::world::Tree| tree.alive() && tree.form != Form::Bush && tree.bole >= 0.13;
     let mut done = std::collections::HashSet::new();
     for path in paths.iter().filter(|p| matches!(p.kind, Way::Sunken | Way::Trail | Way::Lost)) {
         let reach = path.half + if path.kind == Way::Trail { 1.8 } else { 3.4 };
         for (id, tree) in trees.iter().enumerate() {
-            if !tree.alive() || tree.form == Form::Bush || tree.bole < 0.13 {
+            if !grown(tree) {
                 continue;
             }
             let c = Vec2::new(tree.pos.x, tree.pos.z);
@@ -2564,31 +2565,51 @@ pub fn bare_roots(seed: u64, t: &Terrain, paths: &[Path], trees: &[crate::world:
             }
             let toward = (*q - c).to_angle();
             for _ in 0..2 + rng.below(3) {
-                let mut a = toward + 0.9 * rng.signed();
-                let mut r = (tree.bole * rng.range(0.14, 0.30)).min(rng.range(0.035, 0.075));
-                let mut p = c + Vec2::from_angle(a) * tree.bole * 0.9;
-                let (phase, wave) = (rng.f() * TAU, rng.range(3.0, 6.0));
-                let long = rng.range(1.2, 3.6);
-                let (mut gone, mut turn) = (0.0, 0.0);
-                // Half sunk near the trunk, it dives and comes back up on the way.
-                let at = |p: Vec2, r: f32, gone: f32| v3(p.x, t.height(p) + r * (0.15 + 0.55 * sin(phase + gone * wave * 0.6)), p.y);
-                let mut last = at(p, r, 0.0);
-                while gone < long && r > 0.006 {
-                    let step = 0.10 + 1.4 * r;
-                    turn = 0.6 * turn + 0.12 * rng.signed();
-                    a += turn;
-                    gone += step;
-                    p += Vec2::from_angle(a) * step;
-                    let thin = r * (1.0 - 0.9 * step / long.max(1.0));
-                    let next = at(p, thin, gone);
-                    let d = next - last;
-                    let part = Part::new(shape::CYL, mat::BARK, (last + next) * 0.5, Quat::from_rotation_arc(Vec3::Y, d.normalize()), v3(r, d.length() * 0.52, r), rng.u32());
-                    // The second number marks a root: its joints are bark, not sawn ends.
-                    out.push(part.p(thin / r, 0.001));
-                    (last, r) = (next, thin);
-                }
+                let a = toward + 0.9 * rng.signed();
+                root(t, &mut rng, tree, a, out);
             }
         }
+    }
+    // Where the litter does not hold, the slope wears down between the roots.
+    for (id, tree) in trees.iter().enumerate() {
+        let c = Vec2::new(tree.pos.x, tree.pos.z);
+        if !grown(tree) || c.abs().max_element() > crate::terrain::HALF - 6.0 || done.contains(&id) {
+            continue;
+        }
+        let g = t.h.gradient(c);
+        let bare = 1.0 - crate::world::holds(g.length());
+        for _ in 0..(5.0 * bare * rng.f() + 0.6 * bare) as usize {
+            // Mostly across the slope and down it.
+            let a = (-g).to_angle() + 1.9 * rng.signed();
+            root(t, &mut rng, tree, a, out);
+        }
+    }
+}
+
+/// One root that leaves the foot of a tree toward `a`, half in the ground.
+fn root(t: &Terrain, rng: &mut Rng, tree: &crate::world::Tree, mut a: f32, out: &mut Vec<Part>) {
+    let c = Vec2::new(tree.pos.x, tree.pos.z);
+    let mut r = (tree.bole * rng.range(0.14, 0.30)).min(rng.range(0.035, 0.075));
+    let mut p = c + Vec2::from_angle(a) * tree.bole * 0.9;
+    let (phase, wave) = (rng.f() * TAU, rng.range(3.0, 6.0));
+    let long = rng.range(1.2, 3.6);
+    let (mut gone, mut turn) = (0.0, 0.0);
+    // Half sunk near the trunk, it dives and comes back up on the way.
+    let at = |p: Vec2, r: f32, gone: f32| v3(p.x, t.height(p) + r * (0.15 + 0.55 * sin(phase + gone * wave * 0.6)), p.y);
+    let mut last = at(p, r, 0.0);
+    while gone < long && r > 0.006 {
+        let step = 0.10 + 1.4 * r;
+        turn = 0.6 * turn + 0.12 * rng.signed();
+        a += turn;
+        gone += step;
+        p += Vec2::from_angle(a) * step;
+        let thin = r * (1.0 - 0.9 * step / long.max(1.0));
+        let next = at(p, thin, gone);
+        let d = next - last;
+        let part = Part::new(shape::CYL, mat::BARK, (last + next) * 0.5, Quat::from_rotation_arc(Vec3::Y, d.normalize()), v3(r, d.length() * 0.52, r), rng.u32());
+        // The second number marks a root: its joints are bark, not sawn ends.
+        out.push(part.p(thin / r, 0.001));
+        (last, r) = (next, thin);
     }
 }
 

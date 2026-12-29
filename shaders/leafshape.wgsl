@@ -24,11 +24,18 @@ fn leaf_sdf(sp: u32, u: f32, v: f32, r: f32) -> f32 {
         case 15u: { w = (0.30 + 0.70 * smoothstep(0.05, 0.40, v)) * sqrt(sat(1.0 - pow(v, 4.0))) * (0.66 + 0.34 * cos(v * 21.0 + 0.8)) * smoothstep(0.0, 0.06, v); } // hawthorn
         case 16u: { // ivy: a long middle lobe, two at the sides, two short ones at the base
             let mid = 0.60 * pow(sat((1.0 - v) * 1.50), 0.75) * smoothstep(0.0, 0.10, v); let side = sat(1.0 - abs(v - 0.40 - 0.10 * x) * 3.6); let low = 0.66 * sat(1.0 - abs(v - 0.13) * 6.5);
-            w = max(mid, max(pow(side, 0.60) * 0.88, pow(low, 0.8))); }
+            w = max(mid, max(pow(side, 0.60) * 0.88, pow(low, 0.8))) * (1.0 + 0.05 * sin(v * 17.0 + r)); }
         case 18u: { w = 1.05 * pow(v, 0.75) * sqrt(sat(1.0 - pow(v, 7.0))); if (v > 0.80 && x < (v - 0.80) * 1.7) { return 1.0; } } // notched leaflet
         case 19u: { w = 0.98 * pow(sat(1.0 - v), 0.62) * smoothstep(-0.02, 0.13, v) + 0.03 * abs(fract(v * 9.0) - 0.5); if (v < 0.10 && x < 0.16) { return 1.0; } } // heart
         case 20u: { w = smoothstep(0.0, 0.03, v) * (1.0 - 0.10 * v) * sqrt(sat((1.0 - v) * 5.0)); }              // strap
-        case 21u: { let q = fract(v * 12.0 - x * 0.35) * 2.0 - 1.0; w = pow(sat(1.0 - v * 0.96), 0.55) * smoothstep(0.0, 0.04, v) * (0.22 + 0.76 * sqrt(sat(1.0 - q * q))); } // pinna cut in lobes
+        case 21u: { // pinna cut almost to its rib in oblong, toothed lobes that lean forward
+            let q = fract(v * 14.0 - x * 0.55) * 2.0 - 1.0; let lobe = sqrt(sat(1.0 - pow(abs(q) * 1.06, 3.0)));
+            w = pow(sat(1.0 - v * 0.97), 0.62) * smoothstep(0.0, 0.04, v) * (0.13 + 0.87 * lobe) - 0.05 * abs(fract(v * 42.0 + x) - 0.5); }
+        case 28u: { // ivy of the shade: three broad shallow lobes
+            let mid = 0.74 * pow(sat((1.0 - v) * 1.35), 0.80) * smoothstep(0.0, 0.07, v); let side = 0.97 * pow(sat(1.0 - abs(v - 0.30 - 0.16 * x) * 2.7), 0.62); w = max(mid, side); }
+        case 29u: { // ivy with a long narrow middle lobe
+            let mid = 0.46 * pow(sat((1.0 - v) * 1.25), 0.70) * smoothstep(0.0, 0.10, v); let side = sat(1.0 - abs(v - 0.24 - 0.24 * x) * 4.6); w = max(mid, 0.95 * pow(side, 0.75)); }
+        case 30u: { w = 0.96 * pow(sat(1.0 - v), 0.60) * pow(smoothstep(-0.02, 0.24, v), 0.8) + 0.03 * sin(v * 11.0); } // ivy that has flowered: whole
         case 22u: { w = (0.22 + 0.78 * smoothstep(0.1, 0.8, v)) * sqrt(sat((1.0 - v) * 3.5)) * (0.34 + 0.72 * fract(-v * 6.5 + 0.3)); }     // dandelion
         case 23u: { // cut to the rib in toothed lobes
             let q = fract(v * 5.0 - x * 0.75) * 2.0 - 1.0; let lobe = sqrt(sat(1.0 - q * q * 1.25)); let tooth = 0.10 * abs(fract(v * 20.0 + x * 2.0) - 0.5);

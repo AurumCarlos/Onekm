@@ -17,7 +17,7 @@ pub const SUN: Vec2 = Vec2::new(-60.0, 0.0);
 pub const SHADE: Vec2 = Vec2::new(60.0, 0.0);
 
 pub const HELP: &str = "wall_schist, wall_lime, cliff, stream, pond, floor, tree:<species>[:<form>], trunk:<species>, \
-branch:<species>, moss, plants (one of each, on a grid), stones, clay (with its path traced twin), row (forest edge from afar). Species and forms by the start of their name, e.g. tree:oak:open";
+branch:<species>, moss, plants (one of each, on a grid), stones, slope:<degrees>, clay (with its path traced twin), row (forest edge from afar). Species and forms by the start of their name, e.g. tree:oak:open";
 
 fn species(name: &str) -> Result<usize> {
     let n = name.to_lowercase();
@@ -55,7 +55,10 @@ pub fn scene(seed: u64, what: &str, lib: &Library) -> Result<(World, Vec<(String
         }
     }
     let flat = |_: Vec2| 0.0;
-    let bump: &dyn Fn(Vec2) -> f32 = if kind == "clay" { &flat } else { &bump };
+    // `slope:<degrees>`: the same litter on a plane that dips along z.
+    let dip = if kind == "slope" { args.first().and_then(|a| a.parse::<f32>().ok()).unwrap_or(30.0).to_radians() } else { 0.0 };
+    let tilted = move |p: Vec2| -p.y * sin(dip) / cos(dip) * smooth(30.0, 14.0, p.y.abs());
+    let bump: &dyn Fn(Vec2) -> f32 = if kind == "clay" { &flat } else if kind == "slope" { &tilted } else { &bump };
     let t = if kind == "cliff" { Terrain::ledge(s) } else { Terrain::plain(s, lime, streams, bump) };
     let mut maps = Maps::new(&t.h);
     let mut parts = vec![];
@@ -123,6 +126,12 @@ pub fn scene(seed: u64, what: &str, lib: &Library) -> Result<(World, Vec<(String
                         view(name, p, to + Vec3::new(0.55, -0.15, 0.6), to, 0.8);
                     }
                 }
+            }
+            // One square metre seen square on, then as a walker sees it, whatever the angle.
+            "slope" => {
+                let (n, down) = (Vec3::new(0.0, cos(dip), sin(dip)), Vec3::new(0.0, -sin(dip), cos(dip)));
+                view(&format!("{name}_square"), p, n * 1.25 + down * 0.02, Vec3::ZERO, 0.80);
+                view(&format!("{name}_walker"), p, n * 0.75 + down * 1.0, Vec3::ZERO, 0.80);
             }
             "stones" => view(name, p, Vec3::new(2.4, 2.1, 5.2), Vec3::new(0.4, 0.0, 0.0), 0.85),
             "moss" => {

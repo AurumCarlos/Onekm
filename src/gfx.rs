@@ -477,13 +477,13 @@ const MODULES: [(&str, &[&str]); 12] = [
     ("terrain", &["common", "view", "gout", "terrain"]),
     ("parts", &["common", "view", "gout", "cover", "parts"]),
     ("trees", &["common", "view", "gout", "lens", "leafshape", "trees"]),
-    ("plants", &["common", "view", "gout", "lens", "cover", "leafshape", "plants"]),
+    ("plants", &["common", "view", "gout", "lens", "cover", "leafshape", "litter", "plants"]),
     ("ao", &["common", "ao"]),
-    ("resolve", &["common", "cover", "groundcover", "sky", "materials", "leafshape", "resolve"]),
+    ("resolve", &["common", "cover", "groundcover", "sky", "materials", "leafshape", "litter", "resolve"]),
     ("water", &["common", "view", "sky", "materials", "leafshape", "water"]),
     ("post", &["common", "post"]),
     ("cull", &["common", "view", "cull"]),
-    ("scatter", &["common", "cover", "groundcover", "scatter"]),
+    ("scatter", &["common", "cover", "groundcover", "leafshape", "litter", "scatter"]),
     ("exposure", &["common", "exposure"]),
     ("fauna", &["common", "view", "gout", "leafshape", "fauna"]),
 ];
@@ -505,6 +505,7 @@ fn shader_source(files: &[&str]) -> String {
         "parts",
         "cover",
         "leafshape",
+        "litter",
         "trees",
         "plants",
         "cull",
@@ -2091,8 +2092,8 @@ fn rings(q: &Quality) -> Vec<RingU> {
     add(0, 0, 0.041, 4.0, 13.0, 0.0056, 12);
     add(0, 1, 0.105, 13.0, 42.0, 0.014, 13);
     add(0, 1, 0.27, 42.0, 135.0, 0.036, 14);
-    add(1, 2, 0.042, 0.0, 7.0, 1.0, 21);
-    add(1, 2, 0.10, 7.0, 24.0, 1.35, 22);
+    // The cubes of `litter.wgsl` are the same at every quality.
+    add(1, 2, 0.15 / q.cover_step, 0.0, 10.0, 1.0, 21);
     add(2, 3, 0.030, 0.0, 3.0, 0.0070, 31);
     add(2, 3, 0.070, 0.0, 9.0, 0.018, 32);
     add(2, 4, 0.19, 0.0, 34.0, 0.046, 33);
