@@ -84,7 +84,9 @@ fn along_split(uv: vec4f, id: u32) -> vec4f {
     let x = uv.x + 8.0; let y = fract(uv.y) * 8.0;
     return vec4f(fract(x), fract(y), uv.z, floor(x) * 8.0 + floor(y) + 512.0 * floor(uv.y * 0.5 + 0.001));
 }
-@fragment fn fs_wood(v: VOut) -> GOut { return gout(v.n, along_split(v.uv, v.id), v.id); }
+@fragment fn fs_wood(v: VOut) -> GOut {
+    if (v.uv.z < 0.03 && in_lens(v.pos)) { discard; } // twigs go with their leaves, trunks stay
+    return gout(v.n, along_split(v.uv, v.id), v.id); }
 
 fn oct_dec(e: vec2f) -> vec3f {
     var v = vec3f(e.xy, 1.0 - abs(e.x) - abs(e.y));
@@ -194,7 +196,7 @@ fn leaf_cut(v: VOut) -> bool {
     return noise2(q, 234u) + 0.35 * noise2(q * 3.1, 235u) > 0.46 + 0.35 * h.w + 0.5 * (1.0 - smoothstep(0.02, 0.10, abs(v.uv.x)));
 }
 @fragment fn fs_leaf(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
-    if (leaf_cut(v)) { discard; }
+    if (in_lens(v.pos) || leaf_cut(v)) { discard; }
     return gout(select(-v.n, v.n, ff), select(v.uv, along_split(v.uv, v.id), (v.id >> 28u) == K_WOOD), v.id);
 }
 @fragment fn fs_leaf_shadow(v: VOut) { if (leaf_cut(v)) { discard; } }

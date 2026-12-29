@@ -228,23 +228,30 @@ pub fn probe(v: &ViewArgs, count: u32, out: &Path, frames: u32, draw: u64) -> Re
     Ok(())
 }
 
-/// Eye-level stills at random dry places a walker can stand on, seven out of ten in the woods.
-pub fn random(v: &ViewArgs, count: u32, from: u32, out: &Path, frames: u32, draw: u64) -> Result<()> {
-    let mut s = Studio::new(v, "still")?;
-    let mut rng = Rng::new(v.seed ^ draw.wrapping_mul(0x51_7c), 778);
+/// Height of a walker's eyes, and of a camera held close to the ground.
+const EYE: f32 = 1.65;
+const LOW: f32 = 0.35;
+
+/// Random dry places a walker can stand on, seven out of ten in the woods, and which way they look:
+/// x, height, z, yaw and pitch in degrees, as `--at` takes them.
+fn draw_places(w: &World, count: u32, series: &str, rng: &mut Rng) -> Result<Vec<[f32; 5]>> {
+    if !matches!(series, "eye" | "ground" | "mixed") {
+        bail!("unknown series `{series}`: eye, ground or mixed");
+    }
+    let mut v = vec![];
     for k in 0..count {
         let wood = k % 10 < 7;
         let p = loop {
             let p = Vec2::new(rng.range(-HALF + 8.0, HALF - 8.0), rng.range(-HALF + 8.0, HALF - 8.0));
-            let (t, i) = (&s.world.terrain, s.world.terrain.h.index(p));
-            let free = s.world.trees.iter().all(|t| {
+            let (t, i) = (&w.terrain, w.terrain.h.index(p));
+            let free = w.trees.iter().all(|t| {
                 // Nobody stops with their face in a bush.
                 let d = Vec2::new(t.pos.x, t.pos.z).distance(p);
                 d > 0.9 && (t.base > 1.9 || d > 0.9 * t.radius + 0.3)
             });
-            let built = s.world.indoor(p)[0] > 0.3;
+            let built = w.indoor(p)[0] > 0.3;
             if t.water_level.d[i] < t.h.d[i] - 0.05
-                && (s.world.maps.canopy.d[i] > 0.55) == wood
+                && (w.maps.canopy.d[i] > 0.55) == wood
                 && t.h.slope(p) < 0.9
                 && free
                 && !built
@@ -253,18 +260,72 @@ pub fn random(v: &ViewArgs, count: u32, from: u32, out: &Path, frames: u32, draw
             }
         };
         let yaw = rng.f() * std::f32::consts::TAU;
-        let g = s.world.terrain.h.gradient(p);
-        let low = rng.chance(0.3);
-        let pitch = (0.7 * g.dot(Vec2::new(yaw.cos(), yaw.sin()))).atan() - if low { 0.30 } else { 0.10 };
-        let h = if low { 0.35 } else { 1.62 };
-        let cam = Camera { pos: Vec3::new(p.x, s.world.ground(p) + h, p.y), yaw, pitch, fov: 1.05 };
-        if k < from {
-            continue;
-        }
-        println!("{k:02}  --at {:.1},{h},{:.1},{:.1},{:.1}", p.x, p.y, yaw.to_degrees(), pitch.to_degrees());
+        let along = w.terrain.h.gradient(p).dot(Vec2::new(yaw.cos(), yaw.sin()));
+        let tilt = rng.f();
+        let low = series == "ground" || series == "mixed" && tilt < 0.3;
+        // A walker looks ahead, give or take a few degrees, and follows the slope only a little.
+        let pitch = match series {
+            "eye" => 0.35 * along.atan() - 0.12 + 0.16 * tilt,
+            _ => (0.7 * along).atan() - if low { 0.30 } else { 0.10 },
+        };
+        let pitch = if series == "ground" { pitch + 0.12 } else { pitch };
+        v.push([p.x, if low { LOW } else { EYE }, p.y, yaw.to_degrees(), pitch.to_degrees()]);
+    }
+    Ok(v)
+}
+
+/// The camera of such a place in this world. Whoever would stand in a wall or a trunk steps out of it.
+fn stand(w: &World, [x, h, z, yaw, pitch]: [f32; 5]) -> Camera {
+    let p = Vec2::new(x, z);
+    let p = w.collide(p, w.ground(p));
+    let pos = Vec3::new(p.x, w.ground(p) + h, p.y);
+    Camera { pos, yaw: yaw.to_radians(), pitch: pitch.to_radians(), fov: 1.05 }
+}
+
+fn draw_rng(seed: u64, draw: u64, series: &str) -> Rng {
+    let own = match series { "eye" => 1, "ground" => 2, _ => 0 };
+    Rng::new(seed ^ draw.wrapping_mul(0x51_7c), 778 + own)
+}
+
+/// Stills at random places.
+pub fn random(v: &ViewArgs, count: u32, from: u32, out: &Path, frames: u32, draw: u64, series: &str) -> Result<()> {
+    let mut s = Studio::new(v, "still")?;
+    let all = draw_places(&s.world, count, series, &mut draw_rng(v.seed, draw, series))?;
+    for (k, place) in all.into_iter().enumerate().skip(from as usize) {
+        let cam = stand(&s.world, place);
+        println!("{k:02}  --at {}", at(&s.world, &cam));
         let t = Instant::now();
         s.still(&cam, frames, &out.join(format!("{k:02}.png")))?;
         log(&format!("{:.0} s", t.elapsed().as_secs_f32()));
+    }
+    Ok(())
+}
+
+/// Draws places and adds them to a file without showing them to anyone.
+pub fn hide(v: &ViewArgs, count: u32, series: &str, draw: u64, to: &Path) -> Result<()> {
+    use std::io::Write;
+    let w = World::open(v.seed, &trees::grow_library());
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(to)?;
+    for p in draw_places(&w, count, series, &mut draw_rng(v.seed, draw, series))? {
+        writeln!(f, "{} {series} {}", v.seed, p.map(|x| format!("{x:.2}")).join(","))?;
+    }
+    println!("{count} places of seed {} added to {}, not shown", v.seed, to.display());
+    Ok(())
+}
+
+/// Renders the places of a file that belong to this seed, numbered by their line.
+pub fn places(v: &ViewArgs, file: &Path, out: &Path, frames: u32) -> Result<()> {
+    let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
+    let mut s = Studio::new(v, "still")?;
+    for (k, l) in text.lines().enumerate() {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        let [seed, series, at] = w[..] else { bail!("line {}: seed, series, position", k + 1) };
+        if seed.parse() != Ok(v.seed) {
+            continue;
+        }
+        let n: Vec<f32> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
+        let place: [f32; 5] = n.try_into().map_err(|_| anyhow::anyhow!("line {}: five numbers", k + 1))?;
+        s.still(&stand(&s.world, place), frames, &out.join(format!("{k:02}_{series}.png")))?;
     }
     Ok(())
 }

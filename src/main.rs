@@ -102,6 +102,16 @@ enum Cmd {
         /// Random eye-level positions instead of cameras
         #[arg(long)]
         random: Option<u32>,
+        /// What random positions stand for: `eye`, a walker looking ahead, `ground`, 35 cm up, or
+        /// `mixed`, seven of the first for three of the second
+        #[arg(long, default_value = "mixed")]
+        series: String,
+        /// Write the random positions to this file, unseen: nothing is printed or rendered
+        #[arg(long)]
+        hide: Option<PathBuf>,
+        /// Render the positions of such a file that belong to `--seed`
+        #[arg(long)]
+        places: Option<PathBuf>,
         /// Changes the draw of random positions
         #[arg(long, default_value_t = 0)]
         draw: u64,
@@ -203,11 +213,15 @@ fn main() -> Result<()> {
         }
         Cmd::Still { thing: Some(n), out, frames, .. } => capture::things(&v, &n, &out, frames),
         Cmd::Still { walk: Some(n), out, frames, .. } => capture::walk(&v, &n, &out, frames),
+        Cmd::Still { places: Some(f), out, frames, .. } => capture::places(&v, &f, &out, frames),
+        Cmd::Still { random: Some(n), draw, series, hide: Some(f), .. } => capture::hide(&v, n, &series, draw, &f),
         Cmd::Still { cam, at, random: None, out, frames, fov, .. } => {
             let v = ViewArgs { quality: v.quality.or(Some("still".into())), ..v };
             capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, false)
         }
-        Cmd::Still { random: Some(n), draw, from, out, frames, .. } => capture::random(&v, n, from, &out, frames, draw),
+        Cmd::Still { random: Some(n), draw, from, series, out, frames, .. } => {
+            capture::random(&v, n, from, &out, frames, draw, &series)
+        }
         Cmd::Studio { what, out, frames, only } => capture::studio(&v, &what, &only, &out, frames),
         Cmd::Views { only, out, frames } => capture::views(&v, &only, &out, frames),
         Cmd::Probe { count, out, frames, draw } => capture::probe(&v, count, &out, frames, draw),

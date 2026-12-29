@@ -39,6 +39,7 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
 @vertex fn vs_blade_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut { return blade(vi, ii, 10u); }
 @vertex fn vs_blade_far(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut { return blade(vi, ii, 4u); }
 @fragment fn fs_blade(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
+    if (in_lens(v.pos)) { discard; }
     return gout(select(-v.n, v.n, ff), vec4f(v.uv.xy, select(1.0, 0.0, ff), v.uv.w), v.id);
 }
 
@@ -51,8 +52,7 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
     var q = p; q.y *= 1.0 + 0.35 * r.x;
     q += vec3f(r.y, 0.0, r.z) * p.y * 0.30 + vec3f(sin(p.y * 7.0 + r.w * 9.0), 0.0, cos(p.y * 6.0 + r.x * 9.0)) * 0.02 * min(p.y, 0.5);
     let base = vec3f(c.x, c.y, c.z);
-    // Foliage parts around the lens instead of wrapping it.
-    q = rot_y(q, ys.x) * ys.y * mix(1.0, smoothstep(0.10, 0.42, length(base + vec3f(0.0, 0.16, 0.0) - g.cam)), step(0.05, p.y));
+    q = rot_y(q, ys.x) * ys.y;
     // What lies on the ground follows its slope; what stands does not.
     q.y += dot(gr, q.xz) * exp(-max(p.y, 0.0) * 9.0);
     q += breeze(base, min(p.y * p.y, p.y * 0.6) * ys.y * 0.5);
@@ -60,6 +60,7 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
     return VOut(view.vp * vec4f(rel, 1.0), rot_y(n, ys.x), vec4f(uv.xyz, uv.w * ys.y), (K_PLANT << 28u) | ii);
 }
 @fragment fn fs_plant(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
+    if (in_lens(v.pos)) { discard; }
     let k = u32(v.uv.z + 0.5); let organ = k & 15u;
     if (organ == 1u || organ == 7u || organ == 9u || organ == 11u || organ == 12u || organ == 14u) {
         if (k >= 16u && leaf_sdf(k >> 4u, v.uv.x, v.uv.y, f32(v.id & 15u)) > 0.0) { discard; }

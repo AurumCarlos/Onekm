@@ -471,8 +471,8 @@ const PASSES: u32 = 256;
 const MODULES: [(&str, &[&str]); 12] = [
     ("terrain", &["common", "view", "gout", "terrain"]),
     ("parts", &["common", "view", "gout", "cover", "parts"]),
-    ("trees", &["common", "view", "gout", "leafshape", "trees"]),
-    ("plants", &["common", "view", "gout", "cover", "leafshape", "plants"]),
+    ("trees", &["common", "view", "gout", "lens", "leafshape", "trees"]),
+    ("plants", &["common", "view", "gout", "lens", "cover", "leafshape", "plants"]),
     ("ao", &["common", "ao"]),
     ("resolve", &["common", "cover", "groundcover", "sky", "materials", "leafshape", "resolve"]),
     ("water", &["common", "view", "sky", "materials", "leafshape", "water"]),
@@ -493,6 +493,7 @@ fn shader_source(files: &[&str]) -> String {
     }
     let built_in = embed!(
         "common",
+        "lens",
         "view",
         "gout",
         "terrain",
