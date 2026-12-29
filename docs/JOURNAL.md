@@ -457,3 +457,116 @@ wrong: chestnut and oak gained ground. Birch is rarer. Bark is darker.
   First version: "Egyptian masonry", too regular and too pale. Beds now part, overlap and shift.
 - One mistake on the way: a steeper cliff in the relief itself moved the paths and the hamlet, and
   two frozen views ended up elsewhere. The relief is back to what it was in v0.2.0.
+- A sixth look put the last bed of the cliff under the turf of the plateau: it had been sticking out
+  of the grass, and one frozen camera stood inside a slab.
+
+## Defect 6: leaves and moss up close
+
+- Hazel leaves reached 14 cm because shoots are enlarged when there are fewer of them than the
+  crown needs. They are back to 5 to 9 cm, thinner in number, with holes, spots and uneven curl.
+- Moss had one even tone and a pattern that repeated every 4 cm: seen on a log it looked like a
+  beaded rope. It now has warped cushions, dark gaps between the tufts and a ragged edge.
+- Bark was smoothed over 80 % of its furrows and had no grain at arm's length.
+- Fallen trunks ended in a whittled point: they snap now. Every stem of a coppice stool had its own
+  crown of thick roots, which made "octopuses": stems share their roots, and roots are buried.
+
+## Blind A/B, round by round
+
+Twelve frozen views, v0.2.0 against the current version. "Whole" is the image; the other columns
+count the views where that subject matters and the new version wins on it.
+
+| Round | Whole | Light | Crowns | Trunks | Water, limestone | Leaves, moss | Walls |
+|---|---|---|---|---|---|---|---|
+| 1 | 10/12 | 9/12 | 8/9 | 5/10 | 3/3 | 6/8 | 3/3 |
+| 2 | 10/12 | 10/12 | 7/7 | 6/10 | 3/3 | 6/8 | 3/3 |
+| 3, critic a | 9/12 | 8/12 | 6/7 | 5/10 | 3/4 | 4/7 | 3/3 |
+| 3, critic b | 10/12 | 8/12 | 7/7 | 4/9 | 3/3 | 6/8 | 3/3 |
+
+Round 3 was meant to be the final one. Both critics said the shaded litter was "crushed to black",
+as if burnt: a last change to the light under the trees had gone too far. It was corrected, the code
+frozen again and the whole validation started over.
+
+**Verdicts.** Kept: light, crowns, water and limestone. Walls had been blocked at 2 out of 3; the
+same walls win 3 out of 3 in every later round, with the rest of the scene corrected around them.
+**Blocked after three approaches: trunks and stands (best 6/10), leaves and moss (best 6/8).** The
+new versions are kept because the whole image wins on ten views. Two views always lose:
+`wood`, where the old trunk covered in ivy happened to look better than the new bare one, and
+`bracken`, where a hazel now stands 40 cm from the camera.
+
+## The loop and the hamlet
+
+- Finds: a second pass fills whatever the first one left silent. On seeds 1, 2 and 3, 66 to 73
+  finds, widest gap 47 to 48 m. The test fails above 70 m.
+- Each tree takes the library variant whose nearest double is farthest away; trees near the walker
+  are grown one by one as before.
+- Low crowns stop at the edge of a path and tall trees keep no branch under head height above it.
+- The "white rock" in the meadow was a heap of building sand, the pole a dead trunk. Sand now lies
+  near houses, and dead trunks no longer stand in meadows or over roofs.
+- A millstone stood on its edge with nothing to hold it: it lies flat.
+
+## Final validation, code of commit c6c4a13
+
+Nothing in the generator or the shaders changed after these renders. Reviewers saw images under
+neutral names and nothing else.
+
+**Blind A/B, v0.2.0 against v0.3.0.** Three independent critics, a view being won by the majority;
+the rule was set before the results. Each critic preferred v0.3.0 on 10 views of 12, and all three
+agree on every view. Lost by all three: `wood` and `bracken`. **Met.** By subject:
+
+| Light | Crowns | Trunks | Water, limestone | Leaves, moss | Walls |
+|---|---|---|---|---|---|
+| 10/12 | 3/4 | 6/10 | 3/3 | 6/8 | 4/4 |
+
+Crowns count only where two critics judged them, four views, and 3 of 4 is under the 80 % bar that
+the fix passed in rounds 1 to 3 (8/9, 7/7, 6/7 and 7/7).
+
+Two reservations. These twelve views are the ones the work was tuned on, so this result says
+little about other places. And on `sapling`, `frond` and `gully` the old image has a big plant
+right in front of the lens: the critics say that part of their verdict is about the framing. The
+reverse is true of `bracken`.
+
+**40 new probes with 10 photographs mixed in** (`still`, draw 307, 1120x630, 8 frames), one critic:
+
+| Set | Scores | Mean |
+|---|---|---|
+| Photographs | 9.9 9.9 9.8 9.9 9.9 9.9 9.8 9.7 9.9 9.9 | 9.86 |
+| Seed 1 | 4.6 5.0 5.9 5.1 2.8 5.2 5.5 6.4 5.6 6.6 5.2 4.2 5.9 5.1 | 5.22 |
+| Seed 2 | 6.3 4.1 4.9 7.0 5.0 3.0 4.7 6.2 6.5 4.3 5.0 5.8 6.2 | 5.31 |
+| Seed 3 | 3.7 2.6 6.9 6.6 3.8 4.7 4.8 6.0 6.8 6.6 6.8 4.2 4.4 | 5.22 |
+
+Mean 5.25, lowest 2.6, 22 images of 40 under 5.5. The gap to the photographs is **4.6 points**
+where 1 was asked, and all fifty images were told apart correctly. **Not met, by far.** The 6.43
+of v0.2.0 was given without photographs in the series and is on another scale: neither progress
+nor decline can be read from the two numbers. In the calibration of step 0, on this scale, ten
+v0.2.0 renders had a mean of 4.82, but they were not drawn the same way either.
+
+The worst images put something against the lens: a leaf as a serrated slab (2.6), a boulder like a
+barrel (2.8), needles scattered on bare ground (3.0), bracken and ferns made of flat cut-outs (3.7,
+3.8). What comes back most: litter that smears into a painted surface, identical star-shaped ivy
+leaves, round bushes, an even orange-green, speckled foliage. The best are woods and meadows seen
+at middle distance (6.6 to 7.0).
+
+**Ten wide views.** The Massif Central is the first guess for all ten (6 in v0.2.0, counted the
+same way). Confidence is modest, 25 to 60 %; three are worded "probably" or "perhaps", and for the
+aerial view the Appalachians come almost level. Five name Aveyron, Lot or Lozère. **Met** by the
+rule used for v0.2.0. Mean score 6.05 (6 5.5 6 6 5 7 6 7 6.5 5.5), against 6.3 for v0.2.0.
+
+**The loop**, 141 images at `high`, one every 15 m. No scene is a copy of another. The critic is
+fairly sure that one round dark bush is reused in nine places (406 to 1995 m), less so for an orange
+shrub (1381 to 1591 m), and gives 50 % to two fan-shaped trees (1335 and 1395 m). `stats` counts 73,
+67 and 66 finds on seeds 1, 2 and 3 with a widest gap of 47, 48 and 48 m. To the eye there are four
+empty stretches: 166 to 286 m, 375 to 495, 841 to 915 and 1861 to 2010, up to about 150 m. The
+counter knows an object is there, not whether a walker notices it, and it is the walker who is
+right. **Not met**, neither for the trees nor for the gaps. Region given: south-west France,
+between Dordogne, Lot and Corrèze, early to mid October. Worst defect named: the path swells into a
+hump where it should be worn into the ground (1935 to 2041 m).
+
+**Bench**, HD 520, Mesa 26.3.3, 1080p, standard flight: `low` 16.8 fps, 1 % low 10.0, drawn at
+787x442, 396 MB; the previous commit, with the same geometry, gave 17.0 and 17.2. **Met.** `ultra`
+not measured. **Tests:** 11 passed, 0 failed, among them the same hash with and without the cache.
+
+**Hashes**, two runs each, identical: seed 1 `b2ab227b1bdee8dddf38c3ffd136563e`, seed 2
+`72fedb47d6d8ec28e3c5143d623a90db`, seed 3 `b1bb7ea3bf427e812e7cbd34e0e5618c`.
+
+**In short:** met are the forty scored probes, the A/B, the region, and speed with tests. Not met
+are the gap to the photographs with its floor of 5.5, and the loop.
