@@ -267,7 +267,7 @@ fn soil_plain(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     let on_path = 1.0 - smoothstep(-0.3, 0.7, m.path + 0.35 * b);
     c = mix(c, mix(vec3f(0.128, 0.098, 0.070), vec3f(0.255, 0.215, 0.155), smoothstep(0.2, 0.7, m.lime)) * mix(1.0, 0.72, m.mud), on_path * 0.88);
     let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), 0.9 * m.scree), max(on_path * (0.12 + 0.95 * m.stony - 0.35 * m.mud), smoothstep(1.6, -0.5, m.water)));
-    c = mix(c, mix(vec3f(0.190, 0.178, 0.160), vec3f(0.350, 0.325, 0.270), smoothstep(0.3, 0.7, m.lime)) * (0.9 + 1.2 * d), smoothstep(0.25, 0.75, gravel + 0.4 * b));
+    c = mix(c, mix(vec3f(0.190, 0.178, 0.160), vec3f(0.290, 0.247, 0.178), smoothstep(0.3, 0.7, m.lime)) * (0.9 + 1.2 * d), smoothstep(0.25, 0.75, gravel + 0.4 * b));
     c = mix(c, vec3f(0.17, 0.16, 0.145) * (1.0 + b + d), smoothstep(0.25, 0.55, m.rock + 0.25 * b));
     c *= (1.0 + 0.35 * tone + 0.7 * d) * (1.0 - 0.5 * sat(smoothstep(0.35, 0.95, m.moist) * 0.55 + 0.4 * g.wet + 0.5 * smoothstep(0.7, -0.1, m.water)));
     let gd = grass_density(p, m); let dry = dryness(p, m); let far = smoothstep(18.0, 95.0, dist * (1.0 + 2.2 * abs(dot(ng, normalize(wp - g.cam.xyz)))));
@@ -330,7 +330,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
             let k = pack_stones(p + f32(i) * 3.7, sz, fp, 41u + i * 5u);
             let cover_ = smoothstep(0.25, 0.75, gravel + 0.5 * noise2(p * 1.3 + f32(i) * 9.0, 43u + i) - 0.12 * f32(2u - i));
             let hue = u01x4(hash_u(k.id + 1u));
-            let sc = mix(mix(mix(vec3f(0.150, 0.145, 0.138), vec3f(0.235, 0.215, 0.185), hue.x), vec3f(0.350, 0.325, 0.270) * (0.8 + 0.4 * hue.x), smoothstep(0.3, 0.7, m.lime)), vec3f(0.165, 0.128, 0.098), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
+            let sc = mix(mix(mix(vec3f(0.150, 0.145, 0.138), vec3f(0.235, 0.215, 0.185), hue.x), vec3f(0.290, 0.247, 0.178) * (0.8 + 0.4 * hue.x), smoothstep(0.3, 0.7, m.lime)), vec3f(0.165, 0.128, 0.098), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
             let on = cover_ * (1.0 - k.gap);
             s.alb = mix(s.alb, sc, on * 0.95); s.occ = mix(s.occ, 1.0 - 0.55 * k.gap, cover_ * 0.7);
             s.rough = mix(s.rough, 0.75, on);
@@ -711,10 +711,10 @@ struct Out { @location(0) hdr: vec4f }
         let sieve = mix(vec3f(1.0), vec3f(1.05, 1.02, 0.62), sat(shade * 1.9));
         let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0 * sieve; let nd = dot(s.n, d);
         c += dif * sky * open * indoor * mix(1.0, s.occ, 0.55) * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
-        c += dif * near_.yzw * mix(1.0, s.occ, 0.7) * (1.0 + 0.6 * s.trans);
+        c += 1.15 * dif * near_.yzw * mix(1.0, s.occ, 0.5) * (1.0 + 0.8 * s.trans);
         // Crowns glow with the sun and the sky they strain: warm, from above, and shut out of every hollow.
-        let glow = (g.sun_col * max(g.sun.y, 0.0) * 0.0125 + g.sky_up * 0.050) * vec3f(1.10, 1.0, 0.56) * sat(shade * 1.1);
-        c += dif * glow * near_.x * close_ * mix(1.0, s.occ, 0.7) * (0.62 + 0.50 * max(nd, 0.0) + 0.30 * s.n.y) * indoor * (1.0 + 0.8 * s.trans);
+        let glow = (g.sun_col * max(g.sun.y, 0.0) * 0.0125 + g.sky_up * 0.050) * vec3f(1.06, 1.0, 0.68) * sat(shade * 1.1);
+        c += dif * glow * (0.16 + 0.84 * near_.x) * mix(0.42, 1.0, close_) * mix(1.0, s.occ, 0.7) * (0.62 + 0.50 * max(nd, 0.0) + 0.30 * s.n.y) * indoor * (1.0 + 0.8 * s.trans);
     } else {
         sky_vis *= under;
         c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.03, 1.05, 0.74), sat((1.0 - under) * 1.9)) * sky_vis * mb;

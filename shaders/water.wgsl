@@ -43,7 +43,7 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     let dist = length(v.rel); let vd = v.rel / dist; let fp = dist * g.pix / sqrt(max(-vd.y, 0.04));
     let e = 3.0;
     let gx = water_h(p + vec2f(e,0.0)); let gX = water_h(p - vec2f(e,0.0)); let gz = water_h(p + vec2f(0.0,e)); let gZ = water_h(p - vec2f(0.0,e));
-    var gr = vec2f(0.0); if (gx.y * gX.y > 0.5) { gr.x = (gx.x - gX.x) / (2.0*e); } if (gz.y * gZ.y > 0.5) { gr.y = (gz.x - gZ.x) / (2.0*e); }
+    var gr = vec2f(0.0); if (gx.y * gX.y > 0.5 && abs(gx.x - gX.x) < 2.5) { gr.x = (gx.x - gX.x) / (2.0*e); } if (gz.y * gZ.y > 0.5 && abs(gz.x - gZ.x) < 2.5) { gr.y = (gz.x - gZ.x) / (2.0*e); }
     let steep = length(gr); let bed = terrain_hg(p); let depth0 = max(lv.x - bed.x, 0.0);
     let speed = clamp(0.35 + 14.0 * steep, 0.3, 2.4) * smoothstep(0.0, 0.45, depth0 + 0.1);
     let flow = select(vec2f(0.0), -gr / max(steep, 1e-5) * speed, steep > 1e-5);
@@ -74,7 +74,7 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
         wall = max(wall, map_at(q, 1u).z * smoothstep(-1.5, 3.0, top - (lv.x + rd.y * s))); }
     // Under the crowns the mirror shows leaves, with a glint of sky where they part.
     let roof = max(map_at(p, 1u).z, map_at(p + rd.xz * 6.0, 1u).z); wall = max(wall, smoothstep(0.10, 0.55, roof) * (1.0 - 0.10 * smoothstep(0.45, 0.65, noise2(p * 1.7 + n.xz * 25.0, 641u))));
-    refl = mix(refl, (g.sky_side * 0.30 + g.sun_col * 0.012) * vec3f(0.42, 0.50, 0.20) * 0.8, 0.96 * wall);
+    refl = mix(refl, (g.sky_side * 0.085 + g.sun_col * 0.0045) * vec3f(0.46, 0.50, 0.22) * 0.8, 0.975 * wall);
     refl *= mix(0.55, 1.0, smoothstep(0.0, 0.35, rd.y));
     var t = 0.25 + 0.4 * u01(hash2(vec2i(v.pos.xy), u32(g.frame)));
     let steps = select(12, 28, g.quality > 1u);
@@ -97,7 +97,7 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     c += min(g.sun_col * sun_vis * lit * a2 / (PI * dd * dd) * 0.25 * fr * 4.0 * sat(g.sun.y * 8.0), vec3f(40.0));
     // Foam rides steep reaches and gathers along the edges.
     let fo = noise2((p - flow * fract(g.time * 0.25) * 4.0) * 3.0, 621u) + 0.5 * noise2((p - flow * fract(g.time * 0.25 + 0.5) * 4.0) * 9.0, 622u) + 0.35 * noise2(p * 40.0 - flow * g.time * 12.0, 623u) * vis(40.0, fp);
-    let want = smoothstep(0.20, 0.42, steep);
+    let want = smoothstep(0.30, 0.55, steep);
     let foam = smoothstep(0.35, 0.8, fo + want * 1.1 - 0.35) * sat(want * 1.6);
     // Under the alders the sun hardly reaches it.
     let shade = 1.0 - 0.85 * smoothstep(0.1, 0.7, map_at(p, 1u).z);

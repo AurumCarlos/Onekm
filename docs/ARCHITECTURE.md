@@ -16,6 +16,8 @@ seed ─ terrain.rs ─ plan.rs ─ ways.rs ─ build.rs ─ history.rs ─ worl
 | `plan.rs` | site of the hamlet, lots, parcels, walls, hedges, orchards, mill, ruin |
 | `ways.rs` | who goes where: road, track, sunken lane, trail, lost lane, game runs, the 2 km loop, fords and bridges, and the ground around each |
 | `build.rs`, `things.rs` | grammar of the buildings; outdoor objects with wear, and where each one belongs |
+| `masonry.rs` | dry stone walls packed stone by stone: the lowest gap is filled first |
+| `cliff.rs` | limestone faces, bed by bed along contour lines, broken at the joints, with what fell at the foot |
 | `flora.rs` | the 21 woody species: soil, exposure, light, speed, shape, bark, leaf |
 | `history.rs` | 150 years in steps: seed, growth, competition for light, coppicing, grazing, abandonment, storms. Its end state is the list of trees |
 | `trees.rs` | grows one tree from its history by space colonisation; also the library that stands in from afar |
@@ -23,6 +25,8 @@ seed ─ terrain.rs ─ plan.rs ─ ways.rs ─ build.rs ─ history.rs ─ worl
 | `beasts.rs` | animals and where they stand |
 | `world.rs` | puts it together: canopy and litter maps, boulders, dead wood, collision, BLAKE3 hash of all placement data |
 | `views.rs`, `capture.rs` | cameras found in the world, stills, probes, walks along the loop |
+| `cache.rs` | worlds and grown trees on disk, keyed by seed and a hash of the generator's sources |
+| `studio.rs`, `trace.rs` | one element on plain ground; a path tracer of simple shapes, as a reference for the light |
 | `stats.rs` | what `onekm stats` counts |
 | `atmosphere.rs`, `audio.rs` | sky and sun for the hour; sounds synthesised from the listener's surroundings |
 
@@ -63,11 +67,19 @@ driver's timeout, and averages jittered frames instead of filtering in time. Tre
 camera are all grown one by one, shading is evaluated below the pixel size, and the light under
 the crowns is integrated with more steps. It is slow on purpose and is the reference for detail.
 
+In the shade, a still adds up three things: one direction of the sky per frame, with its own
+shadow map and short screen traces for what lies close; light sent back by nearby surfaces,
+gathered by rays that walk the depth buffer and read the frames before; and the glow of the
+crowns. `studio clay` renders the same scene with the engine and with the path tracer. Real-time
+presets keep the cheaper horizon occlusion.
+
 G-buffer values are 16-bit floats. Where that is too coarse (place along a stem), whole units
 travel in one channel and the remainder in another.
 
 ## Tools
 
+`studio <element>` renders one wall, tree, trunk, cliff or stream in the sun and in the shade.
+`views` renders the twelve frozen views used to compare versions.
 `still --walk 10` follows the loop, `still --random 10 --draw N` picks new places, `still
 --thing beasts` makes portraits, `stats` counts, `map` draws the plan. `shot`, `probe`, `descent` and `bench` draw without a window. `ONEKM_SHADERS=shaders` reads the
 shaders from disk, so they can be edited without a rebuild. `ONEKM_VALIDATE=1` turns wgpu's

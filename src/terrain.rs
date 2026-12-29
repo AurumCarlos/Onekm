@@ -104,7 +104,7 @@ impl Fault {
         let rim = self.rim + 5.0 * noise(s ^ 7, p.x / 150.0, p.y / 150.0) + 1.6 * noise(s ^ 8, p.x / 19.0, p.y / 19.0);
         let over = z - rim;
         let tall = (8.5 * smooth(-0.35, 0.30, noise(s ^ 9, p.x / 95.0, p.y / 95.0))).max(1.2);
-        let cliff = smooth(-0.80, 0.30, over);
+        let cliff = smooth(-1.3, 0.5, over);
         let flat = if over > 0.0 { over * 0.28 } else { over };
         // Lower beds: broken ledges a man high.
         let q = (z + 0.05 * p.x) / 7.5;
@@ -908,8 +908,10 @@ impl Terrain {
                 if e < self.water_dist.d[i] {
                     self.water_dist.d[i] = e;
                 }
-                // The trunk level wins where both reach.
-                if wet && (k == 0 || self.water_level.d[i] < -900.0) {
+                // The trunk level wins where both reach, unless it runs far under this ground:
+                // a tributary keeps its own water until it comes down to the river.
+                let under = self.water_level.d[i] < (self.h.d[i] - 0.6).min(level);
+                if wet && (k == 0 || under) {
                     self.water_level.d[i] = level;
                 }
             }

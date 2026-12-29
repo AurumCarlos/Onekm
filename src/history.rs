@@ -479,6 +479,8 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
                 let (h0, h1) = (t.height(q.p), t.height(q.p + d * q.height * 0.55));
                 let along = (h1 - h0) / (q.height * 0.55);
                 bad += 3.0 * smooth(0.40, 0.60, along.abs());
+                // A torn plate of roots beside a way is cleared with the rest.
+                bad += 9.0 * (maps.path.d[t.h.index(q.p)] < 2.4) as u8 as f32;
                 for i in 1..=n {
                     let p = q.p + d * i as f32 * 0.8;
                     if p.abs().max_element() > crate::terrain::HALF {

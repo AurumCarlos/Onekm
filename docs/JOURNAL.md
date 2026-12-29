@@ -429,3 +429,31 @@ showed three things at once: a constant fill light in every shadow, no shadow at
 that lie close to one another, and a bug. **Cylinders, turned shapes and tiles had been inside out
 since v0.1.0**: their triangles were wound the wrong way, so poles and logs were lit from behind.
 A test now checks that every template faces outward.
+Stills now add the shadow of whatever lies close by, toward each direction of the sky, and gather
+the light that nearby surfaces send back. On the grey scene, luminance of the lower two thirds
+(0 to 255, percentiles 5/25/50/75/95): in the shade 22/41/65/152/177 for the engine against
+20/32/59/138/159 for the path tracer; in the sun 42/99/108/112/127 against 30/94/102/106/124.
+A first version tested in the wood was right on grey shapes and wrong under trees: blue and nearly
+black, because light strained by the leaves was missing. It is now added, warm and shut out of the
+hollows.
+
+## Defects 3 and 4: outline of the trees, trunks and stands
+
+Causes, in the code: closed forest let a chestnut spread only 2.7 m from its trunk; two trees
+could stand 7 m apart whatever their size; far crown cards were ellipses from the ground to the
+top. Crowns are wider and compete over larger distances, stems squeezed under better neighbours
+die, thin dead stems fall, seven chestnuts out of ten in the woods are stools with several stems,
+and far cards are domes on a trunk. Beech was the most common tree of a Ségala wood, which was
+wrong: chestnut and oak gained ground. Birch is rarer. Bark is darker.
+
+## Defect 5: water and limestone
+
+- Foam started on a 6 % slope and a third of the sky came through a closed canopy: that was the
+  white stream. Water is now brown and clear, and foam only rides the falls.
+- **A bug since v0.1.0**: the level of the river was imposed on everything within 40 m of it, even
+  5 m higher up. Every tributary stopped in a straight line before the confluence. That was the
+  "milky pool" of one of the twelve views.
+- The cliff was a 55 degree slope with rounded rocks sown on it. It is now laid bed by bed.
+  First version: "Egyptian masonry", too regular and too pale. Beds now part, overlap and shift.
+- One mistake on the way: a steeper cliff in the relief itself moved the paths and the hamlet, and
+  two frozen views ended up elsewhere. The relief is back to what it was in v0.2.0.

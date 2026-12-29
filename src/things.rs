@@ -2285,6 +2285,7 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
     let mut taken: Vec<(Vec2, f32)> = vec![(plan.centre, plan.square), (plan.ruin, 8.0)];
     taken.extend(plan.bridges.iter().map(|b| ((b.a + b.b) * 0.5, b.a.distance(b.b) * 0.5)));
     taken.extend(plan.bounds.iter().map(|b| ((b.a + b.b) * 0.5, 1.4)));
+    let first = taken.len();
     let mut used = vec![0u32; THINGS.len()];
     let by = |n: &str| THINGS.iter().position(|x| x.name == n).unwrap();
     let mut drop = |out: &mut Out, taken: &mut Vec<(Vec2, f32)>, used: &mut Vec<u32>, kind: usize, at: Vec2, front: Vec2, seed: u64| {
@@ -2340,12 +2341,12 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
     for path in order {
         // The loop offers something every fifty metres or so; elsewhere surprises are rarer.
         let gap = match path.kind {
-            _ if path.looped => (30.0, 44.0),
+            _ if path.looped => (32.0, 48.0),
             Way::Lost => (28.0, 50.0),
             Way::Run => (70.0, 150.0),
             _ => (70.0, 130.0),
         };
-        let mut left = if path.looped { rng.range(4.0, 14.0) } else { rng.range(8.0, 25.0) };
+        let mut left = rng.range(8.0, 25.0);
         let mut tried = 0;
         for k in 1..path.pts.len().saturating_sub(2) {
             left -= path.pts[k].distance(path.pts[k - 1]);
@@ -2368,12 +2369,10 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
                 let flank = path.looped && tried > 1 && r < 0.8;
                 let away = path.half + r + 0.25 + rng.range(0.0, 1.4) + if r > 2.0 { rng.range(0.0, 2.5) } else { 0.0 };
                 let at = p + side * away;
-                if site.room(at, r, &taken, 0.6) || flank && site.room_on(at, r, &taken, if tried > 3 { 0.2 } else { 0.4 }, if tried > 3 { 1.7 } else { 1.1 }) {
-                    // Refused when part of it would hang in the air: then something else may do.
-                    done = drop(out, &mut taken, &mut used, kind, at, -side, rng.u32() as u64);
-                    if done {
-                        break;
-                    }
+                if site.room(at, r, &taken, 0.6) || flank && site.room_on(at, r, &taken, 0.4, 1.1) {
+                    drop(out, &mut taken, &mut used, kind, at, -side, rng.u32() as u64);
+                    done = true;
+                    break;
                 }
             }
             tried = if done { 0 } else { tried + 1 };
@@ -2411,6 +2410,47 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
         if site.room(p, THINGS[kind].r, &taken, 6.0) {
             let a = rng.f() * TAU;
             drop(out, &mut taken, &mut used, kind, p, Vec2::new(cos(a), sin(a)), rng.u32() as u64);
+        }
+    }
+    // Where the loop is still silent for long, because the ground is steep or because what was
+    // meant to stand there would have hung in the air, something smaller finds its place.
+    let mut rng2 = Rng::new(seed, 174);
+    let walk: Vec<(&Path, usize)> = plan.paths.iter().filter(|p| p.looped).flat_map(|p| (0..p.pts.len()).map(move |k| (p, k))).collect();
+    let mut gone = vec![0.0f32; walk.len()];
+    for i in 1..walk.len() {
+        gone[i] = gone[i - 1] + walk[i].0.pts[walk[i].1].distance(walk[i - 1].0.pts[walk[i - 1].1]);
+    }
+    for _ in 0..4 {
+        let seen = |at: Vec2, r: f32| walk.iter().position(|(p, k)| p.pts[*k].distance(at) - r < 13.0);
+        let mut heard: Vec<usize> = taken.iter().skip(1).take(1).chain(&taken[first..]).filter_map(|(q, r)| seen(*q, *r)).collect();
+        heard.extend([0, walk.len().saturating_sub(1)]);
+        heard.sort_unstable();
+        for w in heard.windows(2) {
+            let (a, b) = (gone[w[0]], gone[w[1]]);
+            let n = ((b - a) / 48.0) as i32;
+            for j in 1..=n {
+                let goal = a + (b - a) * j as f32 / (n + 1) as f32;
+                for tried in 0..160 {
+                    let d = goal + rng2.signed() * (4.0 + 0.10 * tried as f32);
+                    let (path, k) = walk[gone.partition_point(|g| *g < d).min(walk.len() - 1)];
+                    if k == 0 || k + 1 >= path.pts.len() {
+                        continue;
+                    }
+                    let side = (path.pts[k + 1] - path.pts[k - 1]).normalize_or(Vec2::X).perp() * if rng2.chance(0.5) { 1.0 } else { -1.0 };
+                    let p = path.pts[k];
+                    let Some(kind) = pick(&mut rng2, &used, site.offers(p + side * (path.half + 1.5), Some(path.kind))) else { continue };
+                    let r = THINGS[kind].r;
+                    // Something one can see from the path first, whatever fits last.
+                    if tried < 90 && r < 0.45 {
+                        continue;
+                    }
+                    let at = p + side * (path.half + r + 0.25 + rng2.range(0.0, 1.6));
+                    let steep = if r < 0.9 { 0.9 + 0.005 * tried as f32 } else { 0.62 - 0.05 * r };
+                    if site.room_on(at, r, &taken, 0.4, steep) && drop(out, &mut taken, &mut used, kind, at, -side, rng2.u32() as u64) {
+                        break;
+                    }
+                }
+            }
         }
     }
     // Walls hold the banks of the old lanes, whole here, fallen there.

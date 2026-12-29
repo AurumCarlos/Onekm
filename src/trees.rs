@@ -357,7 +357,7 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
             let c = flat(turn + 2.4 * k as f32) * stool * 0.55 * (k > 0) as u8 as f32;
             let (r, y) = (stool * rng.range(0.34, 0.55), rng.range(0.10, 0.30));
             let l = flat(rng.f() * TAU) * 0.05;
-            out.chains.push(Chain { pts: vec![(c - Vec3::Y * 0.1, r * 1.15), (c + Vec3::Y * y * 0.5 + l * 0.5, r), (c + Vec3::Y * y + l, r * 0.8)], tissue: Tissue::Bark, cap: true, collar: 0.0 });
+            out.chains.push(Chain { pts: vec![(c - Vec3::Y * 0.1, r * 1.15), (c + Vec3::Y * y * 0.5 + l * 0.5, r), (c + Vec3::Y * y + l, r * 0.74), (c + Vec3::Y * y * 1.2 + l, r * 0.36), (c + Vec3::Y * y * 1.27 + l, 0.01)], tissue: Tissue::Bark, cap: false, collar: 0.0 });
         }
     }
     if dead && !out.chains.is_empty() {
@@ -944,7 +944,7 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
                 for j in 0..=seg {
                     let a = Vec3::from(v[(ring + j as u32) as usize].p);
                     let h = hash2f(s.seed as u32 ^ b0, (j % seg) as i32, q as i32);
-                    let p = end + (a - end) * f + d * er * rough * (h - 0.25) * if q == 0 { 0.6 } else { 1.0 };
+                    let p = end + (a - end) * f + d * (er * rough).min(0.09) * (h - 0.25) * if q == 0 { 0.6 } else { 1.0 };
                     let nn = (d + (a - end).normalize_or_zero() * rough * (h - 0.5)).normalize_or(d);
                     let o = oct(nn);
                     v.push(WoodVertex {

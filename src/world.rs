@@ -359,6 +359,12 @@ impl World {
         maps.stand = forest.stand;
         bar_lost_ways(&terrain, &plan.paths, &mut trees);
         clear_logs(&mut trees);
+        // Nobody leaves a dead trunk standing over a roof or alone in a meadow: it went to the stove.
+        trees.retain(|o| {
+            let p = Vec2::new(o.pos.x, o.pos.z);
+            let kept = maps.parcel[terrain.h.index(p)][0] != land::WILD || plan.lots.iter().any(|l| l.centre.distance(p) < l.half.length() + 45.0);
+            o.form != Form::Snag || !kept
+        });
         lap("history");
         let mut rng = Rng::new(seed, 60);
         let orchard = plan.orchard.iter().map(|p| (*p, flora::APPLE, 0.95));

@@ -183,24 +183,24 @@ fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
 // Limestone of a cliff: warm grey, banded by its beds, ochre where it is sheltered, with grey and
 // black trails where water runs down.
 fn mat_cliff(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
-    let z = p.y + 0.022 * p.x - 0.013 * p.z + 0.05 * noise3d(p * 0.9, 211u).w; let steep = 1.0 - sat(n.y * 1.6);
+    let z = p.y + 0.022 * p.x - 0.013 * p.z + 0.05 * noise3d(p * 0.9, 211u).w; let steep = 1.0 - smoothstep(0.35, 0.95, n.y);
     let band = noise2(vec2f(z * 1.6, 5.0), 212u); let lam = noise2(vec2f(z * 13.0, 2.0) + 0.3 * noise2(p.xz * 2.0, 213u), 214u) * vis(13.0, fp);
-    var c = mix(vec3f(0.262, 0.238, 0.196), vec3f(0.338, 0.300, 0.236), sat(0.5 + 0.8 * band));
-    let a = fbm3(p, 1.7, 0.5, 5u, fp, 215u); c = mix(c, vec3f(0.330, 0.232, 0.132), 0.65 * smoothstep(0.10, 0.50, a.w + 0.40 * sat(-n.y) + 0.10 * band) * steep);
+    var c = mix(vec3f(0.208, 0.180, 0.136), vec3f(0.292, 0.246, 0.176), sat(0.5 + 0.8 * band));
+    let a = fbm3(p, 1.7, 0.5, 5u, fp, 215u); c = mix(c, vec3f(0.310, 0.200, 0.100), 0.75 * smoothstep(0.10, 0.50, a.w + 0.40 * sat(-n.y) + 0.10 * band) * steep);
     let q = vec3f(p.x, z * 1.6, p.z); let rel = crease3(q, 3.1, 0.050, 7u, fp, 216u); let kar = crease3(TURN * p, 31.0, 0.0075, 5u, fp, 217u);
     let pt = noise3d(TURN * p * 40.0, 218u); let pit = smoothstep(0.26, 0.55, pt.w) * vis(40.0, fp) * smoothstep(-0.2, 0.3, a.w); let gt = grit(p, fp, 219u);
     c *= (1.0 + 4.0 * rel.w) * (1.0 + 14.0 * kar.w) * (1.0 + 0.30 * gt.tone) * (1.0 - 0.45 * pit) * (1.0 - 0.22 * smoothstep(0.1, 0.6, lam));
     // Grey skin of lichens on what the rain reaches.
-    c = mix(c, vec3f(0.178, 0.170, 0.150) * (1.0 + 0.4 * gt.tone), 0.70 * smoothstep(-0.30, 0.35, a.w * 0.8 + noise3d(p * 0.8, 220u).w + 0.5 * n.y));
-    let t = dot(p.xz, normalize(vec2f(-n.z, n.x) + vec2f(1e-4, 0.0)));
+    c = mix(c, vec3f(0.128, 0.117, 0.096) * (1.0 + 0.4 * gt.tone), 0.80 * smoothstep(-0.30, 0.35, a.w * 0.8 + noise3d(p * 0.8, 220u).w + 0.18 * n.y));
+    let t = dot(p.xz, vec2f(0.77, 0.64)) + 0.25 * a.w; // one direction for all: facets would cut the trails
     let run = noise2(vec2f(t * 2.3, p.y * 0.11), 221u) + 0.55 * noise2(vec2f(t * 8.0, p.y * 0.35), 222u) * vis(8.0, fp);
-    c = mix(c, vec3f(0.052, 0.049, 0.043), 0.78 * smoothstep(0.18, 0.60, run + 0.20 * (moist - 0.4)) * steep); c = mix(c, vec3f(0.40, 0.375, 0.32), 0.45 * smoothstep(0.30, 0.65, -run) * steep);
+    c = mix(c, vec3f(0.034, 0.031, 0.027), 0.86 * smoothstep(0.02, 0.42, run + 0.20 * (moist - 0.4)) * steep); c = mix(c, vec3f(0.33, 0.295, 0.23), 0.35 * smoothstep(0.30, 0.65, -run) * steep);
     // Joints, near vertical.
     var crack = 0.0;
     for (var i = 0u; i < 3u; i++) { let sz = array<f32, 3>(1.9, 0.62, 0.21)[i]; let d = array<vec3f, 3>(vec3f(0.80, 0.05, 0.59), vec3f(-0.55, 0.08, 0.83), vec3f(0.95, 0.16, -0.24))[i]; let v = vis(0.7 / sz, fp); if (v <= 0.0) { continue; }
         let x = dot(p, d) / sz + 0.45 * noise3d(p / sz * 0.4 + f32(i) * 7.0, 223u + i).w; let e = min(fract(x), 1.0 - fract(x)) * sz; let w = sz * 0.010 + 0.0008;
         crack = max(crack, smoothstep(0.0, 0.25, noise3d(p / sz * 0.35, 226u + i).w) * (1.0 - smoothstep(w * 0.4, w + fp, e)) * min(1.0, w / (fp + w * 0.5)) * v); }
-    c *= 1.0 - 0.72 * crack;
+    c *= (1.0 - 0.72 * crack) * vec3f(1.13, 1.0, 0.78);
     return Surf(c, 0.92, bump(n, rel.xyz * vec3f(1.0, 1.6, 1.0) + kar.xyz * TURN * 1.1 + pt.xyz * TURN * 0.5 * pit + gt.gr + vec3f(0.0, lam * 0.18, 0.0)), 0.0, vec3f(0.0), 0.0, sat(1.0 - 0.7 * crack + min(rel.w * 5.0, 0.0)), 0.035);
 }
 

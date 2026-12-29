@@ -111,8 +111,10 @@ fn course(s: u32, t: &Terrain, line: &[Vec2], level: f32, th: f32, hard: f32, rn
     };
     let mut d = -rng.range(0.0, 0.5);
     while d < total {
-        let long = (th * rng.range(0.9, 3.4)).clamp(0.45, 3.2);
-        let (a, b) = (on(d.max(0.0)), on((d + long).min(total)));
+        let long = (th * rng.range(1.0, 5.5)).clamp(0.5, 5.0);
+        // Most joints are closed: neighbours run into one another, few stand apart.
+        let lap = if rng.chance(0.22) { -0.03 } else { 0.10 + 0.12 * long };
+        let (a, b) = (on((d - lap).max(0.0)), on((d + long + lap).min(total)));
         d += long;
         let mid = (a + b) * 0.5;
         let along = (b - a).normalize_or(Vec2::X);
@@ -132,15 +134,22 @@ fn course(s: u32, t: &Terrain, line: &[Vec2], level: f32, th: f32, hard: f32, rn
             [a, mid, b].iter().all(|q| t.height(*q + face * *x) + dip(*q) < foot + 0.1)
         });
         let Some(bare) = bare else { continue };
-        let ahead = bare + lerp(-0.10, 0.34, hard) + 0.24 * wave + 0.10 * rng.signed();
-        let half = Vec3::new(0.5 * long * rng.range(0.97, 1.06), 0.5 * th * rng.range(0.94, 1.02), rng.range(0.7, 1.1) + 0.3 * th);
-        let c = mid + face * (ahead - half.z);
-        let at = Vec3::new(c.x, level - dip(mid), c.y);
-        let yaw = Quat::from_rotation_y(face.x.atan2(face.y) + 0.07 * rng.signed());
-        let tilt = Quat::from_rotation_x(0.035 * rng.signed()) * Quat::from_rotation_z(0.022 + 0.02 * rng.signed());
-        let mut p = Part::new(shape::BOX, mat::CLIFF, at, yaw * tilt, half, rng.u32()).tint(rng.f()).p(0.03 + 0.05 * rng.f(), 0.0);
-        p.shape_mat |= RUBBLE;
-        out.push(p);
+        let ahead = bare + lerp(-0.10, 0.34, hard) + 0.34 * wave + 0.20 * rng.signed();
+        // Some beds part in two or three thinner ones for the length of a block.
+        let parts = if th > 0.4 && rng.chance(0.45) { 2 + rng.below(2) } else { 1 };
+        let mut low = level - 0.5 * th;
+        for k in 0..parts {
+            let high = if k + 1 == parts { level + 0.5 * th } else { low + (level + 0.5 * th - low) * rng.range(0.25, 0.65) };
+            let half = Vec3::new(0.5 * a.distance(b), 0.5 * (high - low) * rng.range(1.02, 1.16), rng.range(0.7, 1.1) + 0.3 * th);
+            let c = mid + face * (ahead - half.z + if parts > 1 { 0.16 * rng.signed() } else { 0.0 });
+            let at = Vec3::new(c.x, 0.5 * (low + high) - dip(mid), c.y);
+            let yaw = Quat::from_rotation_y(face.x.atan2(face.y) + 0.16 * rng.signed());
+            let tilt = Quat::from_rotation_x(0.07 * rng.signed()) * Quat::from_rotation_z(0.022 + 0.03 * rng.signed());
+            let mut p = Part::new(shape::BOX, mat::CLIFF, at, yaw * tilt, half, rng.u32()).tint(rng.f()).p(0.05 + 0.10 * rng.f(), (0.05 + 0.13 * (high - low)).min(0.19));
+            p.shape_mat |= RUBBLE;
+            out.push(p);
+            low = high;
+        }
         // What broke off lies at the foot, bigger pieces rolled farther.
         if rng.chance(0.30) {
             let size = 0.07 + 0.42 * rng.f() * rng.f();
@@ -156,7 +165,7 @@ fn course(s: u32, t: &Terrain, line: &[Vec2], level: f32, th: f32, hard: f32, rn
             if q.abs().max_element() < HALF - 2.0 && t.h.gradient(q).length() < 0.8 {
                 let half = Vec3::new(1.0, rng.range(0.45, 0.8), rng.range(0.6, 0.95)) * size;
                 let turn = Quat::from_rotation_y(rng.f() * TAU) * Quat::from_rotation_x(0.5 * rng.signed());
-                let mut p = Part::new(shape::BOX, mat::CLIFF, Vec3::new(q.x, t.height(q) + half.y * 0.45, q.y), turn, half, rng.u32()).tint(rng.f()).p(0.02, 0.0);
+                let mut p = Part::new(shape::BOX, mat::CLIFF, Vec3::new(q.x, t.height(q) + half.y * 0.45, q.y), turn, half, rng.u32()).tint(rng.f()).p(0.02, 0.12 * size);
                 p.shape_mat |= RUBBLE;
                 out.push(p);
             }
