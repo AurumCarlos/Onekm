@@ -11,16 +11,16 @@ sound file. Everything comes from the code.
 |---|---|
 | ![Sunken lane](docs/images/lane_sunken.jpg) | ![Trail](docs/images/lane_trail.jpg) |
 | ![Old wood](docs/images/wood_old.jpg) | ![Wooded slope](docs/images/wood_slope.jpg) |
-| ![Valley](docs/images/valley.jpg) | ![Bridge on the loop](docs/images/bridge.jpg) |
+| ![Edge of a meadow](docs/images/meadow.jpg) | ![Bridge on the loop](docs/images/bridge.jpg) |
 
-The two-kilometre loop, one image about every 90 m:
+The two-kilometre loop, one image every 100 m:
 
 ![Loop](docs/images/loop.jpg)
 
 ## Before and after
 
-The twelve frozen views, left v0.2.0, right v0.3.0, same cameras and same `still` preset. Three
-blind critics prefer the new image on the first ten and the old one on the last two.
+The twelve frozen views, left v0.3.0, right v0.4.0, same cameras and same `still` preset. Three
+blind critics prefer the new image on ten; `lane` and `terrace` were better before.
 
 ![Before and after](docs/images/before_after.jpg)
 
@@ -89,7 +89,7 @@ Mesa 26.3.3, Arch Linux.
 
 | Preset | Output | Rendered at | Average | 1 % low | GPU memory |
 |---|---|---|---|---|---|
-| `low` | 1920x1080 | 787x442 | 16.8 fps | 10.0 fps | 396 MB |
+| `low` | 1920x1080 | 787x442 | 17.9 fps | 10.3 fps | 417 MB |
 | `high` (v0.2.0, not measured again) | 1920x1080 | 1920x1080 | 0.8 fps | 0.5 fps | 647 MB |
 
 `low` reaches its 15 fps only by drawing at 41 % of the width and height and scaling up. The
@@ -103,14 +103,16 @@ about 16 s to generate. A 1120x630 `still` of 8 frames takes about 50 s and 1 GB
 The critics are AI agents that see only images under neutral names. Their absolute scores drift
 from one series to the next, so real photographs of the region are mixed in.
 
-- 40 new random places on three seeds: **mean 5.25, lowest 2.6**, against **9.86** for ten
-  photographs in the same series. All fifty were told apart. The goal was a gap of one point: it
-  is missed by far.
-- v0.3.0 is preferred to v0.2.0 on 10 views of 12. Those twelve views guided the work, so this is
-  not proof for the rest of the map.
-- Ten wide views: the Massif Central is the first guess for all ten, with 25 to 60 % confidence.
-- The loop: no scene copied, but the same round bush is recognised in several places, and four
-  stretches of 75 to 150 m look empty, although the generator counts a find every 48 m at most.
+- 40 new random places on three seeds, in two series. Eye level, 1.65 m: **mean 6.04, lowest 4.3**.
+  Camera at 35 cm: **mean 4.70, lowest 2.8**. Ten photographs in the same series: **9.87**. All fifty were
+  told apart. The goals were 7.0 and 6.0: both are missed.
+- 20 places drawn before the work began and rendered only once it was over: v0.4.0 is preferred to
+  v0.3.0 on **16 of 20**, by majority of three critics.
+- Litter on slopes of 0 to 45 degrees: from the shape of the leaves, three critics guessed the angle
+  5 times of 18, which is chance.
+- The loop: `onekm loop` counts a visible find every 60, 61 and 45 m at most on seeds 1, 2 and 3. A
+  reviewer who looked at 98 images of seed 1 does not confirm it: they saw nothing for about 100 m near
+  1400 m and for 80 m near 1720 m. The goal, 70 m confirmed by a reviewer, is missed.
 
 All forty, with their scores:
 
@@ -125,9 +127,9 @@ All scores, bad images included, are in [docs/JOURNAL.md](docs/JOURNAL.md).
 
 | Seed | Hash |
 |---|---|
-| 1 | `b2ab227b1bdee8dddf38c3ffd136563e` |
-| 2 | `72fedb47d6d8ec28e3c5143d623a90db` |
-| 3 | `b1bb7ea3bf427e812e7cbd34e0e5618c` |
+| 1 | `4f170d3c768fcdb384e9b2f5853edb64` |
+| 2 | `d7a7405f4667599047fe162591fa7569` |
+| 3 | `a857d47b34ddeed30937dc43b868495d` |
 
 A test also compares a run on two threads with a run on all of them, and a cached world with a
 fresh one. Equality between
@@ -135,11 +137,10 @@ different processors or systems has not been checked.
 
 ## Known limits
 
-Anything against the lens gives the image away: leaves become flat slabs, ferns cut-outs, bark
-smears at the foot of trunks. Litter turns into a painted surface on slopes. Ivy leaves and round
-bushes repeat, foliage is speckled, and some paths swell into humps. Trunks and close leaves were
-worked on three times without reaching the target. Cows and sheep are simpler than the plants
-around them. Not run on Windows.
+Close to the ground the image still gives itself away: leaves are too flat and too much alike, litter
+smears in places, mushrooms, berries and burrs look like toys, and burrs stretch down steep slopes. Bark is
+blurred when a trunk stands against the lens, and only foliage fades there, not wood. Evergreen bushes are
+egg-shaped. Cows and sheep are simpler than the plants around them. Not run on Windows.
 
 More: [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md).
 

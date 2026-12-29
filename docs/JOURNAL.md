@@ -357,7 +357,7 @@ a retaining wall whose courses bend on a tight corner (480 m), cows far simpler 
 and two stretches of about 200 m with only walls, steps and logs to look at. The counter in
 `stats` sees a find every 35 m because it also counts those small things.
 
-### Final series, code of commit f5812aa
+### Final series, code of commit 7bb4d36
 
 Nothing in the generator or the shaders changed after these renders. Every reviewer saw only
 the images, without file names that say what they show.
@@ -504,7 +504,7 @@ new versions are kept because the whole image wins on ten views. Two views alway
   near houses, and dead trunks no longer stand in meadows or over roofs.
 - A millstone stood on its edge with nothing to hold it: it lies flat.
 
-## Final validation, code of commit c6c4a13
+## Final validation, code of commit 2e46d4a
 
 Nothing in the generator or the shaders changed after these renders. Reviewers saw images under
 neutral names and nothing else.
@@ -633,12 +633,13 @@ Causeless humps came from ridged noise and from rock outcrops ("tors") anywhere.
 its long waves, tors only stand on steep rock, and three passes of soil creep over 3 m wear down
 what is not rock. Woods only, medians, before and after:
 
-| | Seed 1 | Seed 2 |
-|---|---|---|
-| Slope over 2 m, degrees | 28.0 → 27.4 | 17.3 → 16.7 |
-| Slope over 20 m, degrees | 26.9 → 26.9 | 16.8 → 16.5 |
-| Bump over 8 m, cm (median) | 13.1 → 6.5 | 7.4 → 3.9 |
-| Bump over 8 m, cm (90 %) | 37.5 → 17.9 | 25.7 → 12.2 |
+| | Seed 1 | Seed 2 | Seed 3 |
+|---|---|---|---|
+| Slope over 2 m, degrees | 28.0 → 27.3 | 17.3 → 16.7 | 13.7 → 13.5 |
+| Slope over 2 m, degrees (90 %) | 38.8 → 37.8 | 30.8 → 29.7 | 28.8 → 27.7 |
+| Slope over 20 m, degrees | 26.9 → 26.8 | 16.8 → 16.5 | 13.2 → 13.3 |
+| Bump over 8 m, cm (median) | 13.1 → 6.5 | 7.4 → 3.9 | 6.0 → 3.6 |
+| Bump over 8 m, cm (90 %) | 37.5 → 17.7 | 25.7 → 12.1 | 24.7 → 13.4 |
 
 **Litter slides.** Leaves hold up to 31 degrees and none stay beyond 42. What leaves a cell goes to
 its lowest neighbour, from the top of the hill down, and settles where the slope eases or against
@@ -697,6 +698,19 @@ veins drawn too hard, bark too contrasted and moss like noise. Second approach: 
 goes at its own distance instead of the whole branch turning to glass, veins are thinner and differ from leaf to leaf, crests of bark lost their
 chalk, and single shoots of moss are only drawn within reach of the hand.
 
+A scoring of the same twenty places followed (one critic, ten photographs mixed in): `eye` 5.62,
+`ground` 4.76, photographs 9.86. Against 5.74 and 4.88 for v0.3.0 this is no progress in absolute
+terms, although the pairs say otherwise; both facts stand. It pointed at what a pair does not show:
+
+| Remark | Cause | Correction |
+|---|---|---|
+| "Huge faceted brown object" (2.8) | The broken end of a log: 20 facets, colour laid on a flat disc | Ends over 5 cm thick get 4 times the segments, 9 rings, planes and fibres; the grain lives in space |
+| "Leaves dissolve into dithered noise" (3.8) | The fade near the lens | Leaf by leaf, as above |
+| "Moss is a flat painted texture" | Its grain vanished beyond arm's reach | Tufts the size of a thumb, each its own green, with dark seams |
+| "Dark brush-like conifer" (4.4) | Juniper too dense and too dark | Fewer and lighter needles |
+| "Litter too clean" | Holes too rare, few twigs | Holes start earlier, almost twice the twigs |
+| "Smooth clay trunk" | Barkless snags had no mark larger than a millimetre | Splits, rain streaks, strips of bark |
+
 ## Step 6: the loop
 
 `onekm loop --step 5` walks the two kilometres and draws, every five metres, the identifiers of what
@@ -713,3 +727,134 @@ stands in the verge. No new kind of object was added.
 **The round bush** seen everywhere was the only sapling the chestnut had in the library, a smooth ball.
 There are five now (three to five for the other species), as ragged as bushes, and eight shapes per
 shrub instead of four, each with its own height, spread, lean and browsed side.
+
+The board of outdoor objects showed one more fault: cairns were towers of slabs with air between them.
+They are heaps now.
+
+## Final validation, code frozen at `0457299`
+
+Nothing in `src/` or `shaders/` changed after this commit, whatever the images showed.
+
+### Hidden places
+
+Drawn at the very start and written to `docs/hidden_places.txt` without being printed or rendered.
+Rendered once, 1120x630, 8 frames, `still`, by the frozen v0.3.0 binary and by this one. Three blind critics,
+each with their own shuffle, majority of three.
+
+| | v0.4.0 preferred | v0.3.0 preferred |
+|---|---|---|
+| Whole image | **16** | 4 |
+| `eye` | 8 | 2 |
+| `ground` | 8 | 2 |
+| Litter | 16 | 4 |
+| Plants | 15 | 5 |
+| Trunks, wood, moss | 15 | 4 |
+
+The goal, 15 of 20, is reached. Votes per place, N for v0.4.0 and o for v0.3.0:
+00 NNN, 01 NNN, 02 oNN, 03 NNN, 04 NNN, 05 NNN, 06 NNN, 07 NNN, **08 ooo**, **09 ooN**, **10 ooo**,
+11 NNN, 12 NNN, 13 NNN, 14 NNN, 15 NNN, **16 ooo**, 17 NNN, 18 NNN, 19 NNN.
+
+What was lost, and why:
+
+- **08**: large blurred leaves cross the foreground. They stand just beyond the distance at which leaves fade.
+- **09**: the ruin of v0.3.0 is no longer there, since the relief moved; a trunk fills a third of the image.
+- **10**: slabs of rock with straight edges on a smooth, blurred rock face.
+- **16**: the camera is within centimetres of wood. The place was drawn in the world of v0.3.0 and a
+  trunk stands there now. The rule that a camera cannot be inside a plant covers foliage, not wood.
+
+This comparison favours v0.3.0 a little: its world is the one the places were drawn in.
+
+### The twelve fixed views
+
+960x540, same cameras, three blind critics: v0.4.0 preferred on **10 of 12**. Lost: `lane` (a fallen trunk
+like a spike, a bare smooth bank) and `terrace` (the stone hut looks pasted on the meadow). These views
+guided the work, so they prove less than the hidden places.
+
+### Litter on slopes
+
+The same square metre in `studio` at 0, 15, 30 and 45 degrees, camera square to the ground. The litter
+square lies in shade; the sunny square of the studio is a meadow and says nothing about leaves.
+
+1. First test, badly built: twelve samples, three per angle, cut at the same three spots for every
+   angle. Three critics found all twelve. They did so by lining up the same spot at four angles, by
+   the plants that thin out on steep ground and by **chestnut burrs, which stretch down the slope**.
+   All three said that no leaf was stretched.
+2. Second test: six samples per critic, all from different spots, leaves only. **5 right of 18**;
+   chance gives 4.5. Seventeen answers of eighteen were marked "pure guess", none "sure". No leaf was called deformed.
+
+The goal holds for leaves. The burrs are a real defect, found after the freeze and left as it is.
+
+### Forty new probes
+
+Three seeds, `--random --series eye|ground --draw 4071`, 1120x630, 8 frames, rendered once, all kept. One
+blind critic scored them with ten photographs mixed in. All fifty were told apart.
+
+| | Mean | Lowest | Under 4.5 | Goal | v0.3.0, 10 other places |
+|---|---|---|---|---|---|
+| `eye`, 20 images | **6.04** | 4.3 | 1 | 7.0, **missed** | 5.74 |
+| `ground`, 20 images | **4.70** | 2.8 | 3 | 6.0, **missed** | 4.88 |
+| Photographs, 10 | 9.87 | 9.7 | 0 | | 9.80 |
+
+The places and the series differ from those of v0.3.0, so the last column is a landmark, not a measured
+gain. `ground` did not improve in absolute terms.
+
+| Seed | `eye` | `ground` |
+|---|---|---|
+| 1 | 6.6 5.9 6.3 6.0 5.7 5.4 5.3 | 4.7 5.2 4.7 4.6 5.2 5.0 4.9 |
+| 2 | 5.9 6.0 6.0 6.4 6.7 6.7 6.4 | 4.5 5.2 5.2 4.8 4.8 5.0 |
+| 3 | 6.5 5.9 4.3 6.3 6.1 6.5 | 3.6 2.8 4.4 4.6 4.8 5.0 5.0 |
+
+The four under 4.5:
+
+- `ground` seed 3 #01, 2.8: arum berries as plain spheres, blades of grass that go through a rock.
+- `ground` seed 3 #00, 3.6: plain red mushroom caps, stretched and banded bark on a log.
+- `eye` seed 3 #02, 4.3: a trunk against the lens, blurred bark.
+- `ground` seed 3 #02, 4.4: straw-like sticks on blurred soil.
+
+What the critic says separates the two groups: photographs have irregular detail at every scale. In the
+renders, leaves are flat, evenly lit cards with one repeated outline; litter still smears or dissolves in places;
+trunks are smooth tubes; mushrooms, burrs and berries look like toys; evergreen bushes are egg-shaped.
+
+`~/onekm-refs/` does not exist, so there is no comparison with captures of AAA games.
+
+### Speed, tests, hashes
+
+`low` at 1920x1080, drawn at 787x442, Intel HD 520: 17.9 fps, 1 % low 10.3, 417 MB. Twelve tests pass.
+Two runs of `onekm hash` agree on seeds 1, 2 and 3; the values are in the README.
+
+### The loop
+
+`onekm loop --step 5` on the frozen code:
+
+| Seed | Finds seen | Never seen | Widest gap between two finds seen | Longest stretch with none in sight |
+|---|---|---|---|---|
+| 1 | 96 | 11 | 60 m | 55 m |
+| 2 | 100 | 8 | 61 m | 50 m |
+| 3 | 101 | 8 | 45 m | 31 m |
+
+**The reviewer does not confirm it.** They received 98 images of seed 1, one every 20 m, 640x360, and were asked what a
+walker would notice, without being told the goal or the positions. Nothing in sight at 1401, 1421, 1440 and 1460 m: 100 m between
+the finds of 1381 and 1481 m, both doubtful to them. Again at 1721, 1741 and 1760 m: 80 m. The goal is
+**missed** on seed 1; seeds 2 and 3 were not reviewed.
+
+Why the two disagree: in those stretches the measure counts a lost cap, an ants' nest, an axe head in a
+stump and milestones. They cover 0.4 to 1 % of the image, enough for the threshold of 0.08 %, but
+they have the colours of the litter around them. Size and line of sight are not enough; contrast should
+count too. Images every 20 m can also miss what shows for a few steps, so the truth lies between the two.
+
+Other remarks: walls almost without a break from 121 to 321 m, white mushrooms on most images from 821 to 960 m, a
+blue barrel three times, two hunting stands alike; a pale disc that seems to float at 242 m; stretched
+texture on steep banks of bare earth at 1, 40, 242 and 281 m; grainy grass in open views.
+
+## Verdict for v0.4.0
+
+| Criterion | Result | |
+|---|---|---|
+| Hidden places, v0.4.0 preferred 15 of 20 | 16 of 20 | reached |
+| `eye` 7.0 or more | 6.04 | missed |
+| `ground` 6.0 or more | 4.70 | missed |
+| No probe under 4.5 | 4 of 40 | missed |
+| Litter at 0, 15, 30 and 45 degrees | angle guessed at chance level | reached for leaves, burrs stretch |
+| 70 m at most without a visible find, confirmed | 61 m measured, about 100 m seen by the reviewer | missed |
+| `low` 15 fps or more, tests | 17.9 fps, 12 of 12 | reached |
+| Gap with AAA captures | no `~/onekm-refs/` | not applicable |

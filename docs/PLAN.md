@@ -20,5 +20,5 @@ system. This file is the place to resume from. What was tried, measured and miss
 - [x] 3. Litter
 - [x] 4. Plants near the eye
 - [x] 5. Feet of trunks, dead wood, moss
-- [ ] 6. The loop, measured by what is seen
-- [ ] 7. Final validation on frozen code, version 0.4.0
+- [ ] 6. The loop, measured by what is seen: done, but the reviewer does not confirm it
+- [x] 7. Final validation on frozen code, version 0.4.0: verdict at the end of `JOURNAL.md`
