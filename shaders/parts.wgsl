@@ -66,7 +66,9 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
             let m = max(h.x, max(h.y, h.z));
             var d = 1.0; var gr = vec3f(0.0);
             var f = 1.1; var amp = 0.34 * p.p0;
-            for (var i = 0u; i < 4u; i++) {
+            // Large blocks need detail down to the hand: a smooth skin reads as clay.
+            let oct = select(4u, 6u, m > 0.35 && g.quality > 0u);
+            for (var i = 0u; i < oct; i++) {
                 let w = noise3d(a * f + s * 3.1, 21u + i);
                 // Creased noise gives planes and edges, not potatoes.
                 let c = abs(w.w); let sg = sign(w.w);
@@ -83,7 +85,7 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
             // Cut by a few planes, like bedding and fractures.
             var face = vec3f(0.0); let cuts = select(4u, 11u, p.p1 > 0.2 && g.quality > 0u);
             for (var i = 0u; i < cuts; i++) {
-                let r = u01x4(hash_u(p.seed + i * 7919u)) * 2.0 - 1.0;
+                let r = u01x4(hash_u(p.seed + i * 7919u)) * 2.0 - 1.0; if (r.w > 0.7) { continue; }
                 let pn = normalize(r.xyz + vec3f(0.001));
                 let lim = 0.60 + 0.28 * abs(r.w) + 0.06 * p.p1;
                 let x = dot(a, pn) * d;
@@ -93,7 +95,7 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
             let tg = gr - a * dot(gr, a);
             // A broken face is flat: its normal is the plane's own, with a little of the relief left.
             let round_ = normalize((a * d + cube * d - tg) / (h / m)); let fl = length(face);
-            *ln = normalize(mix(round_, normalize(face + vec3f(1e-5)) / (h / m) + 0.25 * round_, 0.85 * fl));
+            *ln = normalize(mix(round_, normalize(face + vec3f(1e-5)) / (h / m) + 0.25 * round_, 0.70 * fl));
         }
         case 3u: {
             let t = a.y; let k = u32(p.p0);

@@ -12,6 +12,7 @@ mod cliff;
 mod gfx;
 mod plan;
 mod masonry;
+mod seen;
 mod shapes;
 mod stats;
 mod studio;
@@ -132,6 +133,9 @@ enum Cmd {
         /// Vertical field of view in degrees
         #[arg(long)]
         fov: Option<f32>,
+        /// Also list what each camera sees, object by object
+        #[arg(long)]
+        what: bool,
     },
     /// One element on plain ground, in the sun and in the shade, without the valley
     Studio {
@@ -209,15 +213,15 @@ fn main() -> Result<()> {
     match cli.cmd.unwrap_or(Cmd::Run) {
         Cmd::Run => app::run(v),
         Cmd::Shot { cam, at, out, frames, fov, profile } => {
-            capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile)
+            capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, profile, false)
         }
         Cmd::Still { thing: Some(n), out, frames, .. } => capture::things(&v, &n, &out, frames),
         Cmd::Still { walk: Some(n), out, frames, .. } => capture::walk(&v, &n, &out, frames),
         Cmd::Still { places: Some(f), out, frames, .. } => capture::places(&v, &f, &out, frames),
         Cmd::Still { random: Some(n), draw, series, hide: Some(f), .. } => capture::hide(&v, n, &series, draw, &f),
-        Cmd::Still { cam, at, random: None, out, frames, fov, .. } => {
+        Cmd::Still { cam, at, random: None, out, frames, fov, what, .. } => {
             let v = ViewArgs { quality: v.quality.or(Some("still".into())), ..v };
-            capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, false)
+            capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, false, what)
         }
         Cmd::Still { random: Some(n), draw, from, series, out, frames, .. } => {
             capture::random(&v, n, from, &out, frames, draw, &series)

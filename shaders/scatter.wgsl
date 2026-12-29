@@ -80,13 +80,14 @@ fn species_at(m: Ground, r: f32) -> u32 {
     let roof = textureSampleLevel(t_indoor, s_lin, world_uv(p), 0.0).x;
     if (roof > 0.3) { return; }
 
-    var o: Cover;
-    o.seed = h; o.x = p.x; o.z = p.y;
+    var o: Cover; var o_at = p;
+    o.seed = h;
     var size = 0.0; var bucket = ring.bucket; var kind = 0u;
     let dry = dryness(p, m);
     var tint = vec4f(dry, m.moist, r2.w, m.canopy);
     switch ring.layer {
         case 0u: { // grass
+            if (g.mill_axis.w > 0.0) { return; } // the studio's board stays bare
             // In the shade grass holds on in tufts, not blade by blade.
             var gd = grass_density(p, m); gd *= mix(1.0, 2.6 * smoothstep(0.12, 0.45, noise2(p * 3.7, g.seed ^ 351u) + 0.4 * noise2(p * 0.8, g.seed ^ 352u)), smoothstep(0.30, 0.08, gd));
             if (r2.x > gd) {
@@ -120,11 +121,16 @@ fn species_at(m: Ground, r: f32) -> u32 {
         }
         default: { // undergrowth, see undergrowth.rs
             var q = h ^ 0x3c6ef372u; var found = 999u;
-            for (var i = 0u; i < 8u; i++) {
+            let board = u32(g.mill_axis.w);
+            if (board > 0u) { // studio: one of each on a grid, twelve to a row, every `board` cells
+                let o = c - vec2i(select(150, -150, c.x < 0), 0) + vec2i(6, 4) * i32(board);
+                if (ring.layer != 3u || ring.r_in > 0.0 || any(o < vec2i(0)) || any(o % i32(board) != vec2i(0)) || any(o / i32(board) >= vec2i(12, 9))) { return; }
+                let at = o / i32(board); found = picks[at.x + at.y * 12]; o_at = (vec2f(c) + 0.5) * ring.cell;
+            } else { for (var i = 0u; i < 8u; i++) {
                 q = hash_u(q + i); let id = picks[(ring.layer - 3u) * 512u + (q & 511u)];
                 let e = herbs[id];
                 if (u01(hash_u(q ^ 0x11u)) < welcome(id, e, p, m) * e.rate * 0.125) { found = id; break; }
-            }
+            } }
             if (found == 999u) { return; }
             let e = herbs[found]; let stages = e.bucket >> 16u;
             // Stages come in groups, young ones together.
@@ -134,11 +140,11 @@ fn species_at(m: Ground, r: f32) -> u32 {
             tint = vec4f(dry, m.moist, sat(0.5 + 0.55 * noise2(p * 0.35, g.seed ^ 342u) + 0.5 * (r3.w - 0.5)), m.canopy);
         }
     }
-    size *= k;
+    size *= k; o.x = o_at.x; o.z = o_at.y;
     if (size < 0.0012) { return; }
     if (outside(vec3f(p.x, th + 0.3 * size, p.y) - g.cam, select(0.6, 1.6 * size + 0.3, ring.layer >= 3u))) { return; }
-    let hg = terrain_hg(p);
-    let rel = ground_relief(p, m, max(0.02, d * 0.004));
+    let hg = terrain_hg(o_at);
+    let rel = ground_relief(o_at, m, max(0.02, d * 0.004));
     o.y = hg.x + rel.x - select(0.004, size * 0.18, ring.layer == 2u);
     o.yaw_scale = pack2x16float(vec2f(r3.z * 6.2832, size));
     o.normal = pack2x16float(hg.yz + rel.yz * 0.7);

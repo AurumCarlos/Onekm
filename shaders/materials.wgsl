@@ -148,7 +148,7 @@ fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
     let z = p.y + fold + 0.10 * warp.w;
     let bed = noise2(vec2f(z * 1.15, 3.0), 63u);
     let lam = noise2(vec2f(z * 9.0, 9.0), 64u) * vis(9.0, fp);
-    var c = mix(vec3f(0.250, 0.232, 0.200), vec3f(0.345, 0.312, 0.255), sat(0.5 + 0.9 * bed));
+    var c = mix(vec3f(0.176, 0.166, 0.146), vec3f(0.262, 0.238, 0.196), sat(0.5 + 0.9 * bed));
     c = mix(c, vec3f(0.195, 0.190, 0.180), smoothstep(0.1, 0.6, lam) * 0.55);
     // Facets are flattened along the bedding.
     let q = vec3f(p.x, z * 1.9, p.z);
@@ -173,7 +173,7 @@ fn mat_rock(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
     // Weathering pits, a few millimetres to a centimetre, dark at the bottom.
     let pt = noise3d(TURN * p * 88.0, 172u); let pit = smoothstep(0.34, 0.60, pt.w) * vis(88.0, fp) * smoothstep(-0.2, 0.3, noise3d(p * 3.3, 173u).w); c *= 1.0 - 0.5 * pit;
     c *= 1.0 - 0.46 * crack;
-    let streak = smoothstep(0.1, 0.7, noise2(vec2f(p.x + p.z, p.y * 0.06) * 1.7, 68u)) * (1.0 - sat(n.y));
+    let streak = smoothstep(0.1, 0.6, noise3d(vec3f(p.x, p.y * 0.08, p.z) * 1.9, 68u).w) * (1.0 - sat(n.y));
     c = mix(c, c * vec3f(0.42, 0.40, 0.38), streak * (0.35 + 0.5 * moist));
     // Crystals catch the light up close.
     let gv = vis(700.0, fp); if (gv > 0.0) { let k = noise3d(p * 760.0, 70u).w; c *= 1.0 + gv * 0.35 * k; }
@@ -192,8 +192,8 @@ fn mat_cliff(p: vec3f, n: vec3f, fp: f32, moist: f32) -> Surf {
     c *= (1.0 + 4.0 * rel.w) * (1.0 + 14.0 * kar.w) * (1.0 + 0.30 * gt.tone) * (1.0 - 0.45 * pit) * (1.0 - 0.22 * smoothstep(0.1, 0.6, lam));
     // Grey skin of lichens on what the rain reaches.
     c = mix(c, vec3f(0.128, 0.117, 0.096) * (1.0 + 0.4 * gt.tone), 0.80 * smoothstep(-0.30, 0.35, a.w * 0.8 + noise3d(p * 0.8, 220u).w + 0.18 * n.y));
-    let t = dot(p.xz, vec2f(0.77, 0.64)) + 0.25 * a.w; // one direction for all: facets would cut the trails
-    let run = noise2(vec2f(t * 2.3, p.y * 0.11), 221u) + 0.55 * noise2(vec2f(t * 8.0, p.y * 0.35), 222u) * vis(8.0, fp);
+    // Trails live in space, long and thin along y: they cross joints and facets whichever way these face.
+    let run = noise3d(vec3f(p.x * 2.1 + 0.25 * a.w, p.y * 0.16, p.z * 2.1), 221u).w + 0.55 * noise3d(vec3f(p.x * 7.3, p.y * 0.42, p.z * 7.3), 222u).w * vis(7.3, fp);
     c = mix(c, vec3f(0.034, 0.031, 0.027), 0.86 * smoothstep(0.02, 0.42, run + 0.20 * (moist - 0.4)) * steep); c = mix(c, vec3f(0.33, 0.295, 0.23), 0.35 * smoothstep(0.30, 0.65, -run) * steep);
     // Joints, near vertical.
     var crack = 0.0;

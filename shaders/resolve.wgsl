@@ -233,7 +233,7 @@ fn plant_surface(k: u32, r: vec4f, tint: vec4f, aux: vec4f, ng: vec3f, wp: vec3f
         case 4u: { return cap_surface(k, r, aux, ng, wp, c2, c3, fp); }
         case 5u: { let l = abs(fract(aux.x * 46.0) - 0.5) * 2.0; let v = vis(46.0 / 0.12, fp); c = mix(c3, c2, 0.15) * mix(0.72, 0.35 + 0.65 * smoothstep(0.1, 0.7, l), v); ro = 0.75; tr = 0.15; occ = 0.35 + 0.4 * aux.y; }
         case 6u: { let f = noise2(vec2f(aux.x * 34.0, aux.y * 7.0) + r.xy * 9.0, 171u) * vis(700.0, fp); c = mix(c3, c2 * 0.8 + c3 * 0.2, 0.25 * smoothstep(0.5, 0.0, aux.y)) * (0.86 + 0.22 * f + 0.2 * r.x); ro = 0.75; tr = 0.08; }
-        case 7u: { let f = crease3(TURN * wp, 260.0, 0.0018, 4u, fp, 73u); let h = fbm3(wp, 42.0, 0.005, 4u, fp, 74u); n = bump(ng, h.xyz * 1.2 + f.xyz * TURN * 1.4); c = fresh * (0.55 + 0.75 * aux.y) * vary * (0.85 + 0.4 * noise2(wp.xz * 60.0, 172u)) * clamp(0.72 + 60.0 * h.w + 280.0 * f.w, 0.25, 1.7); c = mix(c, old, 0.35 * smoothstep(0.3, 0.8, tint.x)); ro = 0.85; tr = 0.35; occ = 0.35 + 0.65 * aux.y; }
+        case 7u: { let f = crease3(TURN * wp, 260.0, 0.0018, 4u, fp, 73u); let h = fbm3(wp, 42.0, 0.005, 4u, fp, 74u); n = bump(ng, h.xyz * 1.2 + f.xyz * TURN * 1.4); c = fresh * (0.55 + 0.75 * aux.y) * vary * (0.85 + 0.4 * noise2(wp.xz * 60.0, 172u)) * clamp(0.72 + 60.0 * h.w + 280.0 * f.w, 0.25, 1.7); c = mix(c, old, 0.35 * smoothstep(0.3, 0.8, tint.x)); ro = 0.85; tr = 0.35; occ = 0.55 + 0.45 * aux.y; }
         case 8u: { c = c3 * (0.8 + 0.35 * noise2(wp.xz * 220.0, 173u)); ro = 0.92; }
         case 9u: { c = mix(c3, old, 0.35) * (0.7 + 0.6 * r.y); ro = 0.8; tr = 0.2; }
         case 10u: { // polished shell, with the pale scar at its foot
@@ -314,7 +314,9 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     }
 
     // Gravel, sorted by where it comes from.
-    let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), 0.9 * m.scree), max(on_path * (0.12 + 0.95 * m.stony - 0.35 * m.mud), smoothstep(1.6, -0.5, m.water)));
+    // At the foot of a limestone face the slope is what fell from it, not a smooth skin of rock.
+    let fell = smoothstep(0.62, 0.78, ng.y) * smoothstep(0.4, 0.6, m.lime);
+    let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), max(0.9 * m.scree, fell * smoothstep(0.1, 0.5, m.rock))), max(on_path * (0.12 + 0.95 * m.stony - 0.35 * m.mud), smoothstep(1.6, -0.5, m.water)));
     let paved = select(0.0, on_path, m.use_ == 7u);
     if (paved > 0.02) {
         let k = pack_stones(p, 0.17, fp, 33u);
@@ -330,7 +332,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
             let k = pack_stones(p + f32(i) * 3.7, sz, fp, 41u + i * 5u);
             let cover_ = smoothstep(0.25, 0.75, gravel + 0.5 * noise2(p * 1.3 + f32(i) * 9.0, 43u + i) - 0.12 * f32(2u - i));
             let hue = u01x4(hash_u(k.id + 1u));
-            let sc = mix(mix(mix(vec3f(0.150, 0.145, 0.138), vec3f(0.235, 0.215, 0.185), hue.x), vec3f(0.290, 0.247, 0.178) * (0.8 + 0.4 * hue.x), smoothstep(0.3, 0.7, m.lime)), vec3f(0.165, 0.128, 0.098), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
+            let sc = mix(mix(mix(vec3f(0.150, 0.145, 0.138), vec3f(0.235, 0.215, 0.185), hue.x), vec3f(0.225, 0.193, 0.142) * (0.7 + 0.6 * hue.x), smoothstep(0.3, 0.7, m.lime)), vec3f(0.165, 0.128, 0.098), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
             let on = cover_ * (1.0 - k.gap);
             s.alb = mix(s.alb, sc, on * 0.95); s.occ = mix(s.occ, 1.0 - 0.55 * k.gap, cover_ * 0.7);
             s.rough = mix(s.rough, 0.75, on);
@@ -340,7 +342,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     s.n = bump(nn, gr * mix(0.62, 1.0, max(gravel, tilled)));
     if (m.rock > 0.02) {
         var rk: Surf; let rn = normalize(mix(nn, ng, 0.3)); if (m.lime > 0.5) { rk = mat_cliff(wp, rn, fp, m.moist); } else { rk = mat_rock(wp, rn, fp, m.moist); }
-        let k = smoothstep(0.25, 0.55, m.rock + 6.0 * rl.x * 0.2 + 0.25 * noise2(p * 2.7, 45u));
+        let k = smoothstep(0.25, 0.55, m.rock + 6.0 * rl.x * 0.2 + 0.25 * noise2(p * 2.7, 45u)) * (1.0 - 0.8 * fell);
         s.alb = mix(s.alb, rk.alb, k); s.n = normalize(mix(s.n, rk.n, k)); s.rough = mix(s.rough, rk.rough, k); s.occ = mix(s.occ, rk.occ, k);
     }
     // Damp earth is darker and a little shiny; puddles sit in the ruts.
@@ -407,7 +409,7 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
     var s: Surf;
     switch mat {
         case 0u: { let own = mix(vec3f(0.285, 0.228, 0.158), vec3f(0.170, 0.150, 0.126), tint) * mix(vec3f(1.0), vec3f(1.15, 0.92, 0.72), 0.6 * smoothstep(0.55, 1.0, r.w)); s = mat_stone(lp, ng, p.seed, mix(mix(vec3f(0.36, 0.33, 0.275), vec3f(0.27, 0.25, 0.225), tint), own, expo), fp); overgrow(&s, wp, ng, moist, expo, fp); }
-        case 1u: { s = mat_rock(wp + r.xyz * 3.0, ng, fp, moist); s.alb *= vec3f(0.74, 0.73, 0.70); overgrow(&s, wp, ng, moist + 0.12, 1.0, fp); }
+        case 1u: { s = mat_rock(wp + r.xyz * 3.0, ng, fp, moist); s.alb *= vec3f(0.86, 0.85, 0.80); overgrow(&s, wp, ng, moist + 0.24, 1.0, fp); }
         case 2u: { // mortar and render, patched and stained
             let a = fbm3(wp, 1.1, 0.5, 5u, fp, 101u); let b = fbm3(wp, 45.0, 0.0022, 5u, fp, 102u);
             let k = smoothstep(0.1, 0.35, a.w);
@@ -434,8 +436,10 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
         }
         case 6u: { // terracotta, fired unevenly
             let a = fbm3(lp + r.xyz * 11.0, 7.0, 0.5, 4u, fp, 107u); let b = fbm3(lp + r.xyz * 5.0, 70.0, 0.0016, 5u, fp, 108u);
-            var c = mix(vec3f(0.40, 0.125, 0.050), vec3f(0.50, 0.225, 0.105), r.x) * (0.70 + 0.5 * r.y);
-            c = mix(c, vec3f(0.19, 0.095, 0.065), smoothstep(0.72, 0.95, r.z) * 0.8) * (1.0 + 0.35 * a.w + 50.0 * b.w);
+            var c = mix(vec3f(0.215, 0.108, 0.066), vec3f(0.285, 0.172, 0.112), r.x) * (0.70 + 0.5 * r.y);
+            c = mix(c, vec3f(0.120, 0.082, 0.064), smoothstep(0.60, 0.92, r.z) * 0.8) * (1.0 + 0.35 * a.w + 50.0 * b.w);
+            // A century of soot, algae and crusts, in patches that run over many tiles.
+            let old = fbm3(wp, 1.3, 0.5, 6u, fp, 110u).w; c = mix(c, vec3f(0.098, 0.090, 0.074), expo * 0.85 * smoothstep(-0.22, 0.30, old + 0.25 * (r.w - 0.5)));
             let gt = grit(lp + r.xyz, fp, 106u); c *= 1.0 + 0.4 * gt.tone + 0.25 * gt.inc;
             s = Surf(c, 0.88, bump(ng, b.xyz + gt.gr * 0.7), 0.0, vec3f(0.0), 0.0, 1.0, 0.035); overgrow(&s, wp, ng, moist + 0.06, 1.0, fp);
         }
@@ -610,6 +614,8 @@ struct Out { @location(0) hdr: vec4f }
             let sp = (low >> 20u) & 0xffu; let r = u01x4(hash_u(low & 0xfffffu));
             if (tissue == 0u) {
                 s = bark_surface(sp, r, aux, ng, fp);
+                // The year's twig of a conifer is as green as its needles.
+                if (W_LOOK[sp].w > 0.5) { s.alb = mix(W_GREEN[sp] * 1.15, s.alb, smoothstep(0.0013, 0.0034, aux.z)); }
                 if ((low & 0x80000u) != 0u && g.quality > 0u) { peeled(&s, r, aux, ng, fp); }
                 // Within arm's reach bark is all crumbs, cracks and dust.
                 if (g.quality > 1u && fp < 0.0025) {

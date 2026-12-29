@@ -4,7 +4,7 @@ use crate::terrain::{self, HALF, N, Terrain};
 use crate::trees::{self, Form, Library, Spec};
 use crate::util::*;
 use crate::{build, flora, plan};
-use glam::{Quat, Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
 use rayon::prelude::*;
 use std::f32::consts::TAU;
 
@@ -28,6 +28,9 @@ pub mod mat {
     pub const SIGNAL: u32 = 24; pub const RUST: u32 = 25; pub const METAL: u32 = 26; pub const CHARCOAL: u32 = 27;
     pub const OLD_PAINT: u32 = 28; pub const BOTTLE: u32 = 29; pub const CHESTNUT: u32 = 30; pub const SAND: u32 = 31;
     pub const MUD: u32 = 32; pub const BONE: u32 = 33; pub const CLIFF: u32 = 34;
+    pub const NAMES: [&str; 35] = ["stone", "rock", "render", "old wood", "wood", "bark", "terracotta", "slate", "iron", "glass",
+        "cloth", "straw", "ceramic", "copper", "fire", "lamp", "leather", "book", "food", "paint", "earth", "water", "schist",
+        "limestone", "signal", "rust", "metal", "charcoal", "old paint", "bottle", "chestnut", "sand", "mud", "bone", "cliff"];
 }
 /// Codes shared with the shaders, crops of other seasons included.
 #[rustfmt::skip]
@@ -360,7 +363,14 @@ impl World {
         bar_lost_ways(&terrain, &plan.paths, &mut trees);
         clear_logs(&mut trees);
         // Nobody leaves a dead trunk standing over a roof or alone in a meadow: it went to the stove.
+        // At the edge of a wood or in a clearing it is the first thing cut, and the first to be blown down.
+        let alone = lonely_dead(&trees);
+        let mut k = 0;
         trees.retain(|o| {
+            k += 1;
+            if alone[k - 1] {
+                return false;
+            }
             let p = Vec2::new(o.pos.x, o.pos.z);
             let kept = maps.parcel[terrain.h.index(p)][0] != land::WILD || plan.lots.iter().any(|l| l.centre.distance(p) < l.half.length() + 45.0);
             o.form != Form::Snag || !kept
@@ -691,6 +701,40 @@ pub fn shade(trees: &[Tree], maps: &mut Maps) {
 }
 
 /// Boulders: talus under cliffs sorted by size, river blocks, and a few erratics.
+/// Dead trees, standing or down, that have fewer than four grown living ones within 11 m.
+pub fn lonely_dead(trees: &[Tree]) -> Vec<bool> {
+    let cell = |p: Vec3| ((p.x / 11.0).floor() as i32, (p.z / 11.0).floor() as i32);
+    let mut near = std::collections::HashMap::<(i32, i32), Vec<Vec2>>::new();
+    for t in trees.iter().filter(|t| t.alive() && t.height > 6.0) {
+        near.entry(cell(t.pos)).or_default().push(t.pos.xz());
+    }
+    trees
+        .par_iter()
+        .map(|t| {
+            if t.alive() || t.form == Form::Stump {
+                return false;
+            }
+            let (x, y) = cell(t.pos);
+            let around = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (x + i, y + j))).filter_map(|c| near.get(&c));
+            around.flatten().filter(|p| p.distance(t.pos.xz()) < 11.0).count() < 4
+        })
+        .collect()
+}
+
+/// A loose block lying where it broke or was dropped. Schist splits into angular slabs, limestone
+/// and gneiss into blocks; the larger it is, the deeper it has sunk.
+pub fn boulder(m: u32, at: Vec3, rot: Quat, size: f32, r: [f32; 3], seed: u32) -> Part {
+    let half = Vec3::new(1.0, 0.50 + 0.30 * r[0], 0.65 + 0.35 * r[1]) * size;
+    let half = match m {
+        mat::SCHIST => half * Vec3::new(1.15, 0.45, 1.0),
+        mat::LIMESTONE => half * Vec3::new(1.0, 0.85, 1.0),
+        _ => half,
+    };
+    let sunk = half.y * (0.30 - 0.45 * r[1] * smooth(0.2, 0.6, size));
+    let square = if m == mat::ROCK { 0.35 } else { 0.70 };
+    Part::new(shape::ROCK, m, at + Vec3::Y * sunk, rot, half, seed).tint(r[0]).p(0.8 + 0.5 * r[2], square)
+}
+
 pub fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
     let s = mix64(seed ^ 0x80cc) as u32;
     let cell = 0.9;
@@ -715,12 +759,22 @@ pub fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
                 (0.42 * scree * (0.3 + clump), 0.10 + 0.55 * small * small + 0.14 * small, 1.0)
             } else if rock > 0.25 {
                 if t.lime.d[i] > 0.5 {
-                    return None; // `cliff` lays those beds one by one
+                    // `cliff` lays those beds one by one; between and below them lies what broke off.
+                    if r[2] > 0.62 * (0.4 + clump) || t.h.slope(p) > 1.1 {
+                        return None;
+                    }
+                    let half = Vec3::new(1.0, 0.45 + 0.3 * r2[1], 0.6 + 0.35 * r2[2]) * (0.06 + 0.12 * small + 0.34 * small * small);
+                    let rot = ground_quat(t, p, r2[3] * TAU) * Quat::from_rotation_x((r[3] - 0.5) * 0.8);
+                    let c = Vec3::new(p.x, t.height(p) + half.y * 0.35, p.y);
+                    let mut q = Part::new(shape::BOX, mat::CLIFF, c, rot, half, h).tint(r2[1]).p(0.012, 0.12 * half.x);
+                    q.shape_mat |= RUBBLE;
+                    return Some(q);
                 }
-                // Bedrock blocks: they follow the bedding and stay embedded in the slope.
+                // Bedrock blocks: they follow the bedding and stay embedded in the slope. Broken along
+                // joints, they are as deep as they are long, and only their edge comes out.
                 let half = Vec3::new(
-                    0.55 + 1.5 * small,
-                    0.30 + 0.55 * r2[1] * r2[1],
+                    0.50 + 0.75 * small,
+                    0.16 + 0.42 * r2[1] * r2[1],
                     0.5 + 1.1 * r2[2] * small + 0.25 * r2[2],
                 );
                 if r[2] > 0.80 * smooth(0.25, 0.7, rock) {
@@ -731,8 +785,9 @@ pub fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
                 let bed = Quat::from_rotation_arc(Vec3::Y, Vec3::new(-0.10, 1.0, -0.06).normalize());
                 let yaw = (-out_.z).atan2(out_.x) + (r2[3] - 0.5) * 0.7;
                 let rot = bed * Quat::from_rotation_y(yaw) * Quat::from_rotation_z((r[3] - 0.5) * 0.16);
-                let c = Vec3::new(p.x, t.height(p) - half.y * 0.25, p.y) - out_ * half.x * (0.35 + 0.3 * r2[1]);
-                return Some(Part::new(shape::ROCK, mat::ROCK, c, rot, half, h).tint(r2[1]).p(0.55, 0.9));
+                let c = Vec3::new(p.x, t.height(p) - half.y * 0.25, p.y) - out_ * half.x * (0.62 + 0.3 * r2[1]);
+                let m = if t.gneiss.d[i] > 0.5 { mat::ROCK } else { mat::SCHIST };
+                return Some(Part::new(shape::ROCK, m, c, rot, half, h).tint(r2[1]).p(0.8 + 0.4 * r2[3], 0.85));
             } else if trunk && wd < 2.5 && wd > -5.0 {
                 (0.16 * (0.2 + clump * clump), 0.10 + 0.52 * small * small, 0.55)
             } else if al > 0.4 {
@@ -752,18 +807,18 @@ pub fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
             let half = Vec3::new(1.0, 0.55 + 0.35 * r2[1], 0.65 + 0.35 * r2[2]) * size;
             let rot = ground_quat(t, p, r2[3] * TAU) * Quat::from_rotation_x((r[3] - 0.5) * 0.7);
             let y = t.height(p) + half.y * (0.25 - 0.45 * r2[2] * smooth(0.2, 0.6, size));
-            // Schist splits into angular slabs, limestone into blocks; water rounds both.
-            let worn = trunk && wd < 2.5 || al > 0.4;
-            let (m, half, relief, square) = if worn {
-                (mat::ROCK, half, round, 0.0)
-            } else if t.lime.d[i] > 0.5 {
-                (mat::LIMESTONE, half * Vec3::new(1.0, 0.85, 1.0), 0.75, 0.45)
+            if trunk && wd < 2.5 || al > 0.4 {
+                // Water rounds them all.
+                return Some(Part::new(shape::ROCK, mat::ROCK, Vec3::new(p.x, y, p.y), rot, half, h).tint(r2[1]).p(round, 0.0));
+            }
+            let m = if t.lime.d[i] > 0.5 {
+                mat::LIMESTONE
             } else if t.gneiss.d[i] > 0.5 {
-                (mat::ROCK, half, round, 0.25)
+                mat::ROCK
             } else {
-                (mat::SCHIST, half * Vec3::new(1.15, 0.42, 1.0), 0.55, 0.85)
+                mat::SCHIST
             };
-            Some(Part::new(shape::ROCK, m, Vec3::new(p.x, y, p.y), rot, half, h).tint(r2[1]).p(relief, square))
+            Some(boulder(m, Vec3::new(p.x, t.height(p), p.y), rot, size, [r2[1], r2[2], r2[3]], h))
         })
         .collect();
     out.extend(found);

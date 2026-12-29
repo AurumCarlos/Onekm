@@ -142,6 +142,7 @@ pub fn shot(
     frames: u32,
     fov: Option<f32>,
     profile: bool,
+    what: bool,
 ) -> Result<()> {
     let mut s = Studio::new(v, "high")?;
     let mut list = vec![];
@@ -195,6 +196,9 @@ pub fn shot(
         }
         let t = Instant::now();
         s.still(&c, frames, &path)?;
+        if what {
+            crate::seen::Seen::read(&s.r).print(&s.world, &c, 24);
+        }
         log(&format!("{:.0} ms per frame", t.elapsed().as_secs_f32() * 1000.0 / frames as f32));
         if profile {
             for p in s.r.pass_times() {
@@ -466,6 +470,9 @@ pub fn studio(v: &ViewArgs, what: &str, only: &str, out: &Path, frames: u32) -> 
         let gpu = Gpu::new(Gpu::instance(None), None)?;
         let mut s = Studio::with(v, "still", parse_size(&v.size)?, gpu, world, lib)?;
         s.r.clay = one == "clay";
+        if one == "plants" {
+            plants(&mut s, only, out, frames)?;
+        }
         for (name, cam) in cams.iter().filter(|c| c.0.contains(only)) {
             s.still(cam, frames, &out.join(format!("{name}.png")))?;
             let truth = out.join(format!("{name}_traced.png"));
@@ -475,6 +482,39 @@ pub fn studio(v: &ViewArgs, what: &str, only: &str, out: &Path, frames: u32) -> 
                 let px = crate::trace::trace(&s.world.parts, ground, cam, v.hour, size, 160);
                 crate::trace::develop(&px, size).save(&truth)?;
                 println!("{}", truth.display());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every low plant, fungus and scrap of the table, twelve to an image, in the sun and in the shade.
+fn plants(s: &mut Studio, only: &str, out: &Path, frames: u32) -> Result<()> {
+    use crate::undergrowth::HERBS;
+    // Tall ones 1.2 m apart, the others 40 cm.
+    for (group, apart) in [("tall", 3u32), ("small", 1)] {
+        let list: Vec<u32> = (0..HERBS.len() as u32).filter(|&k| (HERBS[k as usize].layer == 0) == (apart == 3)).collect();
+        s.r.lay_out(&list, apart);
+        let step = 0.4 * apart as f32;
+        for (light, at) in [("sun", crate::studio::SUN), ("shade", crate::studio::SHADE)] {
+            for page in 0..list.len().div_ceil(36) * 3 {
+                // A page is four by three: three pages to a band of three rows.
+                let (bx, bz) = (page % 3, page / 3);
+                let name = format!("plants_{light}_{group}_{page}");
+                if !name.contains(only) {
+                    continue;
+                }
+                let c = at + Vec2::new(bx as f32 * 4.0 - 6.0 + 1.5, bz as f32 * 3.0 - 4.0 + 1.0) * step + 0.2;
+                let g = s.world.ground(c);
+                let look = Vec3::new(c.x, g + 0.12 * step, c.y);
+                let cam = Camera::look(look + Vec3::new(0.0, 2.3, 2.5) * step, look, 0.86);
+                s.still(&cam, frames, &out.join(format!("{name}.png")))?;
+                if light == "sun" {
+                    for row in 0..3 {
+                        let names: Vec<&str> = (0..4).filter_map(|x| list.get((bz * 3 + row) * 12 + bx * 4 + x)).map(|k| HERBS[*k as usize].name).collect();
+                        println!("  {}", names.join(" | "));
+                    }
+                }
             }
         }
     }

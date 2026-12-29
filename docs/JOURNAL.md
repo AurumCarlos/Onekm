@@ -570,3 +570,35 @@ not measured. **Tests:** 11 passed, 0 failed, among them the same hash with and 
 
 **In short:** met are the forty scored probes, the A/B, the region, and speed with tests. Not met
 are the gap to the photographs with its floor of 5.5, and the loop.
+
+# v0.4.0: the first five metres
+
+## Step 0: what a walker sees
+
+**Two series, never mixed.** `eye` stands at 1.65 m and looks near the horizontal; `ground` stands
+at 35 cm. `still --random <n> --series eye|ground` draws them.
+
+**A camera cannot stand inside a plant.** In the game as in the probes, leaves, blades, low plants
+and twigs thinner than 3 cm fade out between 40 and 22 cm from the lens (`shaders/lens.wgsl`).
+Litter, trunks and stones do not: one can walk around those.
+
+**Hidden places.** Twenty positions, ten of each series over seeds 1, 2 and 3, are in
+`docs/hidden_places.txt`. They were written by `still --hide` without being rendered or printed, and
+the number of the draw was not kept. SHA-256 of the file:
+`c05fe4b26196a059ca9052db0de6581996031bb647618dcdaa62b0c6493159c8`. They are opened once, at the
+final validation.
+
+**Reference.** Twenty other v0.3.0 probes (1120x630, 8 frames) shuffled with ten photographs, one
+blind critic:
+
+| Set | Scores | Mean |
+|---|---|---|
+| Photographs | 9.7 9.8 9.9 9.9 9.8 9.8 9.9 9.7 9.7 9.8 | 9.80 |
+| v0.3.0 `eye` | 5.0 6.3 5.8 5.3 6.6 5.2 6.0 6.4 5.5 5.3 | 5.74 |
+| v0.3.0 `ground` | 4.2 4.7 4.8 5.4 4.8 5.0 6.1 5.6 3.8 4.4 | 4.88 |
+
+All thirty were told apart. Named most often: litter smeared, oversized near the lens and a blotchy
+carpet farther off; leaves uniform, matte and hard-edged; sticks and logs like smooth tubes; trunks
+badly seated in the ground.
+
+`~/onekm-refs/` does not exist on this machine, so no comparison with captures of other games was made.

@@ -1180,7 +1180,8 @@ fn house(k: &mut Kit, l: &Lot, plan: &Plan, maps: &mut Maps) {
         paint: k.rng.f(),
         shutters: !barn,
     };
-    let slate = if k.rng.chance(0.12) { !plan.slate } else { plan.slate };
+    // Lauze everywhere on the houses; a barn may have got second-hand tiles after a fire.
+    let slate = plan.slate && !(k.rng.chance(0.12) && barn);
     let pitch = if slate { k.rng.range(0.70, 0.86) } else { k.rng.range(0.40, 0.50) };
     let sh = 2.45;
     let wall = sh * l.storeys as f32 + if barn { 1.2 } else { 0.55 };

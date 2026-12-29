@@ -13,11 +13,11 @@ use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// The two stands: open ground, and the middle of a grove.
-const SUN: Vec2 = Vec2::new(-60.0, 0.0);
-const SHADE: Vec2 = Vec2::new(60.0, 0.0);
+pub const SUN: Vec2 = Vec2::new(-60.0, 0.0);
+pub const SHADE: Vec2 = Vec2::new(60.0, 0.0);
 
 pub const HELP: &str = "wall_schist, wall_lime, cliff, stream, pond, floor, tree:<species>[:<form>], trunk:<species>, \
-branch:<species>, moss, clay (with its path traced twin), row (forest edge from afar). Species and forms by the start of their name, e.g. tree:oak:open";
+branch:<species>, moss, plants (one of each, on a grid), stones, clay (with its path traced twin), row (forest edge from afar). Species and forms by the start of their name, e.g. tree:oak:open";
 
 fn species(name: &str) -> Result<usize> {
     let n = name.to_lowercase();
@@ -124,6 +124,7 @@ pub fn scene(seed: u64, what: &str, lib: &Library) -> Result<(World, Vec<(String
                     }
                 }
             }
+            "stones" => view(name, p, Vec3::new(2.4, 2.1, 5.2), Vec3::new(0.4, 0.0, 0.0), 0.85),
             "moss" => {
                 let o = plant(&mut trees, &mut rng, flora::OAK, Form::Veteran, p);
                 let r = o.bole;
@@ -141,6 +142,7 @@ pub fn scene(seed: u64, what: &str, lib: &Library) -> Result<(World, Vec<(String
                 }
             }
             "row" => {}
+            "plants" => clear = 7.0,
             _ => bail!("unknown element `{what}`: {HELP}"),
         }
     }
@@ -166,6 +168,19 @@ pub fn scene(seed: u64, what: &str, lib: &Library) -> Result<(World, Vec<(String
                 || (p - SHADE).normalize().dot(Vec2::new(0.68, 0.73)) > 0.90 && r < 1.7 * clear + 3.0;
             if !near && trees.iter().all(|q| Vec2::new(q.pos.x, q.pos.z).distance(p) > 2.6) {
                 plant(&mut trees, &mut rng, mix[k % 5], Form::Forest, p);
+            }
+        }
+    }
+    if kind == "stones" {
+        // Every kind of loose stone and outcrop, small to large, left to right.
+        for (z, m) in [mat::ROCK, mat::SCHIST, mat::LIMESTONE, mat::CLIFF].into_iter().enumerate() {
+            for (x, size) in [0.08f32, 0.16, 0.30, 0.50, 0.75].into_iter().enumerate() {
+                for (k, o) in [SUN, SHADE].into_iter().enumerate() {
+                    let p = o + Vec2::new(-2.2 + 0.25 * (x * x) as f32 + 0.45 * x as f32, 1.6 * z as f32 - 2.4);
+                    let i = t.h.index(p);
+                    maps.canopy.d[i] = maps.canopy.d[i].max(k as f32 * 0.7);
+                    parts.push(crate::world::boulder(m, at(p, 0.0), Quat::from_rotation_y(rng.f() * TAU), size, [rng.f(), rng.f(), rng.f()], rng.u32()));
+                }
             }
         }
     }

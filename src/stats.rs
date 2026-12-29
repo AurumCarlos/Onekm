@@ -6,6 +6,7 @@ use crate::trees::Form;
 use crate::undergrowth::{Class, HERBS};
 use crate::ways::Way;
 use crate::world::World;
+use glam::Vec2;
 
 /// Things of the outside made by the older builders rather than by the catalogue.
 const OLDER: [&str; 24] = [
@@ -49,6 +50,40 @@ pub fn loop_gaps(w: &World) -> Vec<f32> {
     gaps
 }
 
+/// How steep the woods are over 2 m, what a foot feels, and over 20 m, the hillside itself; and how
+/// far the ground stands from the mean of the ring 4 m around it, which is what reads as a bump.
+/// Rock, banks and path sides are left out: their shape has a cause.
+pub fn slopes(w: &World) {
+    let t = &w.terrain;
+    let wood: Vec<Vec2> = (0..t.h.d.len())
+        .step_by(7)
+        .filter(|&i| w.maps.canopy.d[i] > 0.35 && w.maps.path.d[i] > 4.0 && t.water_dist.d[i] > 6.0 && t.rock.d[i] < 0.2)
+        .map(|i| t.h.pos(i))
+        .filter(|p| p.abs().max_element() < crate::terrain::HALF - 12.0)
+        .collect();
+    let steep = |e: f32| -> Vec<f32> {
+        wood.iter()
+            .map(|p| {
+                let d = |a: Vec2| t.height(*p + a * e) - t.height(*p - a * e);
+                (Vec2::new(d(Vec2::X), d(Vec2::Y)).length() / (2.0 * e)).atan().to_degrees()
+            })
+            .collect()
+    };
+    let bump: Vec<f32> = wood
+        .iter()
+        .map(|p| {
+            let ring = (0..12).map(|k| t.height(*p + Vec2::from_angle(k as f32 * 0.5236) * 4.0)).sum::<f32>() / 12.0;
+            100.0 * (t.height(*p) - ring).abs()
+        })
+        .collect();
+    println!("Ground of the woods, {} points        median    75 %    90 %    99 %", wood.len());
+    for (name, mut v) in [("slope over 2 m, degrees", steep(1.0)), ("slope over 20 m, degrees", steep(10.0)), ("bump over 8 m, cm", bump)] {
+        v.sort_by(f32::total_cmp);
+        let q = |x: f32| v[((v.len() - 1) as f32 * x) as usize];
+        println!("  {name:<32} {:>7.1} {:>7.1} {:>7.1} {:>7.1}", q(0.5), q(0.75), q(0.9), q(0.99));
+    }
+}
+
 pub fn print(w: &World) {
     let count = |f: &dyn Fn(Class) -> bool| HERBS.iter().filter(|h| f(h.class)).count();
     println!("What the generator knows");
@@ -82,6 +117,7 @@ pub fn print(w: &World) {
     for (name, at, n, all) in &loose {
         println!("    {name} at {:.0} {:.0}: {n} of {all} parts", at.x, at.y);
     }
+    slopes(w);
     let n = w.maps.parcel.len();
     let share = |f: &dyn Fn(usize) -> bool| 100.0 * (0..n).filter(|&i| f(i)).count() as f32 / n as f32;
     use crate::world::land;

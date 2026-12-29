@@ -509,7 +509,8 @@ fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
             let d = (along * 0.8 + 0.85 * unit(rng) + 0.45 * away + Vec3::Y * (0.18 - 1.8 * w.droop)).normalize_or(along);
             // Side twigs carry the leaves away from the limb: a crown is a cloud, not a bottle brush.
             let foot = node[from].lerp(node[i], rng.f()) + unit(rng) * 0.02;
-            let far = rng.f() * (0.10 + 0.045 * s.height).min(0.75);
+            // A juniper is dense to its last hand's width: its shoots sit on the twigs themselves.
+            let far = rng.f() * (0.10 + 0.045 * s.height).min(0.75) * if w.kind == Kind::Conifer { 0.4 } else { 1.0 };
             let p = foot + (d + 0.5 * unit(rng) + Vec3::Y * 0.1) * far;
             if s.fine && far > 0.12 {
                 let mid = foot.lerp(p, 0.5) + unit(rng) * 0.1 * far;

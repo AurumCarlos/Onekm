@@ -926,35 +926,37 @@ fn ling_moss_cushion(b: &mut Bed, n: usize, r: f32, h: f32, leaf: f32, up: f32) 
     let top = |c: Vec3| {
         humps.iter().map(|(o, r, h)| h * (1.0 - (c - *o).length_squared() / (r * r)).max(0.0).sqrt()).fold(0.0, f32::max)
     };
-    let n = n * 3;
-    for k in 0..n {
-        let q = ((k as f32 + 0.5) / n as f32).sqrt() * 1.45;
-        let a = k as f32 * 2.4;
-        let c = dir(a, 0.0) * r * q * b.r.range(0.90, 1.10);
+    // Drawn at random: turned by the golden angle they line up in a lattice.
+    let n = n * 5;
+    for _ in 0..n {
+        let q = b.r.f().sqrt() * 1.5;
+        let c = dir(b.r.f() * TAU, 0.0) * r * q;
+        let leaf = leaf * b.r.range(0.55, 1.25);
         let y = top(c);
         if y <= 0.0 && b.r.f() > 0.25 {
             continue;
         }
-        let d = (Vec3::Y * up + c / r).normalize();
-        for j in 0..5 {
-            let t = j as f32 / 5.0;
-            let e = d.cross(dir(j as f32 * 2.4, 0.3)).normalize_or(Vec3::X);
+        let d = (Vec3::Y * up + c / r + b.wob() * 0.45).normalize();
+        let a0 = b.r.f() * TAU;
+        for j in 0..4 {
+            let t = j as f32 / 4.0;
+            let e = d.cross(dir(a0 + j as f32 * 2.4, 0.3)).normalize_or(Vec3::X);
             b.leaf(c + Vec3::Y * y + d * leaf * 1.6 * t, e * (1.0 - 0.5 * t) + d * (0.5 + t), d, Lf { len: leaf, wid: 0.26, rows: 1, droop: 0.2, fold: 0.3, out: 4, organ: MOSS });
         }
     }
     for (o, r, h) in humps {
         let dome: Vec<(f32, f32)> = (0..=5).map(|k| k as f32 / 5.0 * PI * 0.5).map(|a| (r * cos(a).max(0.01), h * sin(a) - 0.004)).collect();
-        b.lathe(o, Vec3::Y, &dome, 12, MOSS, (4.0, 0.12), 0.0);
+        b.lathe(o, Vec3::Y, &dome, 14, MOSS, (3.0, 0.20), 0.0);
     }
 }
 fn haircap(b: &mut Bed, _: usize) {
-    ling_moss_cushion(b, 90, 0.065, 0.030, 0.0085, 1.8);
+    ling_moss_cushion(b, 90, 0.065, 0.030, 0.0072, 1.8);
 }
 fn white_moss(b: &mut Bed, _: usize) {
     ling_moss_cushion(b, 110, 0.055, 0.042, 0.0055, 0.9);
 }
 fn fork_moss(b: &mut Bed, _: usize) {
-    ling_moss_cushion(b, 80, 0.050, 0.020, 0.0095, 1.2);
+    ling_moss_cushion(b, 90, 0.050, 0.020, 0.0068, 1.2);
 }
 fn bog_moss(b: &mut Bed, _: usize) {
     ling_moss_cushion(b, 90, 0.090, 0.045, 0.0070, 1.0);

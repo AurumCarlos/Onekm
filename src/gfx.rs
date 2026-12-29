@@ -245,6 +245,8 @@ impl Gpu {
 
 struct Targets {
     size: UVec2,
+    id_t: wgpu::Texture,
+    depth_t: wgpu::Texture,
     n: wgpu::TextureView,
     aux: wgpu::TextureView,
     id: wgpu::TextureView,
@@ -399,6 +401,9 @@ pub struct Renderer {
     pub still: bool,
     /// Everything in one dull colour and no plants: the scene the path tracer draws.
     pub clay: bool,
+    /// Studio only: plants stand one of each on a grid, this many cells apart.
+    board: u32,
+    picks: wgpu::Buffer,
     /// Trees grown one by one, by index in the world, and the pool that holds them:
     /// vertices, indices, shoots.
     grown: std::collections::BTreeMap<u32, Variant>,
@@ -789,7 +794,7 @@ impl Renderer {
         let cover_args_tpl = buf("cover args tpl", bytemuck::cast_slice(cargs.as_flattened()), U::COPY_SRC);
         let region = buf("cover region", bytemuck::cast_slice(region.as_flattened()), U::STORAGE);
         let herbs = buf("herbs", bytemuck::cast_slice(&herbs), U::STORAGE);
-        let picks = buf("picks", bytemuck::cast_slice(&picks), U::STORAGE);
+        let picks = buf("picks", bytemuck::cast_slice(&picks), U::STORAGE | U::COPY_DST);
         let rings_buf = empty("rings", 256 * MAX_RINGS as u64, U::UNIFORM);
         let b_scatter = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scatter"),
@@ -917,6 +922,8 @@ impl Renderer {
             q,
             still: false,
             clay: false,
+            board: 0,
+            picks,
             grown: Default::default(),
             grown_at: None,
             pool_start,
@@ -1489,7 +1496,7 @@ impl Renderer {
             sky_ground: self.sky.ground.extend(0.00035 + 0.0045 * mist + 0.0012 * env.wet).to_array(),
             screen: [size.x as f32, size.y as f32, 1.0 / size.x as f32, 1.0 / size.y as f32],
             mill_pos: w.mill.0.extend(env.time * 0.55).to_array(),
-            mill_axis: w.mill.1.extend(0.0).to_array(),
+            mill_axis: w.mill.1.extend(self.board as f32).to_array(),
             pix,
             seed: mix64(w.seed) as u32,
             quality: self.q.level,
@@ -1999,6 +2006,47 @@ impl Renderer {
         self.frame += 1;
     }
 
+    /// Lays the given entries of the herb table out on a grid, twelve to a row, instead of sowing.
+    pub fn lay_out(&mut self, herbs: &[u32], apart: u32) {
+        let mut all = [999u32; 512];
+        all[..herbs.len()].copy_from_slice(herbs);
+        self.board = apart;
+        self.queue.write_buffer(&self.picks, 0, bytemuck::cast_slice(&all));
+    }
+
+    /// Identifiers and depths of the last image drawn, row by row.
+    pub fn read_ids(&self) -> (UVec2, Vec<u32>, Vec<f32>) {
+        let t = self.targets.as_ref().expect("an image was drawn");
+        let row = (t.size.x * 4).next_multiple_of(256);
+        let read = |tex: &wgpu::Texture| -> Vec<[u8; 4]> {
+            let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: (row * t.size.y) as u64,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut e = self.device.create_command_encoder(&Default::default());
+            e.copy_texture_to_buffer(
+                tex.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buf,
+                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+                },
+                tex.size(),
+            );
+            self.queue.submit([e.finish()]);
+            buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+            self.wait();
+            let data = buf.slice(..).get_mapped_range().expect("mapped");
+            (0..t.size.y)
+                .flat_map(|y| (0..t.size.x).map(move |x| (y * row + x * 4) as usize))
+                .map(|i| [data[i], data[i + 1], data[i + 2], data[i + 3]])
+                .collect()
+        };
+        let id = read(&t.id_t).into_iter().map(u32::from_le_bytes).collect();
+        (t.size, id, read(&t.depth_t).into_iter().map(f32::from_le_bytes).collect())
+    }
+
     pub fn wait(&self) {
         let _ = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
     }
@@ -2388,8 +2436,9 @@ impl Targets {
         let none = U::empty();
         let n = v(&mk("normal", size, F::Rgb10a2Unorm, none));
         let aux = v(&mk("aux", size, F::Rgba16Float, none));
-        let id = v(&mk("id", size, F::R32Uint, none));
-        let depth = v(&mk("depth", size, F::Depth32Float, none));
+        let id_t = mk("id", size, F::R32Uint, U::COPY_SRC);
+        let depth_t = mk("depth", size, F::Depth32Float, U::COPY_SRC);
+        let (id, depth) = (v(&id_t), v(&depth_t));
         let ao = v(&mk("ao", size.map(|x| x.div_ceil(2)), F::Rgba16Float, none));
         let hdr_t = mk("hdr", size, HDR, U::COPY_SRC);
         let copy_t = mk("hdr copy", size, HDR, U::COPY_DST);
@@ -2416,6 +2465,8 @@ impl Targets {
         };
         Targets {
             size,
+            id_t,
+            depth_t,
             b_ao: [1, 0].map(|k| group(&r.lay.ao, vec![tv(&depth), tv(&n), tv(&hist[k])])),
             b_resolve: group(
                 &r.lay.resolve,
