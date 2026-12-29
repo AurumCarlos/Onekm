@@ -225,7 +225,10 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
     let full = (volume / (step * step * step * 9.0)).clamp(120.0, if s.fine { 4800.0 } else { 2600.0 });
     let want = (full * if dead { 0.22 } else { 1.0 }) as usize;
     let mut attract = vec![];
-    let belly = if s.form == Form::Open { 0.42 } else { w.belly };
+    let bush = s.form == Form::Bush;
+    let belly = if s.form == Form::Open { 0.42 } else if bush { (w.belly * rng.range(0.5, 1.7)).clamp(0.15, 0.85) } else { w.belly };
+    // A bush leans to the light and has lost a side to browsing or to a fallen limb.
+    let (tip, bite) = if bush { (flat(rng.f() * TAU) * rng.range(0.0, 0.55), (flat(rng.f() * TAU) + Vec3::Y * rng.range(-0.3, 0.9)).normalize()) } else { (Vec3::ZERO, Vec3::Y) };
     let mut tries = 0;
     while attract.len() < want && tries < want * 60 {
         tries += 1;
@@ -241,8 +244,9 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         // Shrubs have no outline to speak of: shoots run out wherever there was light.
         let wild = if s.form == Form::Bush { 0.75 } else { lerp(0.22, 0.95, wait) };
         let edge = 1.0 + wild * noise(puff.1 ^ 9, d.x * 1.9 + d.y * 1.3, d.z * 1.9 - d.y * 1.1);
-        let rad = prof * lob * edge * side(s, atan2(p2.y, p2.x));
-        let q = p2.length();
+        let gnawed = if bush { 1.0 - 0.55 * smooth(0.45, 0.85, d.dot(bite)) } else { 1.0 };
+        let rad = prof * lob * edge * gnawed * side(s, atan2(p2.y, p2.x));
+        let q = (p2 - Vec2::new(tip.x, tip.z) * t * t).length();
         // Light keeps the shell denser than the core.
         if q > rad || rng.f() > 0.22 + 0.78 * (q / rad.max(0.01)).powi(2).max(t * t) {
             continue;
@@ -648,8 +652,8 @@ fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
             let strong = rng.range(0.35, 1.0);
             // The trunk swells toward each root, and the root leaves it at ground level.
             spurs.push((a, strong));
-            let len = r * rng.range(3.0, 6.0) * (0.5 + 0.5 * strong) + 0.20;
-            let big = r * (0.14 + 0.19 * strong);
+            let len = r * rng.range(3.5, 8.0) * (0.5 + 0.5 * strong) + 0.25;
+            let big = r * (0.16 + 0.22 * strong);
             let mut dir = flat(a);
             let mut p = foot + dir * r * 0.75;
             let m = 13;
@@ -661,7 +665,7 @@ fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
                 p += dir * len / m as f32;
                 let rad = big * pow(1.0 - t, 1.1) + 0.004;
                 // Two thirds buried from the start; it dives, and sometimes shows its back again.
-                let show = 0.02 - 0.80 * smooth(0.10, 0.8, t) + 0.34 * sin(t * bump.0 + bump.1);
+                let show = 0.22 - 0.95 * smooth(0.22, 0.95, t) + 0.34 * sin(t * bump.0 + bump.1);
                 p.y = r * 0.35 * exp(-t * len / (0.35 * r)) + rad * (show.min(0.45) - 0.35) - 0.02 * t;
                 c.push((p, rad));
             }
@@ -935,6 +939,18 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
                 idx.extend([q, q + 1, q + w, q + 1, q + w + 1, q + w]);
             }
         }
+        // Bark is laid along the skin, not along the axis: from the top down, so that only the
+        // flare of the foot moves it.
+        if stem || c.collar > 0.012 {
+            for j in 0..w as usize {
+                let at = |k: usize| b0 as usize + k * w as usize + j;
+                let mut y = v[at(pts.len() - 1)].uv[0];
+                for k in (0..pts.len() - 1).rev() {
+                    y -= Vec3::from(v[at(k)].p).distance(Vec3::from(v[at(k + 1)].p)).min(3.0 * pts[k].0.distance(pts[k + 1].0) + 0.02);
+                    v[at(k)].uv[0] = y;
+                }
+            }
+        }
         let (end, er) = *pts.last().unwrap();
         if c.cap && er > 0.004 {
             // Broken wood is splintered, sawn wood nearly flat.
@@ -1036,7 +1052,8 @@ pub fn typical(species: usize, form: Form, rng: &mut Rng) -> Spec {
         Form::Snag => (w.height * 0.8 * k, w.crown * 0.7, w.height * 0.8 * k * 0.4),
         Form::Fallen => (w.height * 0.85 * k, w.crown * 0.7, w.height * 0.85 * k * 0.42),
         Form::Stump => (rng.range(0.18, 0.55), 0.3, 0.0),
-        Form::Bush => (w.height * k, w.crown * k, w.height * w.base),
+        // Browsed low, drawn up between trees, or sprawling: no two bushes have the same build.
+        Form::Bush => (w.height * rng.range(0.55, 1.15), w.crown * rng.range(0.60, 1.30), w.height * w.base * rng.range(0.4, 1.8)),
     };
     let bole = match form {
         Form::Veteran => h * rng.range(0.042, 0.058),
@@ -1065,7 +1082,7 @@ fn stock(species: usize) -> &'static [Form] {
         flora::ASH => &[Forest, Forest, Open, Sapling],
         flora::APPLE | flora::WALNUT => &[Open, Open],
         flora::MAPLE | flora::CHERRY => &[Forest, Coppice, Sapling],
-        _ => &[Bush, Bush, Bush, Bush],
+        _ => &[Bush, Bush, Bush, Bush, Bush, Bush, Bush, Bush],
     }
 }
 

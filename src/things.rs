@@ -41,6 +41,10 @@ pub struct Found {
 }
 
 #[rustfmt::skip]
+/// A find smaller than this goes unnoticed beside a path, and so does one farther than that.
+pub const NOTICED: f32 = 0.6;
+pub const NEAR_PATH: f32 = 5.0;
+
 pub const THINGS: &[Thing] = &[
     Thing { name: "wayside cross", r: 1.0, site: EVEN, rate: 0.5, build: cross_stone },
     Thing { name: "iron cross on a plinth", r: 1.1, site: YARD | EVEN, rate: 0.7, build: cross_iron },
@@ -2430,13 +2434,13 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
         gone[i] = gone[i - 1] + walk[i].0.pts[walk[i].1].distance(walk[i - 1].0.pts[walk[i - 1].1]);
     }
     for _ in 0..4 {
-        let seen = |at: Vec2, r: f32| walk.iter().position(|(p, k)| p.pts[*k].distance(at) - r < 13.0);
+        let seen = |at: Vec2, r: f32| if r < NOTICED { None } else { walk.iter().position(|(p, k)| p.pts[*k].distance(at) - r < NEAR_PATH) };
         let mut heard: Vec<usize> = taken.iter().skip(1).take(1).chain(&taken[first..]).filter_map(|(q, r)| seen(*q, *r)).collect();
         heard.extend([0, walk.len().saturating_sub(1)]);
         heard.sort_unstable();
         for w in heard.windows(2) {
             let (a, b) = (gone[w[0]], gone[w[1]]);
-            let n = ((b - a) / 48.0) as i32;
+            let n = ((b - a) / 38.0) as i32;
             for j in 1..=n {
                 let goal = a + (b - a) * j as f32 / (n + 1) as f32;
                 for tried in 0..160 {
@@ -2450,10 +2454,10 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
                     let Some(kind) = pick(&mut rng2, &used, site.offers(p + side * (path.half + 1.5), Some(path.kind))) else { continue };
                     let r = THINGS[kind].r;
                     // Something one can see from the path first, whatever fits last.
-                    if tried < 90 && r < 0.45 {
+                    if tried < 130 && r < NOTICED {
                         continue;
                     }
-                    let at = p + side * (path.half + r + 0.25 + rng2.range(0.0, 1.6));
+                    let at = p + side * (path.half + r + 0.25 + rng2.range(0.0, 1.0));
                     let steep = if r < 0.9 { 0.9 + 0.005 * tried as f32 } else { 0.62 - 0.05 * r };
                     if site.room_on(at, r, &taken, 0.4, steep) && drop(out, &mut taken, &mut used, kind, at, -side, rng2.u32() as u64) {
                         break;

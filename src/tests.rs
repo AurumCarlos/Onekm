@@ -133,3 +133,34 @@ fn the_cache_changes_nothing() {
     crate::trees::Mesh::get(&mut &a[..]).unwrap().put(&mut b);
     assert!(a == b && m.verts.len() > 10);
 }
+
+/// What the first metres must keep: litter gone from steep ground and gathered below it, no dead
+/// tree on its own in a meadow, stone roofs.
+#[test]
+fn litter_dead_wood_and_roofs_make_sense() {
+    use crate::world::{holds, land, mat};
+    let w = World::generate(2, &grow_library());
+    let t = &w.terrain;
+    let (mut steep, mut gentle) = ((0.0, 0), (0.0, 0));
+    for (i, l) in w.maps.litter.iter().enumerate() {
+        let p = t.h.pos(i);
+        if w.maps.canopy.d[i] < 0.5 || w.maps.parcel[i][0] != land::WILD || p.abs().max_element() > terrain::HALF - 4.0 {
+            continue;
+        }
+        let s = t.h.gradient(p).length();
+        let to = if s > 0.95 { &mut steep } else if s < 0.5 { &mut gentle } else { continue };
+        to.0 += l[2] as f32 + l[3] as f32;
+        to.1 += 1;
+    }
+    let (steep, gentle) = (steep.0 / steep.1.max(1) as f32, gentle.0 / gentle.1.max(1) as f32);
+    assert!(steep < 0.35 * gentle, "litter on steep ground {steep:.0}, on gentle ground {gentle:.0}");
+    assert!(holds(0.5) == 1.0 && holds(0.95) == 0.0);
+
+    let dead = w.trees.iter().filter(|t| !t.alive()).count();
+    let alone = crate::world::lonely_dead(&w.trees).iter().filter(|x| **x).count();
+    assert!(alone * 200 < dead, "{alone} of {dead} dead trees stand or lie alone");
+
+    let of = |m: u32| w.parts.iter().filter(|p| p.shape_mat >> 8 & 0xff == m).count();
+    let (clay, stone) = (of(mat::TERRACOTTA), of(mat::SLATE));
+    assert!(clay * 4 < stone, "{clay} clay tiles for {stone} stone ones");
+}

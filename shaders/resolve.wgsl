@@ -140,6 +140,7 @@ fn fallen_leaf(sp: u32, r: vec4f, uv: vec2f, ng: vec3f, fpu: f32, moist: f32) ->
     // Weeks on the ground take the yellow out first: what stays is a pinkish brown.
     c = mix(c, lum(c) * vec3f(1.42, 0.90, 0.60), 0.45);
     if (W_LEAF[sp].z == 6.0) { return Surf(mix(vec3f(0.235, 0.142, 0.078), vec3f(0.12, 0.080, 0.052), r.x), 0.8, normalize(ng * sign(ng.y + 1e-4) + vec3f(0.0, 1.6, 0.0)), 0.0, vec3f(0.0), 0.15, 1.0, 0.03); }
+    c *= 0.88;
     let near = 1.0 - smoothstep(0.03, 0.14, fpu); var n = ng;
     if (near > 0.0) {
         let ve = veins_n(uv.x, uv.y, fpu, vein_pairs(sp)); // In real proportions: a noise squeezed into a narrow leaf turns to brush strokes.
@@ -157,11 +158,11 @@ fn fallen_back(s: ptr<function, Surf>, seen: f32, r: vec4f) {
     (*s).alb = mix((*s).alb, mix((*s).alb, vec3f(1.16, 0.98, 0.80) * l, 0.55) * 1.18, back); (*s).rough = mix((*s).rough, 0.92, 0.8 * back); (*s).spec = mix(0.022, 0.010, back);
 }
 // How deep in the carpet a leaf lies: those above keep the light from it.
-fn fallen_deep(high: f32) -> f32 { return 0.40 + 0.60 * smoothstep(-0.25, 0.75, high); }
+fn fallen_deep(high: f32) -> f32 { return 0.32 + 0.68 * smoothstep(-0.25, 0.75, high); }
 // The same over thousands of leaves.
 fn fallen_mean(sp: u32) -> vec3f {
     var c = mix(W_GOLD[sp], W_RUST[sp], 0.89) * 0.96; c = mix(c, vec3f(0.240, 0.160, 0.106), 0.58); c = mix(c, vec3f(0.092, 0.066, 0.050), 0.16);
-    return mix(c, lum(c) * vec3f(1.42, 0.90, 0.60), 0.45);
+    return 0.88 * mix(c, lum(c) * vec3f(1.42, 0.90, 0.60), 0.45);
 }
 
 // The carpet: layers of whole leaves, each cut to its outline, turned and tilted on its own,
@@ -231,8 +232,10 @@ fn palm(u: f32, v: f32, fp_uv: f32) -> f32 {
     let p = vec2f(abs(u) * 0.5, v - 0.03); var d = p.x;
     for (var i = 0u; i < 2u; i++) { let e = select(vec2f(0.83, 0.56), vec2f(0.99, 0.13), i == 1u); d = min(d, abs(p.x * e.y - p.y * e.x) + 0.02 * f32(i) + 0.05 * step(dot(p, e), 0.0)); }
     let side = abs(fract((v - abs(u) * 0.35) * 9.0) - 0.5) / 9.0 + 0.016;
-    return max(1.0 - smoothstep(0.004, 0.020 + fp_uv, d), 0.45 * (1.0 - smoothstep(0.006, 0.022 + fp_uv, side))) * mix(1.0, 0.55, v);
+    return max(1.0 - smoothstep(0.002, 0.013 + fp_uv, d), 0.40 * (1.0 - smoothstep(0.006, 0.022 + fp_uv, side))) * mix(1.0, 0.55, v);
 }
+// A camera, like an eye, takes part of the blue out of open shade.
+const NEUTRAL = 0.42;
 fn plant_surface(k: u32, r: vec4f, tint: vec4f, aux: vec4f, ng: vec3f, wp: vec3f, up: f32, fp: f32) -> Surf {
     let organ = u32(aux.z + 0.5); let c0 = HERB_COL[k * 4u]; let fresh = c0.rgb; let old = HERB_COL[k * 4u + 1u].rgb; let c2 = HERB_COL[k * 4u + 2u].rgb; let c3 = HERB_COL[k * 4u + 3u].rgb;
     let going = smoothstep(-0.18, 0.18, c0.w - tint.z); let vary = 0.76 + 0.48 * r.x; var c: vec3f; var tr = 0.0; var ro = 0.65; var n = ng; var occ = 0.45 + 0.55 * smoothstep(0.0, 0.16, up);
@@ -247,7 +250,7 @@ fn plant_surface(k: u32, r: vec4f, tint: vec4f, aux: vec4f, ng: vec3f, wp: vec3f
             // Each leaf of a plant has its own green; its length tells it from the others.
             let own = u01x4(hash_u(u32(aux.w * 4e4 + 0.5))); let ivy = c2.x == 0.1 && c2.y == 0.1; let hue = mix(vec3f(0.86, 0.95, 1.10), vec3f(1.20, 1.04, 0.80), own.x) * (0.74 + 0.52 * own.y);
             c = mix(fresh * vary * hue * (1.0 + 0.18 * blot), old * (0.8 + 0.4 * r.y), smoothstep(0.10, 0.95, part_));
-            if (ivy) { let p5 = palm(aux.x, aux.y, fp / len); c = mix(c, vec3f(0.115, 0.150, 0.075), p5 * 0.75 * near); c *= 1.0 - 0.22 * (1.0 - p5) * smoothstep(0.25, 0.0, abs(blot)) * near; }
+            if (ivy) { let p5 = palm(aux.x, aux.y, fp / len); c = mix(c, vec3f(0.092, 0.122, 0.060), p5 * (0.22 + 0.36 * own.z) * near); c *= 1.0 - 0.14 * (1.0 - p5) * smoothstep(0.25, 0.0, abs(blot)) * near; }
             else { c = mix(c, c * 1.55 + vec3f(0.01, 0.012, 0.002), ve.x * 0.45 * near); }
             let bite = smoothstep(0.55, 0.62, noise2(q2 * 1.4, 146u)) * step(0.5, r.w); c = mix(c, vec3f(0.12, 0.070, 0.030), bite * 0.8 * near);
             let tt = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (tt * ve.y + cross(ng, tt) * ve.z) * 0.40 * near + 0.24 * near * noised(aux.xy * vec2f(1.7, 3.1) + own.zw * 40.0, 147u).yzx * vec3f(1.0, 0.3, 1.0)); tr = select(0.55, 0.22, ivy); ro = select(0.52 + 0.2 * going, 0.44, ivy);
@@ -339,7 +342,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
 
     // Gravel, sorted by where it comes from.
     // At the foot of a limestone face the slope is what fell from it, not a smooth skin of rock.
-    let fell = smoothstep(0.62, 0.78, ng.y) * smoothstep(0.4, 0.6, m.lime);
+    let fell = smoothstep(0.40, 0.58, ng.y + 0.12 * noise2(p * 1.1, 46u)) * smoothstep(0.25, 0.45, m.lime);
     let gravel = max(max(smoothstep(0.15, 0.6, m.alluv), max(0.9 * m.scree, fell * smoothstep(0.1, 0.5, m.rock))), max(on_path * (0.12 + 0.95 * m.stony - 0.35 * m.mud), smoothstep(1.6, -0.5, m.water)));
     let paved = select(0.0, on_path, m.use_ == 7u);
     if (paved > 0.02) {
@@ -351,16 +354,18 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
         s.rough = mix(s.rough, 0.62, paved * (1.0 - k.gap)); s.occ *= 1.0 - 0.45 * k.gap * paved;
     } else if (gravel > 0.02) {
         var h = 0.0;
-        for (var i = 0u; i < 3u; i++) {
-            let sz = array<f32, 3>(0.085, 0.027, 0.008)[i];
+        // Rubble under a face lies the other way round from river gravel: the large stones on top.
+        let rubble = max(fell * m.rock, m.scree) > 0.5;
+        for (var l = 0u; l < 3u; l++) {
+            let i = select(l, 2u - l, rubble); let sz = select(array<f32, 3>(0.085, 0.027, 0.008)[i], array<f32, 3>(0.27, 0.12, 0.045)[i], rubble);
             let k = pack_stones(p + f32(i) * 3.7, sz, fp, 41u + i * 5u);
-            let cover_ = smoothstep(0.25, 0.75, gravel + 0.5 * noise2(p * 1.3 + f32(i) * 9.0, 43u + i) - 0.12 * f32(2u - i));
+            let cover_ = smoothstep(0.25, 0.75, gravel + 0.5 * noise2(p * 1.3 + f32(i) * 9.0, 43u + i) - select(0.12, 0.42, rubble) * f32(2u - i));
             let hue = u01x4(hash_u(k.id + 1u));
             let sc = mix(mix(mix(vec3f(0.150, 0.145, 0.138), vec3f(0.235, 0.215, 0.185), hue.x), vec3f(0.225, 0.193, 0.142) * (0.7 + 0.6 * hue.x), smoothstep(0.3, 0.7, m.lime)), vec3f(0.165, 0.128, 0.098), step(0.8, hue.y)) * (0.62 + 0.76 * k.tone);
             let on = cover_ * (1.0 - k.gap);
-            s.alb = mix(s.alb, sc, on * 0.95); s.occ = mix(s.occ, 1.0 - 0.55 * k.gap, cover_ * 0.7);
+            let chip = select(1.0, 1.0 + 26.0 * crease3(wp + f32(k.id & 255u), 30.0, 0.0050, 5u, fp, 48u).w, rubble); s.alb = mix(s.alb, sc * clamp(chip, 0.55, 1.4), on * 0.95); s.occ = mix(s.occ, 1.0 - select(0.55, 0.75, rubble) * k.gap, cover_ * 0.7);
             s.rough = mix(s.rough, 0.75, on);
-            gr = mix(gr, vec3f(k.gr.x, 0.0, k.gr.y) * 0.8, cover_);
+            gr = mix(gr, vec3f(k.gr.x, 0.0, k.gr.y) * select(0.8, 1.5, rubble), cover_ * select(1.0, 1.0 - k.gap, rubble));
         }
     }
     s.n = bump(nn, gr * mix(0.62, 1.0, max(gravel, tilled)));
@@ -650,9 +655,15 @@ struct Out { @location(0) hdr: vec4f }
                 let old = smoothstep(0.012, 0.07, aux.z);
                 // Splashed soil, dust and humus stain whatever touches the ground.
                 let foot = exp(-max(wp.y - hg, 0.0) * 11.0) * (0.75 + 0.5 * noise2(wp.xz * 40.0 + wp.y * 31.0, 168u)); s.alb = mix(s.alb, vec3f(0.085, 0.062, 0.042), 0.70 * foot); s.occ *= 1.0 - 0.35 * foot;
+                // Leaves drift against a trunk and between its roots, higher here than there.
+                if ((low & 0x80000u) == 0u && g.quality > 0u && aux.z > 0.03) {
+                    let up = wp.y - hg - 0.030 - 0.085 * smoothstep(-0.35, 0.55, noise3d(wp * 3.1, 171u).w) - 0.05 * noise3d(wp * 17.0, 172u).w - 0.05 * smoothstep(0.3, 0.9, ng.y);
+                    if (up < 0.0) { let m = ground_at(wp.xz); var o = s; o.alb = mix(s.alb, vec3f(0.060, 0.043, 0.030), 0.75); leaf_floor(&o, wp, m, fp, ng); let on = smoothstep(0.0, 0.006 + fp, -up) * smoothstep(0.02, 0.15, leaf_cover(wp.xz, m));
+                        s.alb = mix(s.alb, o.alb, on); s.n = normalize(mix(s.n, o.n, on)); s.rough = mix(s.rough, o.rough, on); s.occ = mix(s.occ, o.occ, on); }
+                }
                 // What lies on the ground catches leaves and crumbs like the ground does.
                 if ((low & 0x80000u) != 0u && ng.y > 0.45 && g.quality > 0u) { let m = ground_at(wp.xz); var o = s; o.alb = mix(s.alb, vec3f(0.070, 0.050, 0.035), 0.6); leaf_floor(&o, wp + vec3f(7.0, 3.0, 7.0), m, fp, ng); let on = smoothstep(0.76, 0.79, ng.y + 0.35 * noise2(wp.xz * 5.0, 169u) + 0.2 * noise2(wp.xz * 19.0, 170u)); s.alb = mix(s.alb, o.alb, on * mix(0.55, 0.95, 1.0 - smoothstep(0.004, 0.02, fp))); s.n = normalize(mix(s.n, o.n, on)); s.rough = mix(s.rough, o.rough, on); }
-                let id = low & 0x7ffffu; let lies = (low & 0x80000u) != 0u; let moss = moss_on(wp, ng, select(aux.w, 0.35, lies), id); overgrow(&s, wp, ng, moss * 1.75 - 0.75 + 0.3 * (ma.z - 0.5), old, fp);
+                let id = low & 0x7ffffu; let lies = (low & 0x80000u) != 0u; let moss = moss_on(wp, ng, select(aux.w, 0.35, lies), id); overgrow(&s, wp, ng, moss * 1.60 - 0.78 + 0.3 * (ma.z - 0.5) + 0.42 * noise3d(wp * 4.3, 173u).w, old * smoothstep(0.012, 0.045, wp.y - hg), fp);
             } else if (tissue == 1u) { // broken or sawn wood: rings, rays, checks, rot from the middle
                 let q = aux.x; let a = fract(aux.y) * 2.0 * PI; let pp = vec3f(cos(a) * q, 0.0, sin(a) * q);
                 let w = 0.010 * noise3d(pp * 9.0 + r.xyz * 9.0, 161u).w; let ring = fract((q + w) / 0.0045); let b = fbm3(pp + r.xyz * 5.0, 60.0, 0.0030, 6u, fp, 162u);
@@ -756,7 +767,7 @@ struct Out { @location(0) hdr: vec4f }
         open *= close_;
         // Under the crowns the light has met leaves on its way, and lost most of its blue.
         let sieve = mix(vec3f(1.0), vec3f(1.05, 1.02, 0.76), sat(shade * 1.9));
-        let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0 * sieve; let nd = dot(s.n, d);
+        let blue = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0; let sky = mix(blue, vec3f(lum(blue)), NEUTRAL) * sieve; let nd = dot(s.n, d);
         c += dif * sky * open * indoor * mix(1.0, s.occ, 0.55) * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
         c += 1.15 * dif * near_.yzw * mix(1.0, s.occ, 0.5) * (1.0 + 0.8 * s.trans);
         // Crowns glow with the sun and the sky they strain: warm, from above and from the sunny side,
@@ -765,7 +776,7 @@ struct Out { @location(0) hdr: vec4f }
         c += dif * glow * (0.36 + 0.64 * near_.x) * mix(0.62, 1.0, close_) * mix(1.0, s.occ, 0.5) * 1.06 * max(0.58 + 0.50 * max(nd, 0.0) + 0.32 * s.n.y + 0.30 * dot(s.n.xz, normalize(g.sun.xz)), 0.34) * indoor * (1.0 + 0.8 * s.trans);
     } else {
         sky_vis *= under;
-        c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.03, 1.05, 0.84), sat((1.0 - under) * 1.9)) * sky_vis * mb;
+        let amb = ambient(s.n); c += dif * mix(amb, vec3f(lum(amb)), NEUTRAL) * mix(vec3f(1.0), vec3f(1.03, 1.05, 0.84), sat((1.0 - under) * 1.9)) * sky_vis * mb;
         if (leafy) { c += dif * ambient(-s.n) * s.trans * 0.5 * sky_vis * ao; }
         c += dif * (1.0 - under) * (g.sky_up * 0.07 + g.sun_col * max(g.sun.y, 0.0) * 0.008) * vec3f(1.05, 1.0, 0.84) * indoor * mb;
     }

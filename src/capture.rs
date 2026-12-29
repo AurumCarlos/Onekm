@@ -425,6 +425,85 @@ pub fn walk(v: &ViewArgs, how: &str, out: &Path, frames: u32) -> Result<()> {
     Ok(())
 }
 
+/// What a walker sees of the finds along the loop. Every `step` metres the image a walker has
+/// ahead is drawn as identifiers; a find counts when it covers at least `SEEN_SHARE` of it, no
+/// farther than `SEEN_FAR`: whatever stands in front has already hidden its share. Each find is
+/// then put where it is seen largest, and the stretches between them are what the walk lacks.
+pub fn loop_seen(v: &ViewArgs, step: f32) -> Result<()> {
+    const SEEN_SHARE: f32 = 0.0008; // 41 pixels square of a 1080p image
+    const SEEN_FAR: f32 = 25.0;
+    let mut s = Studio::new(&ViewArgs { size: "640x360".into(), ..v.clone() }, "high")?;
+    // Trees of the library hide as much as trees grown one by one, and take no time.
+    s.r.q.unique = 0.0;
+    // Nobody looks at the light of these images.
+    s.r.q.cascades = 1;
+    let sites = crate::stats::loop_sites(&s.world);
+    let mut owner = std::collections::HashMap::new();
+    for (i, p) in s.world.parts.iter().enumerate() {
+        let c = Vec2::new(p.pos[0], p.pos[2]);
+        if let Some(k) = sites.iter().position(|(at, r, _)| at.distance(c) < r + 0.3) {
+            owner.insert(i as u32, k);
+        }
+    }
+    let pts: Vec<Vec2> = s.world.paths.iter().filter(|p| p.looped).flat_map(|p| p.pts.iter().copied()).collect();
+    let view = s.target.create_view(&Default::default());
+    let (mut gone, mut next) = (0.0, 0.0);
+    let mut feet = pts.first().map_or(0.0, |p| s.world.ground(*p));
+    let mut best: std::collections::BTreeMap<usize, (f32, f32)> = std::collections::BTreeMap::new();
+    let (mut blind, mut since) = (vec![], None::<f32>);
+    for k in 1..pts.len().saturating_sub(6) {
+        feet = s.world.footing(pts[k], feet.max(s.world.ground(pts[k])) + 0.4);
+        gone += pts[k].distance(pts[k - 1]);
+        if gone < next {
+            continue;
+        }
+        next += step;
+        let (p, q) = (pts[k], pts[k + 5]);
+        let look = Vec3::new(q.x, s.world.footing(q, feet + 1.0) + 1.05, q.y);
+        let cam = Camera::look(Vec3::new(p.x, feet + 1.62, p.y), look, 1.05);
+        s.r.cut();
+        for _ in 0..2 {
+            s.r.draw(&s.world, &s.lib, &cam, &s.env, &view, s.size, false);
+            s.r.wait();
+        }
+        let all = (s.size.x * s.size.y) as f32;
+        let seen = crate::seen::Seen::read(&s.r);
+        let found = seen.gather(&cam, |id| (id >> 28 == crate::seen::PART).then(|| owner.get(&(id & 0xfff_ffff)).copied()).flatten());
+        let mut any = false;
+        for (f, p) in found {
+            let share = p.n as f32 / all;
+            if share >= SEEN_SHARE && p.at.distance(cam.pos) < SEEN_FAR {
+                any = true;
+                let b = best.entry(f).or_insert((0.0, gone));
+                if share > b.0 {
+                    *b = (share, gone);
+                }
+            }
+        }
+        match (any, since) {
+            (false, None) => since = Some(gone),
+            (true, Some(a)) => {
+                blind.push((a, gone));
+                since = None;
+            }
+            _ => {}
+        }
+    }
+    blind.extend(since.map(|a| (a, gone)));
+    let mut at: Vec<(f32, f32, usize)> = best.iter().map(|(f, (share, d))| (*d, *share, *f)).collect();
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (d, share, f) in &at {
+        println!("{d:>6.0} m  {:>5.2} %  {}", share * 100.0, sites[*f].2);
+    }
+    let marks: Vec<f32> = [0.0].into_iter().chain(at.iter().map(|a| a.0)).chain([gone]).collect();
+    let gaps: Vec<(f32, f32)> = marks.windows(2).map(|w| (w[0], w[1])).filter(|w| w.1 - w.0 > 50.0).collect();
+    let widest = marks.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
+    println!("seed {}: {} finds seen over {gone:.0} m, widest gap {widest:.0} m, gaps over 50 m: {gaps:.0?}", s.world.seed, at.len());
+    let longest = blind.iter().map(|b| b.1 - b.0).fold(0.0, f32::max);
+    println!("longest stretch with none in sight {longest:.0} m");
+    Ok(())
+}
+
 /// Views frozen for the length of a version: name, seed, then x, height, z, yaw, pitch. The first
 /// six are the worst of the last sheet of v0.2.0.
 #[rustfmt::skip]

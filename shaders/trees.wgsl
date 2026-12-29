@@ -74,7 +74,7 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     let rel = base + q;
     // The top bit of the seed tells dead trees from living ones.
     let id = (K_WOOD << 28u) | (sp.x << 20u) | (t.seed & 0x7ffffu) | select(0u, 0x80000u, t.lod < 0.5);
-    return VOut(view.vp * vec4f(rel, 1.0), rot_y(ln, t.yaw), vec4f(uvrw.xy, radius * t.wide, p.y * t.scale), id);
+    return VOut(view.vp * vec4f(rel, 1.0), rot_y(ln, t.yaw), vec4f(uvrw.xy, radius * t.wide * (1.0 + max(lump, 0.0)), p.y * t.scale), id);
 }
 // Sixteen bits hold the place along a stem to a centimetre at ten metres. Whole metres, eighths
 // of a turn and the tissue travel together as one integer, what is left over in x and y. The

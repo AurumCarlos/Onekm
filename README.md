@@ -67,7 +67,10 @@ onekm --quality still still --cam lane_sunken          # best quality, off scree
 onekm --quality still still --random 10 --draw 3       # new random places
 onekm --quality high still --walk 10                   # the loop, one image every 10 m
 onekm --size 960x540 studio cliff,tree:oak:open        # one element, no valley
+onekm --size 960x540 studio plants,slope:45            # every low plant; litter on a slope
 onekm --size 960x540 views                             # the twelve frozen views
+onekm loop                                             # which finds a walker really sees
+onekm --quality still still --random 10 --series ground # probes at 35 cm, or eye at 1.65 m
 onekm stats                                            # species, objects, paths, land use
 onekm map                                              # plan of the kilometre
 onekm shot --cam village@22,street@15@1 --out shots    # name@hour@rain, real-time quality

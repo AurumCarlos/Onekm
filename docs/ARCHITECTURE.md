@@ -28,6 +28,7 @@ seed ─ terrain.rs ─ plan.rs ─ ways.rs ─ build.rs ─ history.rs ─ worl
 | `cache.rs` | worlds and grown trees on disk, keyed by seed and a hash of the generator's sources |
 | `studio.rs`, `trace.rs` | one element on plain ground; a path tracer of simple shapes, as a reference for the light |
 | `stats.rs` | what `onekm stats` counts |
+| `seen.rs` | what a camera sees, object by object, read back from the identifiers of its image |
 | `atmosphere.rs`, `audio.rs` | sky and sun for the hour; sounds synthesised from the listener's surroundings |
 
 Every random draw comes from `util::Rng::new(seed, stream)` or from a hash of integer
@@ -73,6 +74,19 @@ gathered by rays that walk the depth buffer and read the frames before; and the 
 crowns. `studio clay` renders the same scene with the engine and with the path tracer. Real-time
 presets keep the cheaper horizon occlusion.
 
+## Fallen leaves
+
+`shaders/litter.wgsl` fills space with cubes that hold leaves at fixed points; the ground cuts
+through them, and a leaf close to it is laid flat on it. The scatter pass raises the nearest ones as
+geometry, `resolve.wgsl` paints the others: the same leaves at the same places. Nothing is measured
+on the map, so a slope stretches nothing. How much litter a place holds comes from the CPU: crowns
+drop it (`world::shade`), slopes beyond 31 to 42 degrees lose it (`world::slide`).
+
+## The lens
+
+No camera stands inside a plant. Leaves, blades, low plants and twigs under 3 cm fade out between 46
+and 36 cm from the lens, in the game as in stills (`shaders/lens.wgsl`).
+
 G-buffer values are 16-bit floats. Where that is too coarse (place along a stem), whole units
 travel in one channel and the remainder in another.
 
@@ -80,7 +94,9 @@ travel in one channel and the remainder in another.
 
 `studio <element>` renders one wall, tree, trunk, cliff or stream in the sun and in the shade.
 `views` renders the twelve frozen views used to compare versions.
-`still --walk 10` follows the loop, `still --random 10 --draw N` picks new places, `still
+`studio plants` lays out every low plant, fungus and scrap; `studio slope:<degrees>` shows the same
+square metre of litter at any angle. `loop` walks the two kilometres and measures which finds are
+really seen. `still --what` names what a camera sees. `still --walk 10` follows the loop, `still --random 10 --draw N` picks new places, `still
 --thing beasts` makes portraits, `stats` counts, `map` draws the plan. `shot`, `probe`, `descent` and `bench` draw without a window. `ONEKM_SHADERS=shaders` reads the
 shaders from disk, so they can be edited without a rebuild. `ONEKM_VALIDATE=1` turns wgpu's
 shader checks back on and prints errors.

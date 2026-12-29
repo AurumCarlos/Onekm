@@ -1,6 +1,7 @@
-// Nobody has a leaf in the eye: foliage closer than 40 cm fades away, and is gone at 22 cm.
+// Nobody has a leaf in the eye: foliage starts to fade at 46 cm and is gone at 36 cm. The band is
+// narrow, or plants would stand there like ghosts.
 // Each pixel keeps its share of the frames, so stills and the temporal filter see a smooth fade.
-const LENS_GONE = 0.22; const LENS_FULL = 0.40;
+const LENS_GONE = 0.36; const LENS_FULL = 0.46;
 fn in_lens(pos: vec4f) -> bool {
     let depth = 1.0 / max(pos.w, 1e-6); if (depth > LENS_FULL) { return false; }
     let q = (pos.xy - g.screen.xy * 0.5) / view.px;

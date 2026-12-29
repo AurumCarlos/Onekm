@@ -579,7 +579,7 @@ are the gap to the photographs with its floor of 5.5, and the loop.
 at 35 cm. `still --random <n> --series eye|ground` draws them.
 
 **A camera cannot stand inside a plant.** In the game as in the probes, leaves, blades, low plants
-and twigs thinner than 3 cm fade out between 40 and 22 cm from the lens (`shaders/lens.wgsl`).
+and twigs thinner than 3 cm fade out between 46 and 36 cm from the lens (`shaders/lens.wgsl`).
 Litter, trunks and stones do not: one can walk around those.
 
 **Hidden places.** Twenty positions, ten of each series over seeds 1, 2 and 3, are in
@@ -602,3 +602,82 @@ carpet farther off; leaves uniform, matte and hard-edged; sticks and logs like s
 badly seated in the ground.
 
 `~/onekm-refs/` does not exist on this machine, so no comparison with captures of other games was made.
+
+## Step 1: anomalies
+
+`still --what` lists what a camera sees, object by object, from the identifiers of its own image.
+It named the causes below.
+
+| Where | Cause | Correction |
+|---|---|---|
+| Seed 1 #04 | A rotten log pushed through the slope; moss cushions drew their shoots on a golden-angle lattice, read as wire mesh | Bedrock and logs lie deeper; shoots are strewn at random, shorter and denser |
+| Seed 2 #09 | A juniper: needles a few pixels wide, nearly black | Shorter shoots, lighter green, more of them |
+| `cliff` | Stains were a 2D noise along one horizontal axis: a face square to that axis got one flat tone. The foot was limestone gravel whose finest size covered the others, so it read as clay | Stains live in 3D; under a face the large stones lie on top |
+| `sapling` | A bedrock block of several metres, a smoothed ellipsoid | Smaller, deeper, with cut planes and six octaves of relief |
+| `village` | One building in eight had a roof of new terracotta | Stone slates on every house; dull stained tiles on 12 % of the barns only |
+| Meadows and edges | Dead trees kept after their neighbours were cleared | A dead tree needs four grown living ones within 11 m |
+
+**Every model on one board** (`studio plants`, `stones`, `branch:`, `trunk:`, sun and shade). It
+showed three faults that no landscape view had:
+
+- **Fallen leaves were lit from below.** Their triangles turn clockwise seen from above, and the
+  shader flipped the normal the wrong way: each leaf showed the sun *through* itself. This was the
+  yellow glare on the litter of v0.3.0.
+- **Mushrooms, nuts and berries were inside out** for the same kind of reason. Chestnuts and acorns
+  were black in full sun.
+- The board itself first came out empty: it counted cells of 40 cm where `still` uses 28.8 cm.
+
+## Step 2: relief
+
+Causeless humps came from ridged noise and from rock outcrops ("tors") anywhere. Relief now keeps
+its long waves, tors only stand on steep rock, and three passes of soil creep over 3 m wear down
+what is not rock. Woods only, medians, before and after:
+
+| | Seed 1 | Seed 2 |
+|---|---|---|
+| Slope over 2 m, degrees | 28.0 → 27.4 | 17.3 → 16.7 |
+| Slope over 20 m, degrees | 26.9 → 26.9 | 16.8 → 16.5 |
+| Bump over 8 m, cm (median) | 13.1 → 6.5 | 7.4 → 3.9 |
+| Bump over 8 m, cm (90 %) | 37.5 → 17.9 | 25.7 → 12.2 |
+
+**Litter slides.** Leaves hold up to 31 degrees and none stay beyond 42. What leaves a cell goes to
+its lowest neighbour, from the top of the hill down, and settles where the slope eases or against
+the upper side of a trunk. Bare soil, roots and rock take its place.
+
+## Step 3: litter
+
+The brief's hypothesis was right. Leaves, blotches and holes were all computed on the map, seen from
+above, so a slope stretched them by 1 / cos; geometry gave up at 48 degrees.
+
+`shaders/litter.wgsl` fills space with cubes of 15 cm holding fourteen leaves of the year and ten
+older ones, at fixed random points. The ground cuts through them; a leaf within 7 cm of the ground
+is laid flat on it, in the plane of the ground. Three consequences:
+
+- shape and density do not depend on the slope;
+- the scatter pass raises **the same leaves** as geometry within 10 m, and each sinks flat onto its
+  painted double before the ring ends, so there is nothing to notice where one takes over;
+- holes are decided cube by cube, so no leaf is cut by them.
+
+Colours follow the photographs, which are two to three times lighter than ours were, with G/R of
+0.57-0.64 and B/R of 0.32-0.41 where ours had 0.44 and 0.04.
+
+Test: `studio slope:0`, `slope:15`, `slope:30`, `slope:45`, the same square metre seen square on and
+as a walker sees it.
+
+## Step 4: plants near the eye
+
+- **Ivy**: runners that part, four outlines, leaves from 1.5 to 8 cm laid over one another, five pale
+  veins from the stalk.
+- **Ferns**: bracken cut three times (pinnae, pinnules, lobes), a rachis that sags, swings and hooks
+  at the tip, leaflets missing or snapped on dead fronds; last year's fronds lie around male ferns.
+- **Living leaves**: blades twist on their rib, rims rise and fall, each leaf of a plant has its own
+  green.
+- **Grass**: duller greens, one blade in six has fallen, dry blades and dry ends.
+
+## Step 5: trunks and moss
+
+- Bark is laid along the skin of the foot, not along its axis, and its girth counts the swelling:
+  nothing stretches where the trunk flares.
+- Leaves drift against trunks and between roots, higher here than there. Roots are longer and dive
+  later.
+- Moss mixes a dark and a golden species, dries on top, and leaves gaps.
