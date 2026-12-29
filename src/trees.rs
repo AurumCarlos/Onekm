@@ -1124,3 +1124,16 @@ impl Library {
             .unwrap_or(all.start)
     }
 }
+
+impl crate::cache::Store for Form {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.push(*self as u8)
+    }
+    fn get(b: &mut &[u8]) -> Option<Self> {
+        use Form::*;
+        [Forest, Open, Coppice, Veteran, Sapling, Snag, Fallen, Stump, Bush].get(u8::get(b)? as usize).copied()
+    }
+}
+crate::stored!(Spec { species, form, height, radius, bole, base, sides, fine, seed });
+crate::stored!(Variant { species, form, height, radius, base_vertex, first_index, cuts, first_leaf, leaf_count });
+crate::stored!(Mesh { var, verts, idx, leaves });

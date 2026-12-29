@@ -283,6 +283,11 @@ pub struct World {
 }
 
 impl World {
+    /// The world of `seed`, read back when this version of the generator has already made it.
+    pub fn open(seed: u64, lib: &Library) -> World {
+        crate::cache::world(seed, || World::generate(seed, lib))
+    }
+
     pub fn generate(seed: u64, lib: &Library) -> World {
         let t0 = std::time::Instant::now();
         let lap = |what: &str| log(&format!("{what:<12} {:>6.2} s", t0.elapsed().as_secs_f32()));
@@ -369,7 +374,7 @@ impl World {
     }
 
     /// Hash of everything that decides where things are.
-    fn digest(&self) -> String {
+    pub fn digest(&self) -> String {
         let mut h = blake3::Hasher::new();
         h.update(bytemuck::cast_slice(&self.terrain.h.d));
         h.update(bytemuck::cast_slice(&self.terrain.water_level.d));
@@ -895,3 +900,11 @@ fn group(parts: &mut [Part]) -> Vec<Group> {
     }
     out
 }
+
+crate::stored!(Slab { centre, right, half, top });
+crate::stored!(Solid { a, b, half, y0, y1 });
+crate::stored!(Tree { pos, species, form, height, radius, bole, base, sides, seed, yaw, phase, lean, slope, variant, scale, wide });
+crate::stored!(Lamp { pos, radius, col, portal, night_only });
+crate::stored!(Group { first, count, centre, radius, biggest });
+crate::stored!(Maps { path, wear, canopy, conifer, stand, top, parcel, litter, way, way2, indoor });
+crate::stored!(World { seed, terrain, maps, parts, groups, trees, lamps, slabs, solids, mill, places, paths, found, beasts, hash });

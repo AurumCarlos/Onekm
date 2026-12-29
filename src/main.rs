@@ -6,6 +6,7 @@ mod atmosphere;
 mod audio;
 mod beasts;
 mod build;
+mod cache;
 mod capture;
 mod gfx;
 mod plan;
@@ -188,16 +189,16 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Stats => {
-            stats::print(&world::World::generate(v.seed, &trees::grow_library()));
+            stats::print(&world::World::open(v.seed, &trees::grow_library()));
             Ok(())
         }
         Cmd::Cams => {
-            let w = world::World::generate(v.seed, &trees::grow_library());
+            let w = world::World::open(v.seed, &trees::grow_library());
             for (n, c) in capture::cameras(&w) {
                 println!("{n:<10} {:>8.1} {:>7.1} {:>8.1}", c.pos.x, c.pos.y, c.pos.z);
             }
             Ok(())
         }
-        Cmd::Map { out } => capture::map(&world::World::generate(v.seed, &trees::grow_library()), &out),
+        Cmd::Map { out } => capture::map(&world::World::open(v.seed, &trees::grow_library()), &out),
     }
 }

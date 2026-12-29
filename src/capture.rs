@@ -40,7 +40,7 @@ impl Studio {
         let t = Instant::now();
         let lib = trees::grow_library();
         log(&format!("tree library {:>6.2} s", t.elapsed().as_secs_f32()));
-        let world = World::generate(v.seed, &lib);
+        let world = World::open(v.seed, &lib);
         log(&format!("{} parts, {} trees, hash {}", world.parts.len(), world.trees.len(), world.hash));
         let mut q = quality(v.quality.as_deref().or(Some(default_quality)), gpu.integrated())?;
         if default_quality != "low" {

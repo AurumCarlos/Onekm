@@ -463,7 +463,7 @@ pub struct Renderer {
 
 const TEXT_W: u32 = 360;
 const TEXT_H: u32 = 9;
-const PASSES: u32 = 32;
+const PASSES: u32 = 256;
 
 /// Every shader module and the files it is joined from.
 const MODULES: [(&str, &[&str]); 12] = [
@@ -1230,7 +1230,10 @@ impl Renderer {
             self.grown_at = None;
         }
         use rayon::prelude::*;
-        let made: Vec<(u32, trees::Mesh)> = todo.par_iter().map(|k| (*k, trees::grow(&w.trees[*k as usize].spec()))).collect();
+        let made: Vec<(u32, trees::Mesh)> = todo.par_iter().map(|k| {
+            let s = w.trees[*k as usize].spec();
+            (*k, crate::cache::tree(&s, || trees::grow(&s)))
+        }).collect();
         for (k, m) in made {
             let need = [m.verts.len() as u64, m.idx.len() as u64, m.leaves.len() as u64];
             if (0..3).any(|i| self.pool_used[i] + need[i] > self.pool_end[i]) {
@@ -1408,11 +1411,28 @@ impl Renderer {
         let mut casc = self.cascades(cam, sun, false);
         let skies = if self.q.tiles > 1 { self.cascades(cam, sky_dir, true) } else { vec![] };
         let mut fresh = vec![true; casc.len() + skies.len()];
+        let tiled = self.still && self.q.tiles > 1;
+        if tiled && self.frame > 0 && self.frame <= WARM {
+            // The direction of the sky has not moved yet.
+            fresh[casc.len()..].fill(false);
+        }
         let lit = self.sky.sun.max_element() > 1e-5;
         for (i, c) in casc.iter_mut().enumerate() {
             let period = if self.q.level == 0 { [3u32, 6, 8, 8][i] } else { [1u32, 2, 4, 8][i] };
+            // A still redraws the wide maps now and then only: their texels are wider than what the
+            // disc of the sun adds. Its first frames, thrown away, share one set of maps.
+            let idle = self.frame > 0
+                && (self.frame < WARM || (self.frame - WARM) % [1u32, 1, 2, 4][i] != [0u32, 0, 0, 1][i] % [1u32, 1, 2, 4][i]);
+            if self.still {
+                if let (true, true, Some((m, ..))) = (tiled, idle, self.kept[i]) {
+                    c.0 = m;
+                    fresh[i] = false;
+                } else {
+                    self.kept[i] = Some((c.0, cam.pos, cam.dir(), sun));
+                }
+                continue;
+            }
             if let Some((m, eye, dir, s)) = self.kept[i]
-                && !self.still
                 && self.frame % period != period / 2
                 && eye.distance(cam.pos) < c.1 * if self.q.level == 0 { 0.2 } else { 0.12 }
                 && dir.dot(cam.dir()) > if self.q.level == 0 { 0.96 } else { [0.999, 0.97, 0.90, 0.80][i] }
@@ -1581,7 +1601,6 @@ impl Renderer {
         let mut names = vec![];
         let t = self.targets.as_ref().unwrap();
         let p = &self.pipes;
-        let tiled = self.still && self.q.tiles > 1;
         // Long submissions are reset by the driver of small GPUs: stills are cut in many short ones.
         let flush = |enc: &mut wgpu::CommandEncoder| {
             let done = std::mem::replace(enc, dev.create_command_encoder(&Default::default()));
@@ -1857,10 +1876,10 @@ impl Renderer {
             };
             {
                 // Plants of every tile cast shadows before any tile is shaded.
-                for k in 0..n * n {
+                for k in (0..n * n).filter(|_| fresh[0] || fresh[suns]) {
                     sow_tile(&mut enc, k, 0);
                     for c in [0, suns] {
-                        if c == 0 && !lit {
+                        if !fresh[c] || c == 0 && !lit {
                             continue;
                         }
                         let mut r = enc.begin_render_pass(&wgpu::RenderPassDescriptor {

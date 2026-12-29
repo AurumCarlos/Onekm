@@ -113,3 +113,23 @@ fn walls_stop_the_walker() {
         p = q;
     }
 }
+
+/// What comes back from the disk is what was generated, down to the last byte.
+#[test]
+fn the_cache_changes_nothing() {
+    use crate::cache::Store;
+    let lib = grow_library();
+    let w = World::generate(4, &lib);
+    let (mut a, mut b) = (vec![], vec![]);
+    w.put(&mut a);
+    let back = World::get(&mut &a[..]).expect("readable");
+    back.put(&mut b);
+    assert!(a == b && back.digest() == w.hash, "the cached world differs");
+    assert!(World::get(&mut &a[..a.len() / 2]).is_none(), "half a file was accepted");
+    let s = w.trees[1000].spec();
+    let (mut a, mut b) = (vec![], vec![]);
+    let m = crate::trees::grow(&s);
+    m.put(&mut a);
+    crate::trees::Mesh::get(&mut &a[..]).unwrap().put(&mut b);
+    assert!(a == b && m.verts.len() > 10);
+}

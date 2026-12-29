@@ -597,3 +597,5 @@ pub fn settle(seed: u64, t: &Terrain, maps: &Maps, trees: &[Tree], paths: &[Path
     }
     out
 }
+
+crate::stored!(Beast { kind, pos, yaw, slope, size });

@@ -49,7 +49,7 @@ struct App {
 
 pub fn run(args: ViewArgs) -> Result<()> {
     let lib = trees::grow_library();
-    let world = World::generate(args.seed, &lib);
+    let world = World::open(args.seed, &lib);
     log(&format!("seed {} hash {}", world.seed, world.hash));
     let cams = capture::cameras(&world);
     let cam = cams.iter().find(|c| c.0 == "street").or(cams.iter().find(|c| c.0 == "river")).unwrap().1;

@@ -2698,3 +2698,5 @@ impl Site<'_> {
         })
     }
 }
+
+crate::stored!(Found { kind, at, front, r, seed });

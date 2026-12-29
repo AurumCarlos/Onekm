@@ -461,3 +461,14 @@ pub fn crossing(kind: Way, river: bool, wide: f32) -> Crossing {
         _ => Crossing::Stones,
     }
 }
+
+impl crate::cache::Store for Way {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.push(*self as u8)
+    }
+    fn get(b: &mut &[u8]) -> Option<Self> {
+        use Way::*;
+        [Road, Track, Sunken, Trail, Lost, Run].get(u8::get(b)? as usize).copied()
+    }
+}
+crate::stored!(Path { pts, half, kind, looped });

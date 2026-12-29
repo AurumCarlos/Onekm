@@ -949,3 +949,6 @@ impl Terrain {
         self.h.cubic(p)
     }
 }
+
+crate::stored!(Stream { pts, level, half });
+crate::stored!(Terrain { far, h, rock, scree, alluvium, moisture, flow, water_dist, water_level, streams, springs, lime, gneiss, depth, warm, seep });
