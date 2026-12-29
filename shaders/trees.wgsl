@@ -34,7 +34,7 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     let sweep = vec2f(sin(y * k + a) - sin(a), sin(y * k * 0.83 + b) - sin(b)) * amp - t.slope * (0.18 + 0.30 * c) * (1.0 - exp(-y / 0.7));
     q += vec3f(sweep.x, 0.0, sweep.y);
     // Roots and the lowest twigs lie on the slope.
-    q.y += dot(t.slope, q.xz) * mix(exp(-max(q.y, 0.0) / 0.45), 1.0, t.lying);
+    q.y += dot(t.slope, q.xz) * mix(exp(-max(q.y - 0.15, 0.0) / 0.70), 1.0, t.lying);
     return q;
 }
 
@@ -57,7 +57,8 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     if (g.quality > 0u && (radius > 0.03 && uvrw.y < 2.0 && t.lying < 0.5 || radius > 0.05 && uvrw.y < 2.0)) {
         let o = p * vec3f(1.0, 0.42, 1.0) / (0.10 + radius) + vec3f(f32(t.seed & 1023u), 0.0, f32((t.seed >> 10u) & 1023u)) * 0.37;
         let a = noise3d(o * 0.55, 211u); let b = noise3d(o * 1.5, 212u);
-        let foot = select(0.0, exp(-max(p.y, 0.0) / (0.10 + 1.3 * radius)), t.lying < 0.5);
+        // Only the stem swells at the foot: the roots that leave it stay thin.
+        let foot = select(0.0, exp(-max(p.y, 0.0) / (0.10 + 1.3 * radius)), t.lying < 0.5) * smoothstep(2.6, 1.5, length(p.xz) / radius);
         // Dead wood sinks, splits and swells more unevenly than living trunks.
         let rot = 1.0 + 0.9 * t.lying; lump = rot * (0.12 * a.w + 0.06 * b.w) - 0.015 + foot * (0.30 + 0.55 * max(a.w, 0.0));
         let gd = (a.xyz * 0.55 * 0.12 + b.xyz * 1.5 * 0.06) * vec3f(1.0, 0.42, 1.0) / (0.10 + radius) * radius; ln = normalize(nn - (gd - nn * dot(gd, nn)));
@@ -155,10 +156,10 @@ fn shoot_vertex(vi: u32, ii: u32, detail: u32) -> VOut {
             // Blades reach sideways, hang by their own weight and turn their face to the light.
             var ax = normalize(axis * mix(0.55, 1.6, last) + side * s * mix(0.85, 0.12, last) - vec3f(0.0, 0.26 + 2.4 * droop, 0.0) + r.yzw * 0.55);
             var fc = normalize(nrm + r2.xyz * 0.62 + vec3f(0.0, 0.25, 0.0)); fc = normalize(fc - ax * dot(fc, ax)); let sd = cross(ax, fc);
-            let curl = 0.16 + 0.34 * r2.w; let fold = 0.20 + 0.22 * r.w;
+            let curl = -0.10 + 0.72 * r2.w * r2.w + 0.22 * r2.w; let fold = 0.12 + 0.42 * r.w * r.w;
             let stalk = 0.10 * l;
             q = foot + ax * (stalk + v * l) + sd * u * l * form.y * 0.5 * (1.0 - 0.15 * fold)
-              + fc * l * (abs(u) * form.y * fold - curl * v * v + 0.03 * sin(v * 11.0 + r.x * 6.0) * abs(u));
+              + fc * l * (abs(u) * form.y * fold - curl * v * v + 0.055 * sin(v * 10.0 + r.x * 6.0 + 2.0 * sign(u)) * abs(u));
             n2 = normalize(fc - sd * u * fold * 1.2 + ax * curl * 1.6 * v);
             uv = vec4f(u, v, crown, l);
         }
@@ -185,7 +186,12 @@ fn leaf_cut(v: VOut) -> bool {
         let n = max(9.0 * exp2(-max(ceil(log2(fwidth(v.uv.x) * 9.0)), 0.0)), 2.0);
         return needle_sdf(v.uv.x, v.uv.y, r, n) > 0.0;
     }
-    return leaf_sdf(u32(W_LEAF[sp].z), v.uv.x, v.uv.y, r) > 0.0;
+    if (leaf_sdf(u32(W_LEAF[sp].z), v.uv.x, v.uv.y, r) > 0.0) { return true; }
+    // By October something has eaten one leaf in three; the ribs are left for last.
+    let h = u01x4(hash_u((v.id & 0xfffffu) ^ 0x3b1u));
+    if (h.x > 0.36 || g.quality < 2u) { return false; }
+    let q = v.uv.xy * vec2f(2.2, 5.0) + h.yz * 40.0;
+    return noise2(q, 234u) + 0.35 * noise2(q * 3.1, 235u) > 0.46 + 0.35 * h.w + 0.5 * (1.0 - smoothstep(0.02, 0.10, abs(v.uv.x)));
 }
 @fragment fn fs_leaf(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
     if (leaf_cut(v)) { discard; }

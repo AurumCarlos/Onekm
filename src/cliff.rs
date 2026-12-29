@@ -31,7 +31,7 @@ pub fn beds(seed: u64, t: &Terrain, out: &mut Vec<Part>) {
         let p = at(i);
         let k = t.h.index(p);
         let steep = Vec2::new(h[i + 1] - h[i], h[i + M] - h[i]).length();
-        t.lime.d[k] > 0.5 && t.rock.d[k] > 0.22 && steep > 0.70 && t.water_dist.d[k] > 1.5
+        t.lime.d[k] > 0.5 && t.rock.d[k] > 0.32 && steep > 0.75 && t.water_dist.d[k] > 1.5
     };
     let cells: Vec<usize> = (0..M * M).filter(|i| i % M > 1 && i % M < M - 2 && i / M > 1 && i / M < M - 2 && bare(*i)).collect();
     if cells.is_empty() {
@@ -138,8 +138,14 @@ fn course(s: u32, t: &Terrain, line: &[Vec2], level: f32, th: f32, hard: f32, rn
         // Some beds part in two or three thinner ones for the length of a block.
         let parts = if th > 0.4 && rng.chance(0.45) { 2 + rng.below(2) } else { 1 };
         let mut low = level - 0.5 * th;
+        // The last bed under the turf ends with it instead of standing out of the plateau.
+        let turf = [a, mid, b].iter().map(|q| *q + face * (ahead - 2.4)).map(|q| t.height(q) + dip(q)).fold(f32::MAX, f32::min);
+        let top = (level + 0.5 * th).min(turf + 0.10);
         for k in 0..parts {
-            let high = if k + 1 == parts { level + 0.5 * th } else { low + (level + 0.5 * th - low) * rng.range(0.25, 0.65) };
+            let high = if k + 1 == parts { top } else { low + (top - low) * rng.range(0.25, 0.65) };
+            if high - low < 0.07 {
+                break;
+            }
             let half = Vec3::new(0.5 * a.distance(b), 0.5 * (high - low) * rng.range(1.02, 1.16), rng.range(0.7, 1.1) + 0.3 * th);
             let c = mid + face * (ahead - half.z + if parts > 1 { 0.16 * rng.signed() } else { 0.0 });
             let at = Vec3::new(c.x, 0.5 * (low + high) - dip(mid), c.y);

@@ -1767,9 +1767,10 @@ fn grindstone(k: &mut Kit, t: &Terrain) {
 }
 fn millstone(k: &mut Kit, t: &Terrain) {
     let g = gy(k, t, 0.0, 0.0);
-    let q = Quat::from_rotation_x(FRAC_PI_2 - 0.30) * Quat::from_rotation_z(k.rng.signed() * 0.1);
+    // Broken and left flat by the way: nothing would hold it upright.
+    let q = Quat::from_rotation_x(0.13) * Quat::from_rotation_z(k.rng.signed() * 0.1);
     let m = local(k, t);
-    let c = v3(0.0, g + 0.55, 0.0);
+    let c = v3(0.0, g + 0.08, 0.0);
     k.put(shape::CYL, m, c, q, v3(0.66, 0.12, 0.66)).p0 = 1.0;
     k.put(shape::CYL, mat::SIGNAL, c + q * v3(0.0, 0.1202, 0.0), q, v3(0.11, 0.001, 0.11)).p0 = 1.0;
     let l = k.out.parts.last_mut().unwrap();
@@ -2395,7 +2396,11 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
                 continue;
             }
             if site.room(at, THINGS[kind].r, &taken, 0.5) && rng.chance(0.35) {
-                drop(out, &mut taken, &mut used, kind, at, d, rng.u32() as u64);
+                let seed = rng.u32() as u64;
+                if THINGS[kind].name == "heap of sand" && matches!(maps.parcel[t.h.index(at)][0], land::PASTURE | land::HAY) {
+                    continue;
+                }
+                drop(out, &mut taken, &mut used, kind, at, d, seed);
             }
         }
     }
@@ -2409,7 +2414,11 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
         let Some(kind) = pick(&mut rng, &used, site.offers(p, None) & !(YARD | FOOT)) else { continue };
         if site.room(p, THINGS[kind].r, &taken, 6.0) {
             let a = rng.f() * TAU;
-            drop(out, &mut taken, &mut used, kind, p, Vec2::new(cos(a), sin(a)), rng.u32() as u64);
+            let seed = rng.u32() as u64;
+            // Building sand is tipped by a house, not in the middle of the hay.
+            if THINGS[kind].name != "heap of sand" {
+                drop(out, &mut taken, &mut used, kind, p, Vec2::new(cos(a), sin(a)), seed);
+            }
         }
     }
     // Where the loop is still silent for long, because the ground is steep or because what was

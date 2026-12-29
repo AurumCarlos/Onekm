@@ -273,7 +273,7 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         let top = match s.form {
             Form::Bush => h * rng.range(0.35, 0.75),
             Form::Coppice => lerp(base, h, 0.55 * lead + 0.10) * rng.range(0.70, 1.08),
-            _ => lerp(base * 1.05, h * 0.97, if s.form == Form::Open { lead * 0.6 } else { lead }),
+            _ => lerp(base * 1.05, h * 0.97, if s.form == Form::Open { lead * (0.35 + 0.65 * ((s.seed >> 5) % 101) as f32 / 100.0) } else { lead }),
         };
         let mut d = (Vec3::Y + out * tilt).normalize();
         let (f1, f2) = (rng.range(0.5, 1.1), rng.range(1.3, 2.6));
@@ -637,16 +637,18 @@ fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
         .map(|c| c.pts[0])
         .collect();
     for (foot, r) in feet {
-        let n = 4 + rng.below(4);
-        let turn = rng.f() * TAU;
+        // Stems of a stool share its roots: each sends one or two outward.
+        let shared = s.form == Form::Coppice;
+        let n = if shared { 1 + rng.below(2) } else { 4 + rng.below(4) };
+        let turn = if shared { atan2(foot.z, foot.x) } else { rng.f() * TAU };
         let mut spurs = vec![];
         for k in 0..n {
-            let a = turn + (k as f32 + 0.6 * rng.signed()) / n as f32 * TAU;
+            let a = turn + if shared { 0.7 * rng.signed() } else { (k as f32 + 0.6 * rng.signed()) / n as f32 * TAU };
             let strong = rng.range(0.35, 1.0);
             // The trunk swells toward each root, and the root leaves it at ground level.
             spurs.push((a, strong));
-            let len = r * rng.range(3.5, 9.0) * (0.5 + 0.5 * strong) + 0.25;
-            let big = r * (0.16 + 0.24 * strong);
+            let len = r * rng.range(3.0, 6.0) * (0.5 + 0.5 * strong) + 0.20;
+            let big = r * (0.14 + 0.19 * strong);
             let mut dir = flat(a);
             let mut p = foot + dir * r * 0.75;
             let m = 13;
@@ -656,10 +658,10 @@ fn roots(g: &mut Grown, s: &Spec, rng: &mut Rng) {
                 let t = j as f32 / m as f32;
                 dir = (dir + flat(rng.f() * TAU) * 0.26).normalize();
                 p += dir * len / m as f32;
-                let rad = big * pow(1.0 - t, 0.7) + 0.004;
+                let rad = big * pow(1.0 - t, 1.1) + 0.004;
                 // Two thirds buried from the start; it dives, and sometimes shows its back again.
-                let show = 0.10 - 0.55 * smooth(0.15, 1.0, t) + 0.38 * sin(t * bump.0 + bump.1);
-                p.y = r * 0.5 * exp(-t * len / (0.55 * r)) + rad * show.min(0.45) - 0.02 * t;
+                let show = 0.02 - 0.80 * smooth(0.10, 0.8, t) + 0.34 * sin(t * bump.0 + bump.1);
+                p.y = r * 0.35 * exp(-t * len / (0.35 * r)) + rad * (show.min(0.45) - 0.35) - 0.02 * t;
                 c.push((p, rad));
             }
             g.chains.push(Chain { pts: c, tissue: Tissue::Bark, cap: false, collar: 0.0 });
@@ -743,7 +745,8 @@ fn topple(g: &mut Grown, s: &Spec, rng: &mut Rng) {
     if (s.seed >> 9) % 5 != 0 {
         let r = s.bole;
         let o = Vec3::new(0.02, lift, 0.0);
-        let pts = [(0.0, 1.02), (0.4, 0.96), (0.9, 0.72), (1.5, 0.34)]
+        // Snapped short, with long splinters: not whittled to a point.
+        let pts = [(0.0, 1.02), (0.25, 1.00), (0.5, 0.96), (0.7, 0.88)]
             .map(|(x, k)| (o + Vec3::new(-x * r, 0.10 * x * r * rng.signed(), 0.12 * x * r * rng.signed()), r * k))
             .to_vec();
         g.chains.push(Chain { pts, tissue: Tissue::Bark, cap: true, collar: 0.0 });
@@ -944,7 +947,7 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
                 for j in 0..=seg {
                     let a = Vec3::from(v[(ring + j as u32) as usize].p);
                     let h = hash2f(s.seed as u32 ^ b0, (j % seg) as i32, q as i32);
-                    let p = end + (a - end) * f + d * (er * rough).min(0.09) * (h - 0.25) * if q == 0 { 0.6 } else { 1.0 };
+                    let p = end + (a - end) * f + d * (er * rough).min(if lying && er > 0.08 { 0.24 } else { 0.09 }) * (h - 0.25) * if q == 0 { 0.6 } else { 1.0 };
                     let nn = (d + (a - end).normalize_or_zero() * rough * (h - 0.5)).normalize_or(d);
                     let o = oct(nn);
                     v.push(WoodVertex {

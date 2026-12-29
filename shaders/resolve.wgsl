@@ -592,7 +592,13 @@ struct Out { @location(0) hdr: vec4f }
             c = mix(c, vec3f(0.175, 0.165, 0.145) * (1.0 + 0.4 * noise2(vec2f(wp.x * 0.02, wp.y * 0.16), 9u)), bare);
             s = Surf(c, 0.95, normalize(ng + vec3f(tr.dir.x, 0.0, tr.dir.y) * 0.45 * wood * (1.0 - bare)), 0.0, vec3f(0.0), 0.1, 1.0 - 0.45 * wood * (1.0 - bare) * smoothstep(0.3, 0.7, tr.d1), 0.02);
         } }
-        case K_PART: { if (GROUP == 1u) { s = part_surface(parts[low], wp, ng, fp, ma.z + 0.35 * exp(-max(wp.y - hg, 0.0) * 1.4) - 0.1, inside, low); } }
+        case K_PART: { if (GROUP == 1u) {
+            let mat = (parts[low].shape_mat >> 8u) & 255u; let rock = mat == 1u || mat == 22u || mat == 23u; var shade = 0.0;
+            if (rock && g.quality > 1u) { shade = map_at(wp.xz, 1u).z; }
+            s = part_surface(parts[low], wp, ng, fp, ma.z + 0.35 * exp(-max(wp.y - hg, 0.0) * 1.4) - 0.1 + 0.16 * shade, inside, low);
+            // Under trees stone is black with algae, leaf stains and runs, never bare.
+            if (shade > 0.0) { let st = fbm3(wp * vec3f(1.0, 0.45, 1.0), 3.1, 0.5, 6u, fp, 172u).w; s.alb = mix(s.alb, s.alb * vec3f(0.46, 0.45, 0.38), shade * smoothstep(-0.45, 0.25, st)); }
+        } }
         case K_WOOD: { if (GROUP == 2u) {
             if (((low >> 20u) & 0xffu) >= 40u) { // coat: fine hair over the painted colour
                 let sp = ((low >> 20u) & 0xffu) - 40u; let curl = select(1.0, 0.0, sp >= 8u && sp <= 10u); let small = select(1.0, 3.0, sp >= 5u && sp <= 7u);
@@ -605,6 +611,12 @@ struct Out { @location(0) hdr: vec4f }
             if (tissue == 0u) {
                 s = bark_surface(sp, r, aux, ng, fp);
                 if ((low & 0x80000u) != 0u && g.quality > 0u) { peeled(&s, r, aux, ng, fp); }
+                // Within arm's reach bark is all crumbs, cracks and dust.
+                if (g.quality > 1u && fp < 0.0025) {
+                    let near = 1.0 - smoothstep(0.0010, 0.0025, fp); let q = wp * 1.0 + r.xyz * 3.0;
+                    let cr = crease3(q, 75.0, 0.0050, 6u, fp, 198u); let gt = grit(q, fp, 199u);
+                    s.alb *= mix(1.0, clamp(1.0 + 95.0 * cr.w, 0.40, 1.45) * (1.0 + 0.5 * gt.tone), near); s.n = normalize(mix(s.n, bump(s.n, cr.xyz * 1.5 + gt.gr * 1.3), near)); s.occ *= mix(1.0, sat(0.95 + 60.0 * cr.w), near);
+                }
                 let old = smoothstep(0.012, 0.07, aux.z);
                 // Splashed soil, dust and humus stain whatever touches the ground.
                 let foot = exp(-max(wp.y - hg, 0.0) * 11.0) * (0.75 + 0.5 * noise2(wp.xz * 40.0 + wp.y * 31.0, 168u)); s.alb = mix(s.alb, vec3f(0.085, 0.062, 0.042), 0.70 * foot); s.occ *= 1.0 - 0.35 * foot;
@@ -616,7 +628,11 @@ struct Out { @location(0) hdr: vec4f }
                 let w = 0.010 * noise3d(pp * 9.0 + r.xyz * 9.0, 161u).w; let ring = fract((q + w) / 0.0045); let b = fbm3(pp + r.xyz * 5.0, 60.0, 0.0030, 6u, fp, 162u);
                 var c = mix(vec3f(0.27, 0.185, 0.105), vec3f(0.17, 0.115, 0.070), r.x) * (1.0 - 0.35 * smoothstep(0.4, 0.95, ring) * vis(220.0, fp)) * (1.0 + 60.0 * b.w);
                 let ck = noise2(vec2f(a * 3.2 + r.y * 40.0, q * 3.0), 163u); c *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.05, abs(ck))) * smoothstep(0.2, 0.9, q / max(aux.z, 0.01));
-                c = mix(c, vec3f(0.12, 0.10, 0.085), 0.55 * r.z); s = Surf(c, 0.92, bump(ng, b.xyz * 1.6), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
+                c = mix(c, vec3f(0.12, 0.10, 0.085), 0.55 * r.z);
+                // A snapped log is torn, grey with rain and rotten from the heart.
+                let torn = f32((low & 0x80000u) != 0u); let tear = fbm3(pp * vec3f(1.0, 1.0, 0.35) + r.yzx * 7.0, 26.0, 0.012, 5u, fp, 167u); let heart = smoothstep(0.75, 0.25, q / max(aux.z, 0.01) + 25.0 * tear.w);
+                c = mix(c, mix(vec3f(0.135, 0.115, 0.090) * (1.0 + 45.0 * tear.w), vec3f(0.050, 0.032, 0.018), 0.85 * heart), torn);
+                s = Surf(c, 0.92, bump(ng, b.xyz * 1.6 + tear.xyz * 2.5 * torn), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
                 overgrow(&s, wp, ng, ma.z + 0.05, 1.0, fp);
             } else { // earth held by torn roots
                 let b = fbm3(wp, 14.0, 0.016, 8u, fp, 164u); let gt = grit(wp, fp, 165u);
@@ -631,14 +647,14 @@ struct Out { @location(0) hdr: vec4f }
             var c = foliage_colour(sp, low, r); var n = ng; let size = max(aux.w, 0.004); let form = W_LEAF[sp]; let turn = f32((low >> 14u) & 63u) / 63.0; var occ = 1.0; var ro = 0.50; var tr = 0.62;
             if (form.z != 6.0) {
                 let near = 1.0 - smoothstep(0.035, 0.16, fp / size); let ve = veins_n(aux.x, aux.y, fp / size, vein_pairs(sp)); let blotch = noise2(aux.xy * vec2f(4.0, 8.0) + r.xy * 30.0, 141u);
-                c = mix(c, c * 1.55 + vec3f(0.015, 0.02, 0.004), ve.x * 0.45 * near) * (1.0 + 0.20 * blotch * near);
+                c = mix(c, c * 1.55 + vec3f(0.015, 0.02, 0.004), ve.x * 0.60 * near) * (1.0 + 0.34 * blotch * near) * (1.0 + 0.30 * noise2(aux.xy * vec2f(13.0, 24.0) + r.zx * 50.0, 143u) * near);
                 // Autumn starts at the edge and between the veins; green lasts along them.
                 let edge = smoothstep(0.35, 0.95, abs(aux.x) + 0.35 * aux.y) + 0.5 * blotch - 0.6 * ve.x; let going = smoothstep(0.15, 0.5, turn) * smoothstep(0.95, 0.6, turn);
                 c = mix(c, mix(W_GOLD[sp], W_RUST[sp], smoothstep(0.6, 1.0, edge)), going * smoothstep(0.35, 0.9, edge) * 0.75 * near);
                 let spot = smoothstep(0.50, 0.60, noise2(aux.xy * vec2f(9.0, 17.0) + r.zw * 90.0, 142u) + 0.12 * turn) * step(0.45, r.w); c = mix(c, vec3f(0.085, 0.045, 0.020), spot * 0.75 * near);
                 // No two leaves alike, no leaf of one tone: paler along the rib, duller at the foot, one half in the shade of the other.
                 c *= (0.72 + 0.56 * r.x) * (0.80 + 0.30 * aux.y) * (1.0 + 0.16 * sign(aux.x) * (r.y - 0.5) * 2.0) * (1.0 + 0.25 * (1.0 - smoothstep(0.0, 0.16, abs(aux.x))));
-                let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.30 * near);
+                let t = normalize(cross(ng, vec3f(0.31, 0.77, 0.55))); n = normalize(ng + (t * ve.y + cross(ng, t) * ve.z) * 0.62 * near + 0.22 * near * noised(aux.xy * vec2f(3.0, 6.0) + r.xy * 30.0, 144u).yzx * vec3f(1.0, 0.3, 1.0));
                 if (sp == 11u || sp == 12u) { ro = 0.42; tr = 0.15; } else { ro = 0.46 + 0.25 * turn; }
             } else { c *= 0.75 + 0.5 * aux.y; ro = 0.55; tr = 0.30; }
             // A distant crown drawn on one card shades itself like the real one.
@@ -712,9 +728,10 @@ struct Out { @location(0) hdr: vec4f }
         let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0 * sieve; let nd = dot(s.n, d);
         c += dif * sky * open * indoor * mix(1.0, s.occ, 0.55) * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
         c += 1.15 * dif * near_.yzw * mix(1.0, s.occ, 0.5) * (1.0 + 0.8 * s.trans);
-        // Crowns glow with the sun and the sky they strain: warm, from above, and shut out of every hollow.
+        // Crowns glow with the sun and the sky they strain: warm, from above and from the sunny side,
+        // and shut out of every hollow.
         let glow = (g.sun_col * max(g.sun.y, 0.0) * 0.0125 + g.sky_up * 0.050) * vec3f(1.06, 1.0, 0.68) * sat(shade * 1.1);
-        c += dif * glow * (0.16 + 0.84 * near_.x) * mix(0.42, 1.0, close_) * mix(1.0, s.occ, 0.7) * (0.62 + 0.50 * max(nd, 0.0) + 0.30 * s.n.y) * indoor * (1.0 + 0.8 * s.trans);
+        c += dif * glow * (0.16 + 0.84 * near_.x) * mix(0.42, 1.0, close_) * mix(1.0, s.occ, 0.7) * 1.08 * max(0.50 + 0.50 * max(nd, 0.0) + 0.34 * s.n.y + 0.42 * dot(s.n.xz, normalize(g.sun.xz)), 0.10) * indoor * (1.0 + 0.8 * s.trans);
     } else {
         sky_vis *= under;
         c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.03, 1.05, 0.74), sat((1.0 - under) * 1.9)) * sky_vis * mb;

@@ -480,7 +480,7 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
                 let along = (h1 - h0) / (q.height * 0.55);
                 bad += 3.0 * smooth(0.40, 0.60, along.abs());
                 // A torn plate of roots beside a way is cleared with the rest.
-                bad += 9.0 * (maps.path.d[t.h.index(q.p)] < 2.4) as u8 as f32;
+                bad += 9.0 * (maps.path.d[t.h.index(q.p)] < 3.6) as u8 as f32;
                 for i in 1..=n {
                     let p = q.p + d * i as f32 * 0.8;
                     if p.abs().max_element() > crate::terrain::HALF {
@@ -516,14 +516,15 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
         .par_iter()
         .enumerate()
         .filter(|(_, q)| q.height > 0.28 || q.form == Form::Stump)
-        .map(|(k, q)| settle(s, t, &v, &bins, k, q, lib))
+        .map(|(k, q)| settle(s, t, maps, &v, &bins, k, q, lib))
         .collect();
     report(&v);
     Forest { trees, stand: site.iter().map(|s| s.stand as u8).collect() }
 }
 
 /// Turns the end state of a plant into the shape of a tree.
-fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, lib: &Library) -> Tree {
+#[allow(clippy::too_many_arguments)]
+fn settle(s: u32, t: &Terrain, maps: &Maps, v: &[Plant], bins: &Bins, k: usize, q: &Plant, lib: &Library) -> Tree {
     let mut rng = Rng::new(q.seed as u64, 0x5e771e);
     let w = &WOODS[q.sp as usize];
     let mut form = q.form;
@@ -567,6 +568,24 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
         form = Form::Open;
     }
     let i = t.h.index(q.p);
+    // Whoever walks here breaks the twigs in the way: low crowns stop at the edge of a path, and
+    // tall trees keep no branch under head height above it.
+    let mut base = q.base * low;
+    if maps.path.d[i] < q.crown * 1.4 {
+        for (n, side) in sides.iter_mut().enumerate() {
+            let a = n as f32 / 8.0 * TAU;
+            let d = Vec2::new(cos(a), sin(a));
+            let far = *side * q.crown;
+            let clear = (1..16).map(|m| m as f32 * 0.25).take_while(|x| *x < far).find(|x| maps.path.d[t.h.index(q.p + d * *x)] < 0.25);
+            if let Some(x) = clear {
+                if q.height > 6.5 {
+                    base = base.max(2.6);
+                } else {
+                    *side = (x / q.crown).max(0.12);
+                }
+            }
+        }
+    }
     let slope = t.h.gradient(q.p);
     // Crowns move toward the gap, and trunks creep downhill with the soil.
     let lean = lean / 8.0 * 0.13 - slope * 0.05 * rng.f() + Vec2::new(rng.signed(), rng.signed()) * 0.025;
@@ -585,7 +604,7 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
         height,
         radius: q.crown.max(0.2),
         bole,
-        base: q.base * low,
+        base,
         sides,
         fine: true,
         seed: q.seed as u64,
