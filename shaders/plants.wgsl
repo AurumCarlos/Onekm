@@ -41,7 +41,7 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
 @vertex fn vs_blade_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut { return blade(vi, ii, 10u); }
 @vertex fn vs_blade_far(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut { return blade(vi, ii, 4u); }
 @fragment fn fs_blade(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
-    if (in_lens(v.pos)) { discard; }
+    if (in_lens(v.pos, v.id)) { discard; }
     return gout(select(-v.n, v.n, ff), vec4f(v.uv.xy, select(1.0, 0.0, ff), v.uv.w), v.id);
 }
 
@@ -62,7 +62,7 @@ fn blade(vi: u32, ii: u32, last: u32) -> VOut {
     return VOut(view.vp * vec4f(rel, 1.0), rot_y(n, ys.x), vec4f(uv.xyz, uv.w * ys.y), (K_PLANT << 28u) | ii);
 }
 @fragment fn fs_plant(v: VOut, @builtin(front_facing) ff: bool) -> GOut {
-    if (in_lens(v.pos)) { discard; }
+    if (in_lens(v.pos, v.id)) { discard; }
     let k = u32(v.uv.z + 0.5); let organ = k & 15u;
     if (organ == 1u || organ == 7u || organ == 9u || organ == 11u || organ == 12u || organ == 14u) {
         if (k >= 16u && leaf_sdf(k >> 4u, v.uv.x, v.uv.y, f32(v.id & 15u)) > 0.0) { discard; }

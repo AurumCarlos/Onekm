@@ -99,10 +99,13 @@ fn overgrow(s: ptr<function, Surf>, p: vec3f, ng: vec3f, moist: f32, expo: f32, 
     if (k > 0.0) {
         // Single shoots only within reach of the hand; farther off they would be a salt of dots.
         let f = crease3(TURN * p, 210.0, 0.0022, 4u, fp, 73u) * (1.0 - smoothstep(0.0004, 0.0014, fp));
-        let tuft = fbm3(p + 0.03 * n1_.xyz + 0.012 * cr_.xyz, 37.0, 0.0065, 4u, fp * 2.2, 74u);
+        let tuft = fbm3(p + 0.03 * n1_.xyz + 0.012 * cr_.xyz, 37.0, 0.0065, 5u, fp * 1.2, 74u);
         // Two or three kinds share a log: a dark one, a golden one, and what has dried on top.
         let kind_ = smoothstep(-0.12, 0.12, noise3d(p * 3.3, 80u).w + 0.35 * crumb);
         var c = mix(mix(vec3f(0.030, 0.042, 0.014), vec3f(0.046, 0.054, 0.015), kind_), mix(vec3f(0.066, 0.086, 0.034), vec3f(0.112, 0.112, 0.036), kind_), sat(0.46 + 42.0 * tuft.w + 120.0 * f.w)); c = mix(c, vec3f(0.128, 0.104, 0.050), 0.45 * sat(crumb * 1.8 - 0.2 + rag_)) * (0.78 + 0.44 * smoothstep(-0.3, 0.4, crumb));
+        // Tufts the size of a thumb, each its own green, with dark seams between them.
+        let clump = noise3d(p * vec3f(31.0) + 0.05 * cr_.xyz, 82u).w + 0.55 * noise3d(p * 83.0, 83u).w * vis(83.0, fp); let seam = 1.0 - smoothstep(0.0, 0.16, abs(noise3d(p * 19.0 + 0.2 * n1_.xyz, 84u).w));
+        c *= (1.0 + 0.75 * clamp(clump, -0.75, 0.9)) * (1.0 - 0.42 * seam * vis(19.0, fp));
         (*s).alb = mix((*s).alb, c, k); (*s).rough = mix((*s).rough, 1.0, k); (*s).spec = mix((*s).spec, 0.02, k);
         // Cushions stand proud of the bark: their rims turn away and shade the crack around them.
         let rim = 4.0 * k * (1.0 - k); let gk = 0.38 * n1_.xyz + 0.42 * cr_.xyz + 0.30 * rg_.xyz;
@@ -289,6 +292,10 @@ fn peeled(s: ptr<function, Surf>, seed: vec4f, aux: vec4f, ng: vec3f, fp: f32) {
     let blue = noise3d(p * vec3f(3.1, 1.1, 3.1), 196u).w; c *= 1.0 - 0.42 * smoothstep(0.05, 0.40, blue + 0.3 * dust);
     // Drying cracks.
     let ck = noise3d(vec3f(p.x * 21.0, y * 1.3, p.z * 21.0), 186u).w; let crack = (1.0 - smoothstep(0.0, 0.055, abs(ck))) * smoothstep(0.0, 0.3, noise3d(p * 1.7, 187u).w) * smoothstep(0.03, 0.09, rad); c *= 1.0 - 0.65 * crack; occ -= 0.5 * crack;
+    // Seen from a few steps: long splits, streaks of rain and strips where the bark still holds.
+    let far_ = noise3d(vec3f(p.x * 8.0, y * 0.55, p.z * 8.0), 211u).w + 0.35 * noise3d(vec3f(p.x * 27.0, y * 2.2, p.z * 27.0), 212u).w; let split_ = (1.0 - smoothstep(0.0, 0.045 + fp * 6.0, abs(far_))) * smoothstep(0.05, 0.12, rad); c *= 1.0 - 0.60 * split_; occ -= 0.35 * split_;
+    let streak = noise3d(vec3f(p.x * 15.0, y * 0.35, p.z * 15.0), 213u).w + 0.4 * noise3d(vec3f(p.x * 44.0, y * 1.1, p.z * 44.0), 214u).w; c *= 0.86 + 0.55 * clamp(streak, -0.6, 0.6);
+    let held = smoothstep(0.30, 0.36, noise3d(p * vec3f(6.0, 1.6, 6.0), 215u).w + 0.4 * noise3d(p * vec3f(24.0, 9.0, 24.0), 216u).w); c = mix(c, vec3f(0.075, 0.058, 0.043) * (1.0 + 0.8 * fb.w * 60.0), 0.85 * held);
     let v1 = vis(300.0, fp);
     if (v1 > 0.0 && rad > 0.03) {
         let uv = vec2f(ph * rad, y) + 0.006 * vec2f(noise2(vec2f(ph * rad, y) * 45.0, 188u), noise2(vec2f(ph * rad, y) * 45.0, 189u));

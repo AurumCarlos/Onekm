@@ -84,8 +84,8 @@ drop it (`world::shade`), slopes beyond 31 to 42 degrees lose it (`world::slide`
 
 ## The lens
 
-No camera stands inside a plant. Leaves, blades, low plants and twigs under 3 cm fade out between 46
-and 36 cm from the lens, in the game as in stills (`shaders/lens.wgsl`).
+No camera stands inside a plant. Leaves, blades, low plants and twigs under 3 cm go leaf by leaf between 48
+and 38 cm from the lens, in the game as in stills (`shaders/lens.wgsl`).
 
 G-buffer values are 16-bit floats. Where that is too coarse (place along a stem), whole units
 travel in one channel and the remainder in another.

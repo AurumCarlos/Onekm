@@ -13,7 +13,7 @@ fn fallen_at(cell: vec3i, k: u32) -> Fallen {
     return Fallen((vec3f(cell) + r.xyz) * LC, h, r.w * 2.0 * PI, 0.58 + 0.44 * r2.y, select(r2.w, 0.4 * r2.w - 0.5, k >= LPER), r2.z, r2.x);
 }
 // Holes down to the humus, a hand or two across, decided cube by cube so that no leaf is cut.
-fn litter_hole(cell: vec3i) -> f32 { return smoothstep(0.12, 0.52, noise3d(vec3f(cell) * 0.41, 811u).w); }
+fn litter_hole(cell: vec3i) -> f32 { return smoothstep(0.03, 0.42, noise3d(vec3f(cell) * 0.41, 811u).w); }
 fn fallen_len(sp: u32, f: Fallen) -> f32 { return clamp(W_LEAF[sp].x, 0.045, 0.135) * f.long; }
 // Two directions in the plane of the ground.
 fn floor_x(n: vec3f) -> vec3f { return normalize(vec3f(1.0, 0.0, 0.0) - n * n.x); }

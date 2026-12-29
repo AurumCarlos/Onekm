@@ -579,7 +579,7 @@ are the gap to the photographs with its floor of 5.5, and the loop.
 at 35 cm. `still --random <n> --series eye|ground` draws them.
 
 **A camera cannot stand inside a plant.** In the game as in the probes, leaves, blades, low plants
-and twigs thinner than 3 cm fade out between 46 and 36 cm from the lens (`shaders/lens.wgsl`).
+and twigs thinner than 3 cm go leaf by leaf between 48 and 38 cm from the lens (`shaders/lens.wgsl`).
 Litter, trunks and stones do not: one can walk around those.
 
 **Hidden places.** Twenty positions, ten of each series over seeds 1, 2 and 3, are in
@@ -681,3 +681,35 @@ as a walker sees it.
 - Leaves drift against trunks and between roots, higher here than there. Roots are longer and dive
   later.
 - Moss mixes a dark and a golden species, dries on top, and leaves gaps.
+
+**Blind A/B after step 5.** The twenty reference places, v0.3.0 against the version in progress,
+three critics, each with its own shuffle, majority vote:
+
+| | New wins | Old wins | Share |
+|---|---|---|---|
+| Whole image | 16 | 4 | 80 % |
+| Litter | 19 | 0 | 100 % |
+| Plants | 13 | 4 | 76 % |
+| Trunks, wood, moss | 10 | 9 | 53 % |
+
+Litter is settled. For the rest the critics named foliage half transparent near the lens, ivy
+veins drawn too hard, bark too contrasted and moss like noise. Second approach: each leaf
+goes at its own distance instead of the whole branch turning to glass, veins are thinner and differ from leaf to leaf, crests of bark lost their
+chalk, and single shoots of moss are only drawn within reach of the hand.
+
+## Step 6: the loop
+
+`onekm loop --step 5` walks the two kilometres and draws, every five metres, the identifiers of what
+lies ahead of a walker (640x360, eyes at 1.62 m). A find counts when it covers 0.08 % of the image,
+nothing in front, less than 25 m away. A first version that looked every ten metres missed finds
+that show for a few steps only; five metres is the figure to use.
+
+**Cause of the empty stretches.** The generator counted a find by the ground it takes: a spider's
+web or a handful of feathers was worth a cart. On flanks nothing fitted, and it kept trying. It now
+computes what a walker gets: the outline of the parts, the lie of the land in between, and the
+direction of the gaze, which follows the path up and down. Between two steep banks, a milestone, a boundary stone or a waymark
+stands in the verge. No new kind of object was added.
+
+**The round bush** seen everywhere was the only sapling the chestnut had in the library, a smooth ball.
+There are five now (three to five for the other species), as ragged as bushes, and eight shapes per
+shrub instead of four, each with its own height, spread, lean and browsed side.

@@ -1468,7 +1468,7 @@ pub const HERBS: &[Herb] = &[
     Herb { layer: FEET, patch: 1.5, fill: 0.55, rate: 0.16, host: on(&[BEECH]), light: [0.0, 0.8], cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.2, 0.1, 0.05], [0.20, 0.12, 0.065]], ..h("Beech mast", Debris, beech_mast) },
     Herb { layer: FEET, patch: 1.5, fill: 0.50, rate: 0.08, host: on(&[HAZEL]), cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.30, 0.18, 0.08], [0.20, 0.12, 0.065]], ..h("Hazelnut", Debris, hazel_nut) },
     Herb { layer: FEET, stages: 2, patch: 1.3, fill: 0.20, rate: 0.10, host: on(&[PINE, DOUGLAS]), cols: [[0.2, 0.15, 0.05], [0.1; 3], [0.2, 0.1, 0.05], [0.22, 0.14, 0.085]], ..h("Cone", Debris, cone) },
-    Herb { stages: 3, light: [0.0, 0.7], patch: 2.0, fill: 0.60, rate: 0.26, cols: [[0.1; 3], [0.1; 3], [0.1; 3], [0.150, 0.120, 0.090]], ..h("Twig", Debris, twig) },
+    Herb { stages: 3, light: [0.0, 0.7], patch: 2.0, fill: 0.85, rate: 0.46, cols: [[0.1; 3], [0.1; 3], [0.1; 3], [0.150, 0.120, 0.090]], ..h("Twig", Debris, twig) },
     Herb { layer: FEET, light: [0.0, 0.7], patch: 2.0, fill: 0.40, rate: 0.10, cols: [[0.1; 3], [0.1; 3], [0.1; 3], [0.160, 0.115, 0.080]], ..h("Bark flake", Debris, bark_flake) },
     Herb { layer: FEET, light: [0.0, 0.95], patch: 9.0, fill: 0.12, rate: 0.006, ground: 3, cols: [[0.1; 3], [0.1; 3], [0.30, 0.28, 0.26], [0.08, 0.10, 0.20]], ..h("Feather", Debris, feather) },
     Herb { layer: FEET, light: [0.0, 0.95], patch: 8.0, fill: 0.10, rate: 0.012, edge: 0.3, cols: [[0.1; 3], [0.1; 3], [0.1; 3], [0.045, 0.032, 0.022]], ..h("Deer droppings", Debris, pellets) },

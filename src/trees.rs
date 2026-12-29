@@ -961,34 +961,59 @@ fn mesh(mut g: Grown, s: &Spec, rng: &mut Rng) -> Mesh {
             // Broken wood is splintered, sawn wood nearly flat.
             let d = (end - pts[pts.len() - 2].0).normalize_or(Vec3::Y);
             let rough = if s.form == Form::Stump { 0.10 } else { 1.3 };
-            let ring = v.len() as u32 - w;
+            let ring = v.len() - w as usize;
             let c0 = v.len() as u32;
-            let rings = if er > 0.05 { 3 } else { 1 };
+            // Thick breaks are looked at closely: they get a mesh of their own, fine enough for the
+            // torn fibres to stand out, instead of a few large facets.
+            let (fine, rings) = if er > 0.05 { (4usize, 9usize) } else { (1, 1) };
+            let n = seg * fine;
+            let deep = (er * rough).min(if lying && er > 0.08 { 0.16 } else { 0.09 });
+            let salt = s.seed as u32 ^ b0;
+            let (ax, ay) = d.any_orthonormal_pair();
+            let rim = |j: usize| {
+                let (i, t) = ((j % n) / fine, (j % fine) as f32 / fine as f32);
+                Vec3::from(v[ring + i].p).lerp(Vec3::from(v[ring + i + 1].p), t) - end
+            };
+            let rims: Vec<Vec3> = (0..=n).map(rim).collect();
+            // It broke along two or three planes, and the fibres tore each at its own length.
+            let torn = |q: Vec3| {
+                let (x, y) = (q.dot(ax), q.dot(ay));
+                let plane = noise(salt, x / (er * 0.9), y / (er * 0.9)) + 0.45 * noise(salt ^ 1, x / (er * 0.35), y / (er * 0.35));
+                let fibre = noise(salt ^ 2, x / 0.011, y / 0.011) + 0.6 * noise(salt ^ 3, x / 0.005, y / 0.005);
+                deep * (0.62 * plane + if fine > 1 { 0.16 * fibre } else { 0.0 })
+            };
+            let at = |q: usize, j: usize| {
+                let f = 1.0 - q as f32 / (rings as f32 + 0.35);
+                let a = rims[j % n] * f;
+                end + a + d * torn(a) * if q == 0 { 0.6 } else { 1.0 }
+            };
             for q in 0..=rings {
                 let f = 1.0 - q as f32 / (rings as f32 + 0.35);
-                for j in 0..=seg {
-                    let a = Vec3::from(v[(ring + j as u32) as usize].p);
-                    let h = hash2f(s.seed as u32 ^ b0, (j % seg) as i32, q as i32);
-                    let p = end + (a - end) * f + d * (er * rough).min(if lying && er > 0.08 { 0.24 } else { 0.09 }) * (h - 0.25) * if q == 0 { 0.6 } else { 1.0 };
-                    let nn = (d + (a - end).normalize_or_zero() * rough * (h - 0.5)).normalize_or(d);
+                for j in 0..=n {
+                    let p = at(q, j);
+                    let round = at(q, j + 1) - at(q, (j + n - 1) % n);
+                    let inward = at((q + 1).min(rings), j) - at(q.saturating_sub(1), j);
+                    let nn = round.cross(inward).normalize_or(d);
+                    let nn = if nn.dot(d) < 0.0 { -nn } else { nn };
                     let o = oct(nn);
                     v.push(WoodVertex {
                         p: p.to_array(),
                         n: [(o.x * 32767.0) as i16, (o.y * 32767.0) as i16],
-                        uv: [er * f, j as f32 / seg as f32 + 2.0 * Tissue::Wood as u8 as f32, er, 0.0],
+                        uv: [er * f, j as f32 / n as f32 + 2.0 * Tissue::Wood as u8 as f32, er, 0.0],
                         sp: [s.species as u16, 0],
                     });
                 }
             }
+            let w = n as u32 + 1;
             for q in 0..rings as u32 {
-                for j in 0..seg as u32 {
+                for j in 0..n as u32 {
                     let a = c0 + q * w + j;
                     idx.extend([a, a + 1, a + w, a + 1, a + w + 1, a + w]);
                 }
             }
             // The last ring closes on itself.
             let a = c0 + rings as u32 * w;
-            for j in 1..seg as u32 - 1 {
+            for j in 1..n as u32 - 1 {
                 idx.extend([a, a + j, a + j + 1]);
             }
         }

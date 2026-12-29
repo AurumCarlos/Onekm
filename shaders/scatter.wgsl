@@ -66,7 +66,7 @@ fn litter(c: vec2i, at: vec2f, m: Ground) {
     for (var y = i32(floor((hg.x - half_) / LC)); y <= i32(floor((hg.x + half_) / LC)); y++) {
         let cell = vec3i(c.x, y, c.y); let hole = litter_hole(cell);
         for (var k = 0u; k < per; k++) {
-            let f = fallen_at(cell, k); if (f.keep > cov * 1.2 - 0.75 * hole) { continue; }
+            let f = fallen_at(cell, k); if (f.keep > cov * 1.2 - 0.85 * hole) { continue; }
             let q = f.c.xz; let d = length(q - g.cam.xz) / ring.r_out; let flat_ = 1.0 - smoothstep(0.62, 0.97, d);
             if (flat_ <= 0.02 || any(abs(q) > vec2f(HALF_KM))) { continue; }
             let rel = ground_relief(q, m, max(0.02, d * ring.r_out * 0.004));

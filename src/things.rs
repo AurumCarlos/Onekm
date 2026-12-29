@@ -379,18 +379,20 @@ fn cairn(k: &mut Kit, t: &Terrain) {
     let mut y = gy(k, t, 0.0, 0.0);
     let h = k.rng.range(0.4, 1.0);
     let y0 = y;
+    // Whatever stone a passer-by picked up, set where it would hold: a heap, not a tower.
     while y < y0 + h {
         let u = 1.0 - (y - y0) / h;
-        let n = 1 + (u * 5.0) as i32;
-        let th = k.rng.range(0.025, 0.055);
+        let n = 1 + (u * 9.0) as i32;
+        let th = k.rng.range(0.022, 0.050);
         for i in 0..n {
-            let a = i as f32 / n as f32 * TAU + k.rng.f();
-            let d = if n == 1 { 0.0 } else { 0.05 + 0.20 * u };
-            let q = any(k, 0.08);
-            let s = k.rng.range(0.08, 0.15);
-            block(k, m, v3(cos(a) * d, y + th, sin(a) * d), q, v3(s * 1.2, th, s));
+            let a = i as f32 * 2.4 + k.rng.f();
+            let d = 0.34 * u * ((i as f32 + 0.3) / n as f32).sqrt();
+            let q = Quat::from_rotation_y(k.rng.f() * TAU) * any(k, 0.16);
+            let s = k.rng.range(0.06, 0.15) * (0.6 + 0.4 * u);
+            let (up, thick) = (th * k.rng.range(0.7, 1.2), th * k.rng.range(0.8, 1.5));
+            block(k, m, v3(cos(a) * d, y + up, sin(a) * d), q, v3(s * 1.2, thick, s));
         }
-        y += th * 1.9;
+        y += th * 1.6;
     }
 }
 fn boundary_stone(k: &mut Kit, t: &Terrain) {

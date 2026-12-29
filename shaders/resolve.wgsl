@@ -192,7 +192,7 @@ fn leaf_floor(s: ptr<function, Surf>, wp: vec3f, m: Ground, fp: f32, ng: vec3f) 
     let blot = noise3d(wp * 5.0, 71u).w + 0.6 * noise3d(wp * 14.0, 72u).w * vis(14.0, fp); let damp = 1.0 - 0.26 * g.damp * (0.5 + m.moist) - 0.2 * g.wet;
     let mean = mix(fallen_mean(sp0), fallen_mean(sp1), share) * damp; let b = vec3i(floor(wp / LC - 0.5));
     // Holes seen from afar, where single leaves have melted together.
-    let hollow = smoothstep(0.12, 0.52, noise3d(wp / LC * 0.41, 811u).w); let lay = sat(1.0 - exp(-2.3 * max(cov * 1.2 - 0.75 * hollow, 0.0)));
+    let hollow = smoothstep(0.03, 0.42, noise3d(wp / LC * 0.41, 811u).w); let lay = sat(1.0 - exp(-2.3 * max(cov * 1.2 - 0.85 * hollow, 0.0)));
     let fade = 1.0 - smoothstep(0.016, 0.042, fp); let far = mean * 0.80 * (1.0 + 0.20 * blot + 0.24 * noise3d(wp * 33.0, 74u).w * vis(33.0, fp));
     if (fade <= 0.0 || g.quality == 0u) {
         (*s).alb = mix((*s).alb, far, lay * 0.95); (*s).rough = mix((*s).rough, 0.85, lay); return lay;
@@ -200,7 +200,7 @@ fn leaf_floor(s: ptr<function, Surf>, wp: vec3f, m: Ground, fp: f32, ng: vec3f) 
     let ex = floor_x(ng); let ez = cross(ex, ng); let per = select(LPER + LOLD, 8u, g.quality == 1u);
     var top = -9.0; var win: Fallen; var sp = 0u; var uv = vec2f(0.0); var len = 0.1; var ax = ex; var shade = 1.0;
     for (var i = 0u; i < 8u; i++) {
-        let cell = b + vec3i(vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u)); let hole = litter_hole(cell); let kept = vec2f(cov * 1.2 - 0.75 * hole, cov * 1.5 - 0.45 * hole); if (kept.y <= 0.0) { continue; }
+        let cell = b + vec3i(vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u)); let hole = litter_hole(cell); let kept = vec2f(cov * 1.2 - 0.85 * hole, cov * 1.5 - 0.45 * hole); if (kept.y <= 0.0) { continue; }
         for (var k = 0u; k < per; k++) {
             let f = fallen_at(cell, k); if (f.keep > select(kept.x, kept.y, k >= LPER)) { continue; }
             let o = wp - f.c; let away = dot(o, ng); if (abs(away) > LREACH) { continue; }
@@ -666,14 +666,16 @@ struct Out { @location(0) hdr: vec4f }
                 let id = low & 0x7ffffu; let lies = (low & 0x80000u) != 0u; let moss = moss_on(wp, ng, select(aux.w, 0.35, lies), id); overgrow(&s, wp, ng, moss * 1.60 - 0.78 + 0.3 * (ma.z - 0.5) + 0.42 * noise3d(wp * 4.3, 173u).w, old * smoothstep(0.012, 0.045, wp.y - hg), fp);
             } else if (tissue == 1u) { // broken or sawn wood: rings, rays, checks, rot from the middle
                 let q = aux.x; let a = fract(aux.y) * 2.0 * PI; let pp = vec3f(cos(a) * q, 0.0, sin(a) * q);
-                let w = 0.010 * noise3d(pp * 9.0 + r.xyz * 9.0, 161u).w; let ring = fract((q + w) / 0.0045); let b = fbm3(pp + r.xyz * 5.0, 60.0, 0.0030, 6u, fp, 162u);
+                let w = 0.010 * noise3d(pp * 9.0 + r.xyz * 9.0, 161u).w; let ring = fract((q + w) / 0.0045); let torn = f32((low & 0x80000u) != 0u);
+                // Torn fibres have sides: their grain lives in space, not on the flat of a cut.
+                let gp = mix(pp + r.xyz * 5.0, wp, torn); let b = fbm3(gp, 60.0, 0.0030, 6u, fp, 162u);
                 var c = mix(vec3f(0.27, 0.185, 0.105), vec3f(0.17, 0.115, 0.070), r.x) * (1.0 - 0.35 * smoothstep(0.4, 0.95, ring) * vis(220.0, fp)) * (1.0 + 60.0 * b.w);
                 let ck = noise2(vec2f(a * 3.2 + r.y * 40.0, q * 3.0), 163u); c *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.05, abs(ck))) * smoothstep(0.2, 0.9, q / max(aux.z, 0.01));
                 c = mix(c, vec3f(0.12, 0.10, 0.085), 0.55 * r.z);
                 // A snapped log is torn, grey with rain and rotten from the heart.
-                let torn = f32((low & 0x80000u) != 0u); let tear = fbm3(pp * vec3f(1.0, 1.0, 0.35) + r.yzx * 7.0, 26.0, 0.012, 5u, fp, 167u); let heart = smoothstep(0.75, 0.25, q / max(aux.z, 0.01) + 25.0 * tear.w);
-                c = mix(c, mix(vec3f(0.135, 0.115, 0.090) * (1.0 + 45.0 * tear.w), vec3f(0.050, 0.032, 0.018), 0.85 * heart), torn);
-                s = Surf(c, 0.92, bump(ng, b.xyz * 1.6 + tear.xyz * 2.5 * torn), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
+                let tear = fbm3(gp, 26.0, 0.012, 5u, fp, 167u); let heart = smoothstep(0.75, 0.25, q / max(aux.z, 0.01) + 25.0 * tear.w);
+                c = mix(c, mix(vec3f(0.115, 0.096, 0.074) * (1.0 + 45.0 * tear.w), vec3f(0.050, 0.032, 0.018), 0.85 * heart), torn); let sliver = crease3(gp, 95.0, 0.0040, 5u, fp, 217u); c *= mix(1.0, clamp(1.0 + 110.0 * sliver.w, 0.35, 1.5), torn);
+                s = Surf(c, 0.92, bump(ng, b.xyz * 1.6 + (tear.xyz * 2.5 + sliver.xyz * 1.4) * torn), 0.0, vec3f(0.0), 0.0, 1.0, 0.03);
                 overgrow(&s, wp, ng, ma.z + 0.05, 1.0, fp);
             } else { // earth held by torn roots
                 let b = fbm3(wp, 14.0, 0.016, 8u, fp, 164u); let gt = grit(wp, fp, 165u);
