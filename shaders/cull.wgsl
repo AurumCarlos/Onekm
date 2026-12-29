@@ -18,7 +18,7 @@ struct Args { index_count: u32, instance_count: atomic<u32>, first_index: u32, b
     // Thin objects that would not cover a sample are dropped as well.
     let shape = p.shape_mat & 0xffu;
     var lod = 2u;
-    if (px > 70.0) { lod = 0u; } else if (px > 11.0) { lod = 1u; }
+    if (px > 70.0) { lod = 0u; } else if (px > select(11.0, 4.5, (p.shape_mat & 0x2000000u) != 0u)) { lod = 1u; }
     if (view.shadow > 0.5) { lod = select(2u, 1u, px > 40.0); }
     let b = shape * 3u + lod;
     let slot = atomicAdd(&args[b].instance_count, 1u);

@@ -41,6 +41,10 @@ impl Studio {
         let lib = trees::grow_library();
         log(&format!("tree library {:>6.2} s", t.elapsed().as_secs_f32()));
         let world = World::open(v.seed, &lib);
+        Studio::with(v, default_quality, size, gpu, world, lib)
+    }
+
+    fn with(v: &ViewArgs, default_quality: &str, size: UVec2, gpu: Gpu, world: World, lib: Library) -> Result<Studio> {
         log(&format!("{} parts, {} trees, hash {}", world.parts.len(), world.trees.len(), world.hash));
         let mut q = quality(v.quality.as_deref().or(Some(default_quality)), gpu.integrated())?;
         if default_quality != "low" {
@@ -103,6 +107,12 @@ impl Studio {
         println!("{}", out.display());
         Ok(())
     }
+}
+
+/// A camera as `--at` takes it.
+pub fn at(w: &World, c: &Camera) -> String {
+    let h = c.pos.y - w.ground(Vec2::new(c.pos.x, c.pos.z));
+    format!("{:.1},{h:.2},{:.1},{:.1},{:.1}", c.pos.x, c.pos.z, c.yaw.to_degrees(), c.pitch.to_degrees())
 }
 
 /// The twelve fixed cameras, from the whole kilometre to a hand's width.
@@ -344,7 +354,68 @@ pub fn walk(v: &ViewArgs, how: &str, out: &Path, frames: u32) -> Result<()> {
         let (p, q) = (pts[k], pts[k + 5]);
         let look = Vec3::new(q.x, s.world.footing(q, feet + 1.0) + 1.05, q.y);
         let cam = Camera::look(Vec3::new(p.x, feet + 1.62, p.y), look, 1.05);
+        println!("{gone:04.0}  --at {}", at(&s.world, &cam));
         s.still(&cam, frames, &out.join(format!("{gone:04.0}.png")))?;
+    }
+    Ok(())
+}
+
+/// Views frozen for the length of a version: name, seed, then x, height, z, yaw, pitch. The first
+/// six are the worst of the last sheet of v0.2.0.
+#[rustfmt::skip]
+const VIEWS: [(&str, u64, [f32; 5]); 12] = [
+    ("cliff", 1, [273.5, 1.62, 50.0, 25.6, 1.4]),
+    ("log", 2, [-159.3, 0.35, -150.8, 290.5, -11.1]),
+    ("bracken", 2, [-8.8, 1.62, -484.9, 319.9, -14.2]),
+    ("gully", 1, [-207.4, 1.62, 417.8, 162.2, -6.9]),
+    ("frond", 1, [-261.1, 0.35, 143.2, 9.8, -38.1]),
+    ("sapling", 1, [-369.1, 1.62, -84.2, 184.1, -5.2]),
+    ("lane", 1, [-101.4, 1.62, -55.2, 111.2, 9.6]),
+    ("terrace", 1, [-6.6, 1.62, -152.1, 160.0, -0.3]),
+    ("stream", 1, [-102.2, 1.25, 157.7, -146.8, -6.5]),
+    ("wood", 1, [-99.2, 1.62, 133.4, -67.5, 31.7]),
+    ("causse", 1, [300.2, 1.80, 0.0, 180.0, -15.1]),
+    ("village", 1, [123.1, 34.0, -159.5, 151.3, -23.1]),
+];
+
+pub fn views(v: &ViewArgs, only: &str, out: &Path, frames: u32) -> Result<()> {
+    let want: Vec<&str> = only.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    if let Some(n) = want.iter().find(|n| !VIEWS.iter().any(|x| x.0 == **n)) {
+        bail!("unknown view `{n}`: {}", VIEWS.map(|x| x.0).join(", "));
+    }
+    for seed in 1..=3 {
+        let mine: Vec<_> = VIEWS.iter().filter(|x| x.1 == seed && (want.is_empty() || want.contains(&x.0))).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let mut s = Studio::new(&ViewArgs { seed, ..v.clone() }, "still")?;
+        for (name, _, [x, h, z, yaw, pitch]) in mine {
+            let pos = Vec3::new(*x, s.world.ground(Vec2::new(*x, *z)) + h, *z);
+            let cam = Camera { pos, yaw: yaw.to_radians(), pitch: pitch.to_radians(), fov: 1.05 };
+            s.still(&cam, frames, &out.join(format!("{name}.png")))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn studio(v: &ViewArgs, what: &str, only: &str, out: &Path, frames: u32) -> Result<()> {
+    for one in what.split(',').map(str::trim) {
+        let lib = trees::grow_library();
+        let (world, cams) = crate::studio::scene(v.seed, one, &lib)?;
+        let gpu = Gpu::new(Gpu::instance(None), None)?;
+        let mut s = Studio::with(v, "still", parse_size(&v.size)?, gpu, world, lib)?;
+        s.r.clay = one == "clay";
+        for (name, cam) in cams.iter().filter(|c| c.0.contains(only)) {
+            s.still(cam, frames, &out.join(format!("{name}.png")))?;
+            let truth = out.join(format!("{name}_traced.png"));
+            if s.r.clay && !truth.exists() {
+                let size = (s.size.x / 2, s.size.y / 2);
+                let ground = s.world.ground(Vec2::new(cam.pos.x, cam.pos.z));
+                let px = crate::trace::trace(&s.world.parts, ground, cam, v.hour, size, 160);
+                crate::trace::develop(&px, size).save(&truth)?;
+                println!("{}", truth.display());
+            }
+        }
     }
     Ok(())
 }

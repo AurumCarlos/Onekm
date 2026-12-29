@@ -22,7 +22,9 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
     let r = u01x4(hash_u(t.seed)) * 2.0 - 1.0;
     var q = p * vec3f(t.wide, t.scale, t.wide);
     let e = t.pad * q.y;
-    q += vec3f(sin(q.y * 0.55 + r.z * 9.0), 0.0, sin(q.y * 0.47 + r.w * 9.0)) * 0.014 * e;
+    // Wider one way than the other, and never by the same amount.
+    q *= vec3f(1.0 + 0.16 * r.x * t.pad, 1.0, 1.0 - 0.16 * r.x * t.pad);
+    q += vec3f(sin(q.y * 0.55 + r.z * 9.0), 0.0, sin(q.y * 0.47 + r.w * 9.0)) * 0.022 * e;
     q = rot_y(q, t.yaw);
     q += vec3f(t.lean.x, 0.0, t.lean.y) * max(q.y, 0.0) * (1.0 - t.lying);
     // No trunk is straight: a slow sweep, and a foot that slid downhill before it stood up.
@@ -60,7 +62,13 @@ fn tree_point(t: Tree, p: vec3f) -> vec3f {
         let rot = 1.0 + 0.9 * t.lying; lump = rot * (0.12 * a.w + 0.06 * b.w) - 0.015 + foot * (0.30 + 0.55 * max(a.w, 0.0));
         let gd = (a.xyz * 0.55 * 0.12 + b.xyz * 1.5 * 0.06) * vec3f(1.0, 0.42, 1.0) / (0.10 + radius) * radius; ln = normalize(nn - (gd - nn * dot(gd, nn)));
     }
-    var q = tree_point(t, p + nn * radius * (keep * min(fat, 2.5) - 1.0 + lump));
+    // Cushions of moss stand a centimetre or two off the bark.
+    var pad = 0.0;
+    if (g.quality > 1u && radius > 0.035 && uvrw.y < 2.0 && p.y < 7.0 && length(base) < 40.0) {
+        let w = vec3f(t.x, t.y, t.z) + rot_y(p, t.yaw); let on = moss_on(w, rot_y(nn, t.yaw), select(max(p.y, 0.0), 0.35, t.lying > 0.5), t.seed & 0x7ffffu);
+        pad = on * (0.010 + 0.012 * sat(0.5 + 1.4 * noise3d(w * 13.0, 233u).w)) * min(radius / 0.08, 1.0);
+    }
+    var q = tree_point(t, p + nn * (radius * (keep * min(fat, 2.5) - 1.0 + lump) + pad));
     q += sway(vec3f(t.x, t.y, t.z) + q, q.y, f32(t.seed & 255u) / 255.0, uvrw.w) * (1.0 - t.lying);
     let rel = base + q;
     // The top bit of the seed tells dead trees from living ones.
@@ -145,8 +153,8 @@ fn shoot_vertex(vi: u32, ii: u32, detail: u32) -> VOut {
             let last = select(0.0, 1.0, j == SHOOT - 1u && form.w < 0.5);
             let l = leaf * (0.86 + 0.24 * r.x) * (0.75 + 0.35 * smoothstep(0.0, 0.5, y));
             // Blades reach sideways, hang by their own weight and turn their face to the light.
-            var ax = normalize(axis * mix(0.55, 1.6, last) + side * s * mix(0.85, 0.12, last) - vec3f(0.0, 0.22 + 2.4 * droop, 0.0) + r.yzw * 0.38);
-            var fc = normalize(nrm + r2.xyz * 0.42 + vec3f(0.0, 0.25, 0.0)); fc = normalize(fc - ax * dot(fc, ax)); let sd = cross(ax, fc);
+            var ax = normalize(axis * mix(0.55, 1.6, last) + side * s * mix(0.85, 0.12, last) - vec3f(0.0, 0.26 + 2.4 * droop, 0.0) + r.yzw * 0.55);
+            var fc = normalize(nrm + r2.xyz * 0.62 + vec3f(0.0, 0.25, 0.0)); fc = normalize(fc - ax * dot(fc, ax)); let sd = cross(ax, fc);
             let curl = 0.16 + 0.34 * r2.w; let fold = 0.20 + 0.22 * r.w;
             let stalk = 0.10 * l;
             q = foot + ax * (stalk + v * l) + sd * u * l * form.y * 0.5 * (1.0 - 0.15 * fold)
@@ -234,7 +242,7 @@ struct CardOut {
     return CardOut(view.vp * vec4f(rel, 1.0), c, (K_LEAF << 28u) | (sp << 20u) | (u32(t.phase * 63.0) << 14u) | (t.seed & 0x3fffu), vec4f(d, f32(t.seed & 0xfffu) * 0.37), vec4f(w, hh, el, size_px(hh, mid)));
 }
 // Returns coverage above zero and the height of the crown surface toward the eye.
-fn crown(uv: vec2f, sp: u32, el: f32, seed: f32, px: f32) -> vec3f {
+fn crown(uv: vec2f, sp: u32, el: f32, seed: f32, px: f32, slim: f32) -> vec3f {
     let fine = smoothstep(5.0, 16.0, px);
     let n1 = noised(uv * 2.6 + seed, 151u); let n2 = noised(uv * 6.5 + seed * 1.7, 152u);
     let n3 = noised(uv * 17.0 + seed * 2.9, 154u); let finer = smoothstep(12.0, 30.0, px);
@@ -245,16 +253,16 @@ fn crown(uv: vec2f, sp: u32, el: f32, seed: f32, px: f32) -> vec3f {
         let side = abs(uv.x) / max((1.02 - y) * select(1.0, 1.5, sp == 16u) * smoothstep(select(0.02, 0.30, sp == 16u), select(0.10, 0.45, sp == 16u), y) + 0.02, 0.01);
         r = mix(side + tier, length(uv), el * el);
     } else {
-        // An egg: widest a little below the middle.
-        let y = mix((uv.y + 0.10) / select(1.02, 0.80, uv.y < -0.10), uv.y, el);
-        r = length(vec2f(uv.x * 1.04, y));
-        // Trunk below the crown.
-        if (el < 0.8 && uv.y < -0.72 && abs(uv.x) < 0.05) { r = min(r, 0.7); }
+        // A dome on a trunk: broad shoulders, flat underneath. Trees in the open keep their branches low.
+        let foot = mix(0.10, 0.33, smoothstep(0.46, 0.34, slim)) * (0.8 + 0.4 * fract(seed * 3.7)); let h = uv.y * 0.5 + 0.5; let y = (h - foot) / (1.0 - foot) * 2.0 - 1.0;
+        let yy = mix((y + 0.22) / select(1.22, 0.78, y < -0.22), uv.y, el * el);
+        r = pow(pow(abs(uv.x), 2.4) + pow(abs(yy), 2.4), 1.0 / 2.4);
+        if (el < 0.8 && h < foot + 0.1 && abs(uv.x) * slim < 0.012) { r = min(r, 0.7); }
     }
     return vec3f(1.0 - r + rag - 0.10, n1.yz * 0.20 + n2.yz * 0.26 * fine + n3.yz * 0.30 * finer);
 }
 @fragment fn fs_card(v: CardOut) -> GOut {
-    let sp = (v.id >> 20u) & 0xffu; let c = crown(v.uv, sp, v.size.z, v.dir.w, v.size.w); if (c.x < 0.0) { discard; }
+    let sp = (v.id >> 20u) & 0xffu; let c = crown(v.uv, sp, v.size.z, v.dir.w, v.size.w, v.size.x / v.size.y * 0.5); if (c.x < 0.0) { discard; }
     let hole = 0.6 * noise2(v.uv * 6.0 + v.dir.w, 153u) + 0.5 * noise2(v.uv * 15.0 + v.dir.w, 155u); if (hole > 0.24 + 0.55 * c.x && v.size.w > 9.0) { discard; }
     let d = v.dir.xyz; let right = normalize(cross(vec3f(0.0, 1.0, 0.0), d) + vec3f(1e-5, 0.0, 0.0)); let up = cross(d, right);
     let q = v.uv * 0.92; let n = normalize(right * (q.x - c.y) + up * (q.y - c.z) + d * sqrt(max(1.0 - dot(q, q), 0.05)) + vec3f(0.0, 0.25, 0.0));
@@ -262,4 +270,4 @@ fn crown(uv: vec2f, sp: u32, el: f32, seed: f32, px: f32) -> vec3f {
     let sp_ = vec2f(v.uv.x * v.size.x / v.size.y, v.uv.y) * clamp(v.size.w * 0.6, 4.0, 60.0); let cell = hash2(vec2i(floor(sp_ + 1.3 * vec2f(noise2(sp_ * 0.7, 157u), noise2(sp_ * 0.7, 158u)))), v.id);
     return gout(n, vec4f(0.4, 0.5, sat(0.45 - 0.9 * hole + 0.35 * noise2(v.uv * 6.5 + v.dir.w * 1.7, 152u) + 0.35 * v.uv.y), 0.004), (v.id & 0xfff00000u) | leaf_seed(sp, f32((v.id >> 14u) & 63u) / 63.0, v.uv.y * 0.5 + 0.5, cell, cell));
 }
-@fragment fn fs_card_shadow(v: CardOut) { if (crown(v.uv, (v.id >> 20u) & 0xffu, v.size.z, v.dir.w, v.size.w).x < 0.0) { discard; } }
+@fragment fn fs_card_shadow(v: CardOut) { if (crown(v.uv, (v.id >> 20u) & 0xffu, v.size.z, v.dir.w, v.size.w, v.size.x / v.size.y * 0.5).x < 0.0) { discard; } }

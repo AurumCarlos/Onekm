@@ -62,8 +62,9 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     let scale = dist * zw; // reverse infinite depth: distance along this ray = scale / z
     let thick = clamp(scale / max(zs, 1e-6) - dist, 0.0, 12.0);
     var under = textureSampleLevel(t_scene, s_lin, ruv, 0.0).rgb;
-    under *= exp(-thick * vec3f(0.50, 0.46, 0.86)) * 0.92;
-    let inscatter = (g.sky_up * 0.6 + g.sun_col * 0.10 * sat(g.sun.y + 0.1)) * vec3f(0.015, 0.016, 0.009);
+    // Brown with the leaves it has steeped: clear over the pebbles, dark in the pools.
+    under *= exp(-thick * vec3f(1.15, 1.35, 2.30)) * 0.72;
+    let inscatter = (g.sky_up * 0.6 + g.sun_col * 0.10 * sat(g.sun.y + 0.1)) * vec3f(0.0050, 0.0046, 0.0022);
     under += inscatter * (1.0 - exp(-thick * 1.3));
     // Reflection: march the depth buffer, fall back to the sky.
     let rd = reflect(vd, n); var refl = sky_full(normalize(vec3f(rd.x, max(rd.y, 0.01), rd.z)), 3u);
@@ -72,7 +73,7 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     for (var i = 1; i <= 4; i++) { let s = f32(i * i) * 2.6; let q = p + rd.xz * s; let top = terrain_hg(q).x + map_at(q, 4u).w * 40.0;
         wall = max(wall, map_at(q, 1u).z * smoothstep(-1.5, 3.0, top - (lv.x + rd.y * s))); }
     // Under the crowns the mirror shows leaves, with a glint of sky where they part.
-    let roof = max(map_at(p, 1u).z, map_at(p + rd.xz * 6.0, 1u).z); wall = max(wall, smoothstep(0.10, 0.55, roof) * (1.0 - 0.35 * smoothstep(0.45, 0.65, noise2(p * 1.7 + n.xz * 25.0, 641u))));
+    let roof = max(map_at(p, 1u).z, map_at(p + rd.xz * 6.0, 1u).z); wall = max(wall, smoothstep(0.10, 0.55, roof) * (1.0 - 0.10 * smoothstep(0.45, 0.65, noise2(p * 1.7 + n.xz * 25.0, 641u))));
     refl = mix(refl, (g.sky_side * 0.30 + g.sun_col * 0.012) * vec3f(0.42, 0.50, 0.20) * 0.8, 0.96 * wall);
     refl *= mix(0.55, 1.0, smoothstep(0.0, 0.35, rd.y));
     var t = 0.25 + 0.4 * u01(hash2(vec2i(v.pos.xy), u32(g.frame)));
@@ -91,12 +92,12 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
     var c = mix(under, refl, fr);
     var hedge = 0.0; let sh = g.sun.xz / max(g.sun.y, 0.05);
     for (var i = 1; i <= 4; i++) { let up = f32(i) * f32(i) * 1.4; let q = p + sh * up; hedge = max(hedge, map_at(q, 1u).z * smoothstep(-1.5, 2.5, terrain_hg(q).x + map_at(q, 4u).w * 40.0 - lv.x - up)); }
-    let sun_vis = cloud_shadow(v.rel + g.cam) * (1.0 - 0.93 * hedge); let hv = normalize(g.sun - vd); let a2 = 0.0009 + fp * 0.004;
+    let sun_vis = cloud_shadow(v.rel + g.cam) * (1.0 - 0.93 * hedge); let hv = normalize(g.sun - vd); let a2 = 0.0009 + fp * 0.004; let lit = 1.0 - 0.96 * smoothstep(0.1, 0.6, map_at(p, 1u).z);
     let nh = sat(dot(n, hv)); let dd = nh * nh * (a2 - 1.0) + 1.0;
-    c += min(g.sun_col * sun_vis * a2 / (PI * dd * dd) * 0.25 * fr * 4.0 * sat(g.sun.y * 8.0), vec3f(40.0));
+    c += min(g.sun_col * sun_vis * lit * a2 / (PI * dd * dd) * 0.25 * fr * 4.0 * sat(g.sun.y * 8.0), vec3f(40.0));
     // Foam rides steep reaches and gathers along the edges.
     let fo = noise2((p - flow * fract(g.time * 0.25) * 4.0) * 3.0, 621u) + 0.5 * noise2((p - flow * fract(g.time * 0.25 + 0.5) * 4.0) * 9.0, 622u) + 0.35 * noise2(p * 40.0 - flow * g.time * 12.0, 623u) * vis(40.0, fp);
-    let want = smoothstep(0.06, 0.30, min(steep, 0.22)) + 0.55 * smoothstep(0.12, 0.01, depth0) * smoothstep(0.02, 0.05, steep);
+    let want = smoothstep(0.20, 0.42, steep);
     let foam = smoothstep(0.35, 0.8, fo + want * 1.1 - 0.35) * sat(want * 1.6);
     // Under the alders the sun hardly reaches it.
     let shade = 1.0 - 0.85 * smoothstep(0.1, 0.7, map_at(p, 1u).z);
@@ -120,7 +121,7 @@ fn ripples(p: vec2f, flow: vec2f, fp: f32, rough: f32) -> vec3f {
         }
     }
     // Fade in over the first centimetre so the waterline is not a hard cut.
-    let edge = smoothstep(0.0, 0.03, thick * max(-vd.y, 0.15));
+    let edge = smoothstep(0.0, 0.012, thick * max(-vd.y, 0.15));
     let bare = textureSampleLevel(t_scene, s_lin, uv, 0.0).rgb;
     return vec4f(mix(bare, apply_fog(c, v.rel, 1.0), edge), 1.0);
 }

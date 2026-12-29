@@ -104,7 +104,7 @@ impl Fault {
         let rim = self.rim + 5.0 * noise(s ^ 7, p.x / 150.0, p.y / 150.0) + 1.6 * noise(s ^ 8, p.x / 19.0, p.y / 19.0);
         let over = z - rim;
         let tall = (8.5 * smooth(-0.35, 0.30, noise(s ^ 9, p.x / 95.0, p.y / 95.0))).max(1.2);
-        let cliff = smooth(-1.3, 0.5, over);
+        let cliff = smooth(-0.80, 0.30, over);
         let flat = if over > 0.0 { over * 0.28 } else { over };
         // Lower beds: broken ledges a man high.
         let q = (z + 0.05 * p.x) / 7.5;
@@ -854,6 +854,50 @@ fn rills(
 }
 
 impl Terrain {
+    /// Even ground for `studio`, with water where `streams` says.
+    pub fn plain(s: u32, lime: bool, streams: Vec<Stream>, relief: &dyn Fn(Vec2) -> f32) -> Terrain {
+        let mut h = Grid::new(N, -HALF, STEP, 0.0);
+        for i in 0..N * N {
+            h.d[i] = relief(h.pos(i));
+        }
+        for st in &streams {
+            carve(&mut h, st, 0.28, 1.6, s ^ 2);
+        }
+        let mut t = Terrain {
+            far: vec![0.0; FAR_N * FAR_N],
+            rock: h.like(0.0),
+            scree: h.like(0.0),
+            alluvium: h.like(0.0),
+            moisture: h.like(0.0),
+            flow: h.like(0.0),
+            water_dist: h.like(16.0),
+            water_level: h.like(-1000.0),
+            streams,
+            springs: vec![],
+            depth: h.like(0.0),
+            warm: h.like(0.0),
+            seep: h.like(0.0),
+            lime: h.like(lime as u8 as f32),
+            gneiss: h.like(0.0),
+            h,
+        };
+        t.water_maps();
+        t.surface_masks(&t.h.like(0.0), s);
+        t
+    }
+
+    /// The edge of the causse as `generate` shapes it: it faces south for x < 0, north beyond.
+    pub fn ledge(s: u32) -> Terrain {
+        let fault = Fault { dir: Vec2::X, offset: -1e6, rim: 0.0, seed: s };
+        let cut = |p: Vec2| fault.causse(p, -0.42 * p.y * if p.x < 0.0 { 1.0 } else { -1.0 } + 0.6 * noise(s, p.x / 9.0, p.y / 9.0));
+        let mut t = Terrain::plain(s, true, vec![], &|p| cut(p).0);
+        for i in 0..N * N {
+            t.rock.d[i] = cut(t.h.pos(i)).1;
+        }
+        t.surface_masks(&t.h.like(0.0), s);
+        t
+    }
+
     fn water_maps(&mut self) {
         for (k, s) in self.streams.iter().enumerate() {
             let reach = if k == 0 { 40.0 } else { 14.0 };

@@ -8,15 +8,19 @@ mod beasts;
 mod build;
 mod cache;
 mod capture;
+mod cliff;
 mod gfx;
 mod plan;
+mod masonry;
 mod shapes;
 mod stats;
+mod studio;
 mod terrain;
 #[cfg(test)]
 mod tests;
 mod flora;
 mod history;
+mod trace;
 mod trees;
 mod undergrowth;
 mod ways;
@@ -119,6 +123,29 @@ enum Cmd {
         #[arg(long)]
         fov: Option<f32>,
     },
+    /// One element on plain ground, in the sun and in the shade, without the valley
+    Studio {
+        /// Elements separated by commas: wall_schist, wall_lime, cliff, stream, pond, floor, moss,
+        /// row, tree:<species>[:<form>], trunk:<species>, branch:<species>
+        what: String,
+        #[arg(long, default_value = "out/studio")]
+        out: PathBuf,
+        #[arg(long, default_value_t = 8)]
+        frames: u32,
+        /// Only the views whose name contains this
+        #[arg(long, default_value = "")]
+        only: String,
+    },
+    /// The twelve frozen views that judge a change, whatever their seed
+    Views {
+        /// Names separated by commas, all by default
+        #[arg(long, default_value = "")]
+        only: String,
+        #[arg(long, default_value = "out/views")]
+        out: PathBuf,
+        #[arg(long, default_value_t = 8)]
+        frames: u32,
+    },
     /// Random spots, camera 20 cm above the ground
     Probe {
         #[arg(long, default_value_t = 20)]
@@ -181,6 +208,8 @@ fn main() -> Result<()> {
             capture::shot(&v, &cam, at.as_deref(), &out, frames, fov, false)
         }
         Cmd::Still { random: Some(n), draw, from, out, frames, .. } => capture::random(&v, n, from, &out, frames, draw),
+        Cmd::Studio { what, out, frames, only } => capture::studio(&v, &what, &only, &out, frames),
+        Cmd::Views { only, out, frames } => capture::views(&v, &only, &out, frames),
         Cmd::Probe { count, out, frames, draw } => capture::probe(&v, count, &out, frames, draw),
         Cmd::Descent { steps, out, frames } => capture::descent(&v, steps, &out, frames),
         Cmd::Bench { seconds } => capture::bench(&v, seconds),
@@ -195,7 +224,7 @@ fn main() -> Result<()> {
         Cmd::Cams => {
             let w = world::World::open(v.seed, &trees::grow_library());
             for (n, c) in capture::cameras(&w) {
-                println!("{n:<10} {:>8.1} {:>7.1} {:>8.1}", c.pos.x, c.pos.y, c.pos.z);
+                println!("{n:<12} --at {}", capture::at(&w, &c));
             }
             Ok(())
         }

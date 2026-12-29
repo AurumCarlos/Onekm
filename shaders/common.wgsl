@@ -307,3 +307,12 @@ fn bed_relief(r0: vec3f, p: vec2f, m: Ground, fp: f32) -> vec3f {
     }
     return r;
 }
+
+// Where moss sits on a stem, 0..1: a sleeve at the foot, higher on the damp side, some trees more
+// than others. The vertex stage thickens the bark by it and the colour follows the same map.
+fn moss_on(p: vec3f, n: vec3f, above: f32, id: u32) -> f32 {
+    let own = f32((id >> 3u) & 255u) / 255.0; let north = sat(0.5 - 0.6 * n.z);
+    let v = 1.05 * exp(-above * (1.9 - 1.3 * own)) + 0.40 * north + 0.35 * (own - 0.5) + 0.30 * sat(n.y) - 0.10 * above
+          + 0.60 * noise3d(p * vec3f(2.4, 1.2, 2.4), 231u).w + 0.35 * noise3d(p * 7.0, 232u).w - 0.62;
+    return smoothstep(0.0, 0.26, v);
+}

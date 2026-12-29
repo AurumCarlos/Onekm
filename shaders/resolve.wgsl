@@ -83,10 +83,10 @@ fn relief_shadow(rel: vec3f) -> f32 {
     return s;
 }
 // Short march in the depth buffer for blades, pebbles and nails.
-fn contact(rel: vec3f, px: vec2f, len: f32) -> f32 {
+fn contact(rel: vec3f, to: vec3f, px: vec2f, len: f32) -> f32 {
     let j = u01(hash2(vec2i(px), u32(g.frame) * 3u));
     for (var i = 0; i < 7; i++) {
-        let q = rel + g.sun * len * (f32(i) + 0.3 + 0.7 * j) / 7.0;
+        let q = rel + to * len * (f32(i) + 0.3 + 0.7 * j) / 7.0;
         let c = g.vp * vec4f(q, 1.0);
         let uv = c.xy / c.w * vec2f(0.5, -0.5) + 0.5;
         if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return 1.0; }
@@ -96,12 +96,12 @@ fn contact(rel: vec3f, px: vec2f, len: f32) -> f32 {
     }
     return 1.0;
 }
-fn ao_at(px: vec2f, z: f32) -> f32 {
-    let b = vec2i(floor(px * 0.5 - 0.25)); var s = 0.0; var w = 0.0;
+fn ao_at(px: vec2f, z: f32) -> vec4f {
+    let b = vec2i(floor(px * 0.5 - 0.25)); var s = vec4f(0.0); var w = 0.0;
     for (var i = 0; i < 9; i++) {
         let q = b + vec2i(i % 3 - 1, i / 3 - 1);
         let zq = textureLoad(t_depth, clamp(q * 2, vec2i(0), vec2i(g.screen.xy) - 1), 0);
-        let k = 1.0 / (1e-3 + abs(zq - z) / max(z, 1e-6)); s += k * textureLoad(t_ao, clamp(q, vec2i(0), vec2i(textureDimensions(t_ao)) - 1), 0).x; w += k;
+        let k = 1.0 / (1e-3 + abs(zq - z) / max(z, 1e-6)); s += k * textureLoad(t_ao, clamp(q, vec2i(0), vec2i(textureDimensions(t_ao)) - 1), 0); w += k;
     }
     return s / w;
 }
@@ -339,7 +339,7 @@ fn soil_surface(wp: vec3f, ng: vec3f, m: Ground, fp: f32, dist: f32) -> Surf {
     }
     s.n = bump(nn, gr * mix(0.62, 1.0, max(gravel, tilled)));
     if (m.rock > 0.02) {
-        let rk = mat_rock(wp, normalize(mix(nn, ng, 0.3)), fp, m.moist);
+        var rk: Surf; let rn = normalize(mix(nn, ng, 0.3)); if (m.lime > 0.5) { rk = mat_cliff(wp, rn, fp, m.moist); } else { rk = mat_rock(wp, rn, fp, m.moist); }
         let k = smoothstep(0.25, 0.55, m.rock + 6.0 * rl.x * 0.2 + 0.25 * noise2(p * 2.7, 45u));
         s.alb = mix(s.alb, rk.alb, k); s.n = normalize(mix(s.n, rk.n, k)); s.rough = mix(s.rough, rk.rough, k); s.occ = mix(s.occ, rk.occ, k);
     }
@@ -496,18 +496,23 @@ fn part_surface(p: Part, wp: vec3f, ng: vec3f, fp: f32, moist: f32, inside: f32,
             s = w; s.alb = mix(pc, w.alb, k); s.rough = mix(0.62, w.rough, k); s.n = normalize(mix(bump(ng, quat_rot(q, gl)), w.n, k));
         }
         case 22u: { // schist: splits in leaves, grey-brown, stained by iron
-            let lay = fbm3(vec3f(lp.x, lp.y * 7.0, lp.z) + r.xyz * 9.0, 9.0, 0.010, 6u, fp, 191u); let st = fbm3(lp + r.xyz * 5.0, 5.0, 0.5, 4u, fp, 192u); let gt = grit(lp + r.xyz * 3.0, fp, 193u);
-            var c = mix(vec3f(0.150, 0.142, 0.132), vec3f(0.235, 0.205, 0.165), tint) * (0.72 + 0.55 * r.x) * (1.0 + 24.0 * lay.w) * (1.0 + 0.35 * gt.tone);
-            c = mix(c, vec3f(0.255, 0.150, 0.075), smoothstep(0.10, 0.45, st.w + 0.35 * (r.y - 0.5)) * 0.65); c = mix(c, vec3f(0.40, 0.385, 0.36), sat(gt.inc) * 0.35);
-            // Mica on the split faces.
-            s = Surf(c, 0.70, bump(ng, quat_rot(q, lay.xyz * vec3f(1.0, 7.0, 1.0)) * 0.8 + gt.gr), 0.0, vec3f(0.0), 0.0, sat(1.0 + 14.0 * lay.w), 0.045); overgrow(&s, wp, ng, moist + 0.10, 1.0, fp);
+            // Split faces are dull and uneven; the leaves only show as short steps, here and there.
+            let o1 = lp + r.xyz * 9.0; let rel = crease3(TURN * o1, 11.0, 0.0075, 6u, fp, 191u); let st = fbm3(o1, 6.0, 0.5, 5u, fp, 192u); let gt = grit(o1, fp, 193u);
+            let lay = noise3d(vec3f(o1.x * 13.0, o1.y * 95.0 + 5.0 * st.w, o1.z * 13.0), 198u); let lv = vis(70.0, fp) * smoothstep(0.05, 0.5, st.w + 0.5 * r.z - 0.1);
+            let blue = mix(vec3f(0.098, 0.104, 0.108), vec3f(0.158, 0.146, 0.126), smoothstep(0.2, 0.8, tint));
+            var c = mix(blue, vec3f(0.175, 0.118, 0.070), smoothstep(0.80, 1.0, r.w) * 0.7) * (0.62 + 0.80 * r.x) * (1.0 + 0.40 * st.w) * (1.0 + 13.0 * rel.w) * (1.0 + 0.35 * gt.tone);
+            // Iron stains from the joints, pale crusts of lichen, a few eyes of quartz.
+            c = mix(c, vec3f(0.215, 0.120, 0.056), smoothstep(0.28, 0.62, st.w + 0.45 * (r.y - 0.5)) * 0.55); c = mix(c, vec3f(0.36, 0.35, 0.325), sat(gt.inc) * 0.28);
+            c *= 1.0 - 0.30 * lv * smoothstep(0.05, 0.4, lay.w);
+            s = Surf(c, 0.74, bump(ng, quat_rot(q, transpose(TURN) * rel.xyz * 1.2 + vec3f(lay.x * 0.02, lay.y * 0.16, lay.z * 0.02) * lv) + gt.gr), 0.0, vec3f(0.0), 0.0, sat(1.0 + 16.0 * rel.w), 0.045); overgrow(&s, wp, ng, moist + 0.10, 1.0, fp);
         }
         case 23u: { // limestone: pale, pitted, greyed by lichens
             let a = fbm3(lp + r.xyz * 9.0, 6.0, 0.014, 7u, fp, 194u); let gt = grit(lp + r.xyz * 3.0, fp, 195u); let pt = noise3d(TURN * (lp + r.xyz) * 62.0, 196u); let pit = smoothstep(0.32, 0.58, pt.w) * vis(62.0, fp);
-            var c = mix(vec3f(0.355, 0.320, 0.255), vec3f(0.275, 0.260, 0.228), tint) * (0.78 + 0.40 * r.x) * (1.0 + 16.0 * a.w) * (1.0 + 0.28 * gt.tone) * (1.0 - 0.35 * pit);
-            c = mix(c, vec3f(0.165, 0.163, 0.152), 0.65 * smoothstep(-0.05, 0.40, noise3d(wp * 2.1, 197u).w + 0.25 * ng.y));
+            var c = mix(mix(vec3f(0.330, 0.272, 0.188), vec3f(0.245, 0.218, 0.172), tint), vec3f(0.300, 0.205, 0.118), 0.55 * smoothstep(0.62, 1.0, r.y)) * (0.60 + 0.62 * r.x) * (1.0 + 16.0 * a.w) * (1.0 + 0.28 * gt.tone) * (1.0 - 0.35 * pit);
+            c = mix(c, vec3f(0.142, 0.130, 0.108), 0.70 * smoothstep(-0.05, 0.40, noise3d(wp * 2.1, 197u).w + 0.25 * ng.y));
             s = Surf(c, 0.88, bump(ng, a.xyz + pt.xyz * TURN * 0.6 * pit + gt.gr), 0.0, vec3f(0.0), 0.0, sat(1.0 + 8.0 * a.w), 0.04); overgrow(&s, wp, ng, moist - 0.05, 1.0, fp);
         }
+        case 34u: { s = mat_cliff(wp, ng, fp, moist); s.alb *= 0.80 + 0.42 * r.x; overgrow(&s, wp, ng, moist - 0.12, 0.9, fp); }
         case 24u: { // flat paint, enamel, plastic: dirty, faded, chipped at the rim
             let c = array<vec3f, 8>(vec3f(0.62, 0.61, 0.57), vec3f(0.42, 0.045, 0.030), vec3f(0.60, 0.40, 0.045), vec3f(0.055, 0.13, 0.27), vec3f(0.055, 0.125, 0.060), vec3f(0.018, 0.018, 0.019), vec3f(0.55, 0.49, 0.36), vec3f(0.60, 0.20, 0.030))[u32(tint * 7.99)];
             let d = fbm3(wp, 6.0, 0.5, 5u, fp, 201u).w; let f = fbm3(wp, 60.0, 0.5, 4u, fp, 202u).w;
@@ -605,7 +610,7 @@ struct Out { @location(0) hdr: vec4f }
                 let foot = exp(-max(wp.y - hg, 0.0) * 11.0) * (0.75 + 0.5 * noise2(wp.xz * 40.0 + wp.y * 31.0, 168u)); s.alb = mix(s.alb, vec3f(0.085, 0.062, 0.042), 0.70 * foot); s.occ *= 1.0 - 0.35 * foot;
                 // What lies on the ground catches leaves and crumbs like the ground does.
                 if ((low & 0x80000u) != 0u && ng.y > 0.45 && g.quality > 0u) { let m = ground_at(wp.xz); var o = s; o.alb = mix(s.alb, vec3f(0.070, 0.050, 0.035), 0.6); leaf_floor(&o, wp.xz * 1.13 + 7.0, m, fp, ng); let on = smoothstep(0.76, 0.79, ng.y + 0.35 * noise2(wp.xz * 5.0, 169u) + 0.2 * noise2(wp.xz * 19.0, 170u)); s.alb = mix(s.alb, o.alb, on * mix(0.55, 0.95, 1.0 - smoothstep(0.004, 0.02, fp))); s.n = normalize(mix(s.n, o.n, on)); s.rough = mix(s.rough, o.rough, on); }
-                overgrow(&s, wp, normalize(ng + vec3f(0.0, 0.25, 0.0)), ma.z + 0.34 * exp(-aux.w * 0.75) - 0.10, old, fp);
+                let id = low & 0x7ffffu; let lies = (low & 0x80000u) != 0u; let moss = moss_on(wp, ng, select(aux.w, 0.35, lies), id); overgrow(&s, wp, ng, moss * 1.75 - 0.75 + 0.3 * (ma.z - 0.5), old, fp);
             } else if (tissue == 1u) { // broken or sawn wood: rings, rays, checks, rot from the middle
                 let q = aux.x; let a = fract(aux.y) * 2.0 * PI; let pp = vec3f(cos(a) * q, 0.0, sin(a) * q);
                 let w = 0.010 * noise3d(pp * 9.0 + r.xyz * 9.0, 161u).w; let ring = fract((q + w) / 0.0045); let b = fbm3(pp + r.xyz * 5.0, 60.0, 0.0030, 6u, fp, 162u);
@@ -674,6 +679,7 @@ struct Out { @location(0) hdr: vec4f }
         default: { s = Surf(vec3f(1.0, 0.0, 1.0), 1.0, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.04); }
     }
     s.alb = clamp(s.alb, vec3f(0.004), vec3f(0.9));
+    if (g.sky_dir.w > 1.5) { s = Surf(vec3f(0.25), 1.0, ng, 0.0, vec3f(0.0), 0.0, 1.0, 0.0); }
 
     let nl = dot(s.n, g.sun); var sh = 0.0;
     let leafy = s.trans > 0.0;
@@ -681,9 +687,9 @@ struct Out { @location(0) hdr: vec4f }
         sh = cloud_shadow(wp);
         if (kind != K_FAR) { sh *= shadow_at(rel, ng * select(sign(dot(ng, v)), sign(dot(ng, g.sun)), kind == K_LITTER), fc.xy); }
         sh *= relief_shadow(rel);
-        if (sh > 0.01 && dist < 14.0 && g.quality > 0u) { sh *= mix(contact(rel + ng * select(1.0, sign(dot(ng, g.sun)), kind == K_LITTER) * (0.005 + dist * g.pix * 1.5), fc.xy, contact_len), 1.0, smoothstep(8.0, 14.0, dist)); }
+        if (sh > 0.01 && dist < 14.0 && g.quality > 0u) { sh *= mix(contact(rel + ng * select(1.0, sign(dot(ng, g.sun)), kind == K_LITTER) * (0.005 + dist * g.pix * 1.5), g.sun, fc.xy, contact_len), 1.0, smoothstep(8.0, 14.0, dist)); }
     }
-    let ao = ao_at(fc.xy, z) * s.occ;
+    let near_ = ao_at(fc.xy, z); let ao = near_.x * s.occ;
     // Indoors the sky only enters through openings, which are listed as portal lights.
     let indoor = mix(1.0, 0.035, inside); sky_vis *= indoor;
     let f0 = mix(vec3f(s.spec), s.alb, s.metal); let dif = s.alb * (1.0 - s.metal);
@@ -694,17 +700,21 @@ struct Out { @location(0) hdr: vec4f }
     let mb = max(vec3f(ao), pow(vec3f(ao), 1.0 / (1.0 + 1.6 * dif)));
     let under = select(1.0, crowns_open(wp, s.n, hg), kind != K_FAR);
     if (g.sky_dir.w > 0.5 && kind != K_FAR) {
-        // Stills add up one direction of the sky per frame. What the crowns let through and what
-        // the ground sends back is a soft fill tinted by leaves.
-        let d = g.sky_dir.xyz; let open = mix(sky_open(rel, ng * sign(dot(ng, v)), fc.xy), 1.0, inside);
+        // Stills add up one direction of the sky per frame, with its own shadows down to the leaf
+        // that lies on another, and the light that the ground, trunks and crowns send back.
+        let d = g.sky_dir.xyz; let side = ng * sign(dot(ng, v)); var open = mix(sky_open(rel, side, fc.xy), 1.0, inside);
+        // The narrow shadow of whatever stands or lies close by, toward that direction.
+        var close_ = 1.0; let shade = 1.0 - under;
+        if ((open > 0.01 || shade > 0.05) && dist < 30.0) { let c0 = contact(rel + side * (0.004 + dist * g.pix * 1.5), d, fc.xy, 0.10 + 0.02 * dist); let c1 = contact(rel + side * (0.01 + dist * g.pix * 2.0), d, fc.xy, 0.6 + 0.04 * dist); close_ = mix((min(c0, c1) - 0.25) / 0.75, 1.0, smoothstep(18.0, 30.0, dist)); }
+        open *= close_;
         // Under the crowns the light has met leaves on its way, and lost most of its blue.
-        let sieve = mix(vec3f(1.0), vec3f(1.03, 1.05, 0.74), sat((1.0 - under) * 1.9));
+        let sieve = mix(vec3f(1.0), vec3f(1.05, 1.02, 0.62), sat(shade * 1.9));
         let sky = (sky_clear(d) * 0.75 + g.sky_side * 0.25) * 2.0 * sieve; let nd = dot(s.n, d);
-        let crease = mix(vec3f(1.0), mb, 0.55);
-        c += dif * sky * open * indoor * crease * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
-        let shade = 1.0 - under;
-        let fill = mix(ambient(s.n) * 0.16, (g.sky_up * 0.075 + g.sun_col * max(g.sun.y, 0.0) * 0.0075) * vec3f(1.05, 1.0, 0.74) * (0.75 + 0.35 * s.n.y), sat(shade * 1.1));
-        c += dif * fill * indoor * mb;
+        c += dif * sky * open * indoor * mix(1.0, s.occ, 0.55) * (sat(nd) + s.trans * vec3f(1.1, 1.2, 0.5) * sat(-nd * 0.8 + 0.1));
+        c += dif * near_.yzw * mix(1.0, s.occ, 0.7) * (1.0 + 0.6 * s.trans);
+        // Crowns glow with the sun and the sky they strain: warm, from above, and shut out of every hollow.
+        let glow = (g.sun_col * max(g.sun.y, 0.0) * 0.0125 + g.sky_up * 0.050) * vec3f(1.10, 1.0, 0.56) * sat(shade * 1.1);
+        c += dif * glow * near_.x * close_ * mix(1.0, s.occ, 0.7) * (0.62 + 0.50 * max(nd, 0.0) + 0.30 * s.n.y) * indoor * (1.0 + 0.8 * s.trans);
     } else {
         sky_vis *= under;
         c += dif * ambient(s.n) * mix(vec3f(1.0), vec3f(1.03, 1.05, 0.74), sat((1.0 - under) * 1.9)) * sky_vis * mb;

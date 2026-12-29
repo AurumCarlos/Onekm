@@ -92,7 +92,7 @@ impl Default for Env {
     }
 }
 
-fn sun_dir(hour: f32, decl: f32) -> Vec3 {
+pub fn sun_dir(hour: f32, decl: f32) -> Vec3 {
     // Western Aveyron, 44.3 degrees north. North is -z, east is +x.
     let (lat, h) = (0.773f32, (hour - 12.0) / 24.0 * std::f32::consts::TAU);
     let up = lat.sin() * decl.sin() + lat.cos() * decl.cos() * h.cos();
@@ -255,7 +255,7 @@ struct Targets {
     copy_t: wgpu::Texture,
     hist: [wgpu::TextureView; 2],
     glow: [wgpu::TextureView; 2],
-    b_ao: wgpu::BindGroup,
+    b_ao: [wgpu::BindGroup; 2],
     b_resolve: wgpu::BindGroup,
     b_water: wgpu::BindGroup,
     b_expo: wgpu::BindGroup,
@@ -397,6 +397,8 @@ pub struct Renderer {
     pub q: Quality,
     /// Accumulate instead of clamping history: used for still captures.
     pub still: bool,
+    /// Everything in one dull colour and no plants: the scene the path tracer draws.
+    pub clay: bool,
     /// Trees grown one by one, by index in the world, and the pool that holds them:
     /// vertices, indices, shoots.
     grown: std::collections::BTreeMap<u32, Variant>,
@@ -680,7 +682,7 @@ impl Renderer {
         let pool_start = [lib.verts.len() as u64, lib.idx.len() as u64, lib.leaves.len() as u64];
         let room = q.unique_max as u64;
         let pool_end =
-            [pool_start[0] + room * 52_000, pool_start[1] + room * 260_000, pool_start[2] + room * 14_000];
+            [pool_start[0] + room * 52_000, pool_start[1] + room * 260_000, pool_start[2] + room * 21_000];
         let wood_v = empty("wood v", pool_end[0] * size_of::<WoodVertex>() as u64, U::VERTEX);
         let wood_i = empty("wood i", pool_end[1] * 4, U::INDEX);
         let leaves = empty("leaves", pool_end[2] * 16, U::STORAGE);
@@ -913,6 +915,7 @@ impl Renderer {
         Renderer {
             q,
             still: false,
+            clay: false,
             grown: Default::default(),
             grown_at: None,
             pool_start,
@@ -1494,7 +1497,7 @@ impl Renderer {
             cascade_info: [[0.0; 4]; CASCADES],
             sky_map: [[[0.0; 4]; 4]; SKY_MAPS],
             sky_info: [[0.0; 4]; SKY_MAPS],
-            sky_dir: sky_dir.extend(!skies.is_empty() as u8 as f32).to_array(),
+            sky_dir: sky_dir.extend(!skies.is_empty() as u8 as f32 * if self.clay { 2.0 } else { 1.0 }).to_array(),
             lights,
         };
         for (i, (m, r, texel)) in casc.iter().enumerate() {
@@ -1678,6 +1681,9 @@ impl Renderer {
             }
         };
         let draw_plants = |r: &mut wgpu::RenderPass<'_>, blade: &wgpu::RenderPipeline, plant: &wgpu::RenderPipeline| {
+            if self.clay {
+                return;
+            }
             r.set_bind_group(1, &self.b_cover_draw, &[]);
             r.set_pipeline(blade);
             r.draw_indirect(&self.cover_args, 0);
@@ -1774,7 +1780,7 @@ impl Renderer {
                 r.set_pipeline(&p.card);
                 r.draw(0..6, tree_draws[0].1.clone());
             }
-            if what & COVER != 0 {
+            if what & COVER != 0 && !self.clay {
                 draw_plants(&mut r, &p.blade_near, &p.plant);
                 r.set_pipeline(&p.blade_far);
                 r.draw_indirect(&self.cover_args, 20);
@@ -1904,13 +1910,13 @@ impl Renderer {
                 let (y0, y1) = (size.y * j / n, size.y * (j + 1) / n);
                 let near = [x0, y0, x1 - x0, y1 - y0];
                 let half = [x0 / 2, y0 / 2, x1.div_ceil(2) - x0 / 2, y1.div_ceil(2) - y0 / 2];
-                full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, Some(half));
+                full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao[(self.frame & 1) as usize], &t.ao, Some(half));
                 full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, Some(near));
                 flush(&mut enc);
             }
         } else if self.still {
             gbuffer(&mut enc, &mut names, FIXED | TREES | COVER, true, None);
-            full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, None);
+            full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao[(self.frame & 1) as usize], &t.ao, None);
             flush(&mut enc);
             let bands = 6;
             for b in 0..bands {
@@ -1921,7 +1927,7 @@ impl Renderer {
             }
         } else {
             gbuffer(&mut enc, &mut names, FIXED | TREES | COVER, true, None);
-            full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao, &t.ao, None);
+            full(&mut enc, &mut names, "ambient occlusion", &[&p.ao], &t.b_ao[(self.frame & 1) as usize], &t.ao, None);
             full(&mut enc, &mut names, "materials and light", &res[..], &t.b_resolve, &t.hdr, None);
         }
         if nwet > 0 {
@@ -2102,7 +2108,7 @@ impl Layouts {
                     (5, S::COMPUTE, ro),
                 ],
             ),
-            ao: mk("ao", &[(0, S::FRAGMENT, tex(dp)), (1, S::FRAGMENT, tex(uf))]),
+            ao: mk("ao", &[(0, S::FRAGMENT, tex(dp)), (1, S::FRAGMENT, tex(uf)), (2, S::FRAGMENT, tex(uf))]),
             resolve: mk(
                 "resolve",
                 &[
@@ -2283,7 +2289,7 @@ impl Pipes {
             let s_far = sc.spawn(|| s(m_trees, "vs_shoot_far", Some("fs_shoot_shadow"), &[], tl));
             let s_blade = sc.spawn(|| s(m_plants, "vs_blade_near", None, &[], ts));
             let s_plant = sc.spawn(|| s(m_plants, "vs_plant", None, &plt, tl));
-            let ao = sc.spawn(|| mk(m_ao, &l_ao, "vs", Some("fs"), &[], tl, None, &[Some(F::R8Unorm.into())], false));
+            let ao = sc.spawn(|| mk(m_ao, &l_ao, "vs", Some("fs"), &[], tl, None, &[Some(F::Rgba16Float.into())], false));
             let resolve = [0.0, 1.0, 2.0].map(|k| {
                 let (l_res, hdr) = (&l_res, &hdr);
                 sc.spawn(move || {
@@ -2383,7 +2389,7 @@ impl Targets {
         let aux = v(&mk("aux", size, F::Rgba16Float, none));
         let id = v(&mk("id", size, F::R32Uint, none));
         let depth = v(&mk("depth", size, F::Depth32Float, none));
-        let ao = v(&mk("ao", size.map(|x| x.div_ceil(2)), F::R8Unorm, none));
+        let ao = v(&mk("ao", size.map(|x| x.div_ceil(2)), F::Rgba16Float, none));
         let hdr_t = mk("hdr", size, HDR, U::COPY_SRC);
         let copy_t = mk("hdr copy", size, HDR, U::COPY_DST);
         let (hdr, copy) = (v(&hdr_t), v(&copy_t));
@@ -2409,7 +2415,7 @@ impl Targets {
         };
         Targets {
             size,
-            b_ao: group(&r.lay.ao, vec![tv(&depth), tv(&n)]),
+            b_ao: [1, 0].map(|k| group(&r.lay.ao, vec![tv(&depth), tv(&n), tv(&hist[k])])),
             b_resolve: group(
                 &r.lay.resolve,
                 vec![

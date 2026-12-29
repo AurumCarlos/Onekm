@@ -166,14 +166,14 @@ impl Bins {
 /// Light left at height `h` over `p` by the crowns of others.
 fn light(v: &[Plant], bins: &Bins, me: u32, p: Vec2, h: f32, r: f32) -> f32 {
     let mut sum = 0.0;
-    for k in bins.near(p, 8.0) {
+    for k in bins.near(p, 11.0) {
         let q = &v[k as usize];
         if k == me || q.dead > 0.0 || q.height < h * 0.8 {
             continue;
         }
         let over = sat((q.height - 0.8 * h) / (0.45 * q.height).max(0.5));
         let cover = 1.0 - smooth(0.45, 1.15, q.p.distance(p) / (q.crown + 0.45 * r).max(0.3));
-        sum += over * cover * WOODS[q.sp as usize].lai * 0.26;
+        sum += over * cover * WOODS[q.sp as usize].lai * 0.30;
     }
     exp(-sum)
 }
@@ -331,7 +331,7 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
                 let was = q.height;
                 q.age += YEARS;
                 q.height += w.speed * YEARS * (0.35 + 0.65 * q.suit) * fed * sat(1.15 - q.height / goal);
-                let widest = w.crown * pow(q.height / w.height, 0.75) * lerp(0.62, 1.5, open);
+                let widest = w.crown * pow(q.height / w.height, 0.75) * lerp(0.86, 1.38, open);
                 q.crown += (widest - q.crown) * 0.22 * (0.3 + 0.7 * fed);
                 // Branches die from below as light leaves them. They never come back.
                 if q.height > 3.0 && w.kind != Kind::Shrub {
@@ -375,10 +375,22 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
                     q.dead = 1.0;
                     return Some(q);
                 }
+                // Under the crowns of its betters a stem lingers for a while, then goes.
+                let squeezed = if w.kind == Kind::Shrub || q.height < 4.0 {
+                    0
+                } else {
+                    bins.near(q.p, 6.0)
+                        .filter(|m| {
+                            let o = &v[*m as usize];
+                            *m as usize != k && o.dead <= 0.0 && o.height > 1.02 * q.height && o.p.distance(q.p) < 0.42 * (o.crown + q.crown)
+                        })
+                        .count()
+                };
                 let starve = if fed < 0.04 { 0.42 } else { 0.10 * (1.0 - smooth(0.0, 0.25, fed)) };
                 let old = 0.25 * smooth(0.8, 1.35, q.age / w.life);
-                if rng.chance(starve + old + 0.006) {
-                    if q.height < 5.0 || w.kind == Kind::Shrub {
+                if rng.chance(starve + old + 0.006 + 0.13 * squeezed.min(4) as f32) {
+                    // Thin dead stems are down and rotten within the five years.
+                    if q.height < 8.0 || w.kind == Kind::Shrub || rng.chance(0.78) {
                         return None;
                     }
                     q.form = Form::Snag;
@@ -423,7 +435,12 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
                 }
                 let l = light(&v, &bins, u32::MAX, p, 0.5, 0.3);
                 let sp = draw(p, st.stand, l, rng.f())?;
-                let form = if WOODS[sp].kind == Kind::Shrub { Form::Bush } else { Form::Forest };
+                // In this country a chestnut in the woods is most often an old stool that sprouted again.
+                let form = match sp {
+                    _ if WOODS[sp].kind == Kind::Shrub => Form::Bush,
+                    flora::CHESTNUT if rng.chance(0.70) => Form::Coppice,
+                    _ => Form::Forest,
+                };
                 Some(born(p, sp, form, rng.range(0.3, 0.9), 2.0, rng.u32()))
             })
             .collect();
@@ -458,13 +475,18 @@ pub fn run(seed: u64, t: &Terrain, maps: &Maps, reserved: &[(Vec2, f32)], lib: &
                 let d = Vec2::new(cos(a), sin(a));
                 let mut bad = 0.12 * turn.abs();
                 let n = (long / 0.8) as i32;
+                // Nor does a trunk bridge a hollow or stand on end for long: it breaks.
+                let (h0, h1) = (t.height(q.p), t.height(q.p + d * q.height * 0.55));
+                let along = (h1 - h0) / (q.height * 0.55);
+                bad += 3.0 * smooth(0.40, 0.60, along.abs());
                 for i in 1..=n {
                     let p = q.p + d * i as f32 * 0.8;
                     if p.abs().max_element() > crate::terrain::HALF {
                         break;
                     }
                     let c = t.h.index(p);
-                    let kept = maps.path.d[c] < 0.3 && maps.wear.d[c] > 0.6;
+                    let kept = maps.path.d[c] < 0.4;
+                    bad += (h0 + along * i as f32 * 0.8 - t.height(p) > 0.6) as u8 as f32;
                     bad += 3.0 * kept as u8 as f32 + 0.5 * (t.water_dist.d[c] < 0.0) as u8 as f32;
                     bad += 9.0 * reserved.iter().any(|(o, r)| o.distance_squared(p) < (r + 0.2) * (r + 0.2)) as u8 as f32;
                     bad += bins
@@ -518,11 +540,11 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
         let a = n as f32 / 8.0 * TAU;
         let d = Vec2::new(cos(a), sin(a));
         let mut reach = q.crown * 1.45;
-        for m in bins.near(q.p, 7.0) {
+        for m in bins.near(q.p, 11.0) {
             let o = &v[m as usize];
             let to = o.p - q.p;
             let l = to.length();
-            if m as usize == k || o.dead > 0.0 || o.height < 0.55 * q.height || l < 0.05 || l > 7.5 {
+            if m as usize == k || o.dead > 0.0 || o.height < 0.55 * q.height || l < 0.05 || l > 12.0 {
                 continue;
             }
             let facing = sat((to.dot(d) / l - 0.35) / 0.65);
@@ -547,12 +569,13 @@ fn settle(s: u32, t: &Terrain, v: &[Plant], bins: &Bins, k: usize, q: &Plant, li
     // Crowns move toward the gap, and trunks creep downhill with the soil.
     let lean = lean / 8.0 * 0.13 - slope * 0.05 * rng.f() + Vec2::new(rng.signed(), rng.signed()) * 0.025;
     let bole = match form {
-        Form::Coppice => 0.0075 * q.height + 0.0006 * q.age,
+        Form::Coppice => (0.0070 * q.height + 0.0006 * q.age) * rng.range(0.75, 1.45),
         Form::Veteran => (0.0020 * q.age).clamp(0.30, 0.85),
         Form::Sapling => 0.006 + 0.006 * q.height,
         Form::Bush => 0.010 + 0.007 * q.height,
         _ => q.bole.max(0.0085 * q.height),
     };
+    let lean = if form == Form::Snag { lean * 0.3 } else { lean };
     let height = if form == Form::Stump { 0.16 + 0.4 * rng.f() * rng.f() } else { q.height };
     let spec = Spec {
         species: q.sp as usize,

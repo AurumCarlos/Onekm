@@ -27,7 +27,7 @@ pub mod mat {
     pub const EARTH: u32 = 20; pub const WATER: u32 = 21; pub const SCHIST: u32 = 22; pub const LIMESTONE: u32 = 23;
     pub const SIGNAL: u32 = 24; pub const RUST: u32 = 25; pub const METAL: u32 = 26; pub const CHARCOAL: u32 = 27;
     pub const OLD_PAINT: u32 = 28; pub const BOTTLE: u32 = 29; pub const CHESTNUT: u32 = 30; pub const SAND: u32 = 31;
-    pub const MUD: u32 = 32; pub const BONE: u32 = 33;
+    pub const MUD: u32 = 32; pub const BONE: u32 = 33; pub const CLIFF: u32 = 34;
 }
 /// Codes shared with the shaders, crops of other seasons included.
 #[rustfmt::skip]
@@ -80,6 +80,8 @@ impl Part {
 
 /// Flag of parts that turn with the mill wheel.
 pub const SPIN: u32 = 1 << 24;
+/// Flag of undressed stones: no two corners alike.
+pub const RUBBLE: u32 = 1 << 25;
 
 /// Horizontal surface one can stand on.
 #[derive(Clone, Copy)]
@@ -126,17 +128,9 @@ pub struct Tree {
 impl Tree {
     pub fn new(s: &Spec, pos: Vec3, lib: &Library) -> Tree {
         let seed = s.seed as u32;
-        let variant = lib.choose(s.species, s.form, s.height, seed >> 7);
-        let v = &lib.variants[variant];
-        let lying = s.form == Form::Fallen;
-        let (scale, wide) = if lying {
-            let k = s.height / v.radius.max(0.1);
-            (k, k)
-        } else {
-            let k = s.height / v.height.max(0.05);
-            (k, (s.radius * 1.12 / v.radius.max(0.05)).clamp(0.5 * k, 1.9 * k))
-        };
-        Tree {
+        let kin = lib.kin(s.species, s.form, s.height);
+        let variant = kin[(seed >> 7) as usize % kin.len()];
+        let mut tree = Tree {
             pos,
             species: s.species as u8,
             form: s.form,
@@ -150,10 +144,24 @@ impl Tree {
             phase: 0.5,
             lean: Vec2::ZERO,
             slope: Vec2::ZERO,
-            variant: variant as u32,
-            scale,
-            wide,
-        }
+            variant: 0,
+            scale: 1.0,
+            wide: 1.0,
+        };
+        tree.cast(variant, lib);
+        tree
+    }
+    /// Gives the tree another stand-in, stretched to its own size.
+    fn cast(&mut self, variant: usize, lib: &Library) {
+        let v = &lib.variants[variant];
+        self.variant = variant as u32;
+        (self.scale, self.wide) = if self.form == Form::Fallen {
+            let k = self.height / v.radius.max(0.1);
+            (k, k)
+        } else {
+            let k = self.height / v.height.max(0.05);
+            (k, (self.radius * 1.12 / v.radius.max(0.05)).clamp(0.5 * k, 1.9 * k))
+        };
     }
     /// What `trees::grow` needs to grow this very tree.
     pub fn spec(&self) -> Spec {
@@ -288,6 +296,28 @@ impl World {
         crate::cache::world(seed, || World::generate(seed, lib))
     }
 
+    /// A small world made by hand, for `studio`.
+    pub fn assemble(seed: u64, terrain: Terrain, maps: Maps, mut parts: Vec<Part>, trees: Vec<Tree>) -> World {
+        let groups = group(&mut parts);
+        World {
+            seed,
+            terrain,
+            maps,
+            parts,
+            groups,
+            trees,
+            lamps: vec![],
+            slabs: vec![],
+            solids: vec![],
+            mill: (Vec3::ZERO, Vec3::X),
+            places: Default::default(),
+            paths: vec![],
+            found: vec![],
+            beasts: vec![],
+            hash: String::new(),
+        }
+    }
+
     pub fn generate(seed: u64, lib: &Library) -> World {
         let t0 = std::time::Instant::now();
         let lap = |what: &str| log(&format!("{what:<12} {:>6.2} s", t0.elapsed().as_secs_f32()));
@@ -336,6 +366,7 @@ impl World {
             trees.push(lone(p, sp, scale, &terrain, &mut rng, lib));
         }
         shade(&trees, &mut maps);
+        recast(&mut trees, lib);
         let trees = plant_outside(seed, &terrain, trees, lib);
         lap("trees");
         let marks = build::things::blazes(seed, &plan.paths, &trees, &mut parts);
@@ -607,7 +638,7 @@ pub fn u01x4(h: u32) -> [f32; 4] {
 }
 
 /// Splats crowns into the canopy map.
-fn shade(trees: &[Tree], maps: &mut Maps) {
+pub fn shade(trees: &[Tree], maps: &mut Maps) {
     let g = &mut maps.canopy;
     let mut shed = vec![[(0u8, 0.0f32); 2]; g.d.len()];
     for t in trees {
@@ -654,7 +685,7 @@ fn shade(trees: &[Tree], maps: &mut Maps) {
 }
 
 /// Boulders: talus under cliffs sorted by size, river blocks, and a few erratics.
-fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
+pub fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
     let s = mix64(seed ^ 0x80cc) as u32;
     let cell = 0.9;
     let m = (terrain::SIZE / cell) as i32;
@@ -677,6 +708,9 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
             let (q, size, round) = if scree > 0.15 {
                 (0.42 * scree * (0.3 + clump), 0.10 + 0.55 * small * small + 0.14 * small, 1.0)
             } else if rock > 0.25 {
+                if t.lime.d[i] > 0.5 {
+                    return None; // `cliff` lays those beds one by one
+                }
                 // Bedrock blocks: they follow the bedding and stay embedded in the slope.
                 let half = Vec3::new(
                     0.55 + 1.5 * small,
@@ -705,7 +739,8 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
                     0.8,
                 )
             };
-            if r[2] > q {
+            // Stones a man can move were moved off the meadows long ago, and the rest blasted.
+            if r[2] > q || (use_ == land::PASTURE && size > 0.22 && scree <= 0.15) {
                 return None;
             }
             let half = Vec3::new(1.0, 0.55 + 0.35 * r2[1], 0.65 + 0.35 * r2[2]) * size;
@@ -726,6 +761,43 @@ fn scatter_rocks(seed: u64, t: &Terrain, maps: &Maps, out: &mut Vec<Part>) {
         })
         .collect();
     out.extend(found);
+    crate::cliff::beds(seed, t, out);
+}
+
+/// Among the stand-ins that suit a tree, takes the one whose nearest double is farthest away.
+fn recast(trees: &mut [Tree], lib: &Library) {
+    const CELL: f32 = 12.0;
+    const M: i32 = 88;
+    let cell = |p: Vec3| (((p.x + 528.0) / CELL) as i32).clamp(0, M - 1) + ((p.z + 528.0) / CELL).clamp(0.0, M as f32 - 1.0) as i32 * M;
+    let mut cast: Vec<Vec<(Vec2, u32)>> = vec![vec![]; (M * M) as usize];
+    // The tallest are seen from farthest: they choose first.
+    let mut order: Vec<usize> = (0..trees.len()).collect();
+    order.sort_by(|a, b| trees[*b].height.total_cmp(&trees[*a].height).then(a.cmp(b)));
+    for k in order {
+        let t = &trees[k];
+        let kin = lib.kin(t.species as usize, t.form, t.height);
+        let (p, c) = (Vec2::new(t.pos.x, t.pos.z), cell(t.pos));
+        if kin.len() > 1 {
+            let mut clear = vec![(3.0 * CELL).powi(2); kin.len()];
+            for dz in -2..=2 {
+                for dx in -2..=2 {
+                    let (x, z) = (c % M + dx, c / M + dz);
+                    if x < 0 || z < 0 || x >= M || z >= M {
+                        continue;
+                    }
+                    for (q, v) in &cast[(z * M + x) as usize] {
+                        if let Some(i) = kin.iter().position(|x| *x == *v as usize) {
+                            clear[i] = clear[i].min(q.distance_squared(p));
+                        }
+                    }
+                }
+            }
+            let turn = (t.seed >> 7) as usize % kin.len();
+            let best = (0..kin.len()).map(|i| (i + turn) % kin.len()).reduce(|a, b| if clear[b] > clear[a] { b } else { a }).unwrap();
+            trees[k].cast(kin[best], lib);
+        }
+        cast[c as usize].push((p, trees[k].variant));
+    }
 }
 
 /// Shed branches and twigs under old trees.

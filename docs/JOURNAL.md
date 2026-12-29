@@ -390,3 +390,42 @@ any building, and the aerial view). All in late summer or autumn. Counted strict
 
 **Last bench**, same code, HD 520, Mesa 26.3.3, 1080p, standard flight: `low` 16.2 and 16.5 fps,
 1 % low 9.4 and 9.8, drawn at 787x442; `high` 0.8 fps. `ultra` not measured.
+
+# v0.3.0
+
+## Step 0: iterate faster, judge better
+
+- Worlds and grown trees are cached on disk, keyed by the seed and a hash of the generator's
+  sources. `onekm hash` always generates, and a test compares both ways.
+- `studio` renders one element on plain ground without the valley; `views` renders the twelve
+  frozen views.
+- **Calibration.** Ten free photographs of woods and countryside of the south of France and ten
+  v0.2.0 renders, same size, neutral names, random order. Photographs: mean **9.73** (9.4 to 9.9).
+  Renders: mean **4.82** (3.2 to 6.2). All twenty told apart correctly. The starting gap is
+  4.9 points, and the v0.2.0 scores of 6 to 7 were kinder than this.
+
+## Defect 1: dry stone walls
+
+Cause: every stone was a box of the same height, laid in straight courses, with a schist material
+drawn as long parallel streaks, which reads as wood grain. Walls are now packed stone by stone,
+always filling the lowest gap: big blocks at the foot, wedges, dark holes, coping, bellies, fallen
+stretches. Every stone has its own corners. Schist splits in dull plates; limestone comes in blocks.
+
+Blind A/B on the three views with walls (80 % needed, so all three):
+
+| Approach | Sunken lane | Terrace | Causse |
+|---|---|---|---|
+| 1. New masonry and schist | new, huge | new, slight | old, slight |
+| 2. Dark core, less regular stones | new, huge | new, clear | old, slight |
+| 3. Warmer limestone, detail kept farther | new, huge | new, clear | old, slight, "low confidence" |
+
+**Blocked at 2 out of 3 after three approaches.** The new walls are kept because of the first two
+views; on the causse, seen from afar, the reader prefers the greyer old stone.
+
+## Defect 2: light in the shade
+
+A small path tracer on the CPU (`studio clay`) renders the same grey scene as the engine. It
+showed three things at once: a constant fill light in every shadow, no shadow at all from things
+that lie close to one another, and a bug. **Cylinders, turned shapes and tiles had been inside out
+since v0.1.0**: their triangles were wound the wrong way, so poles and logs were lit from behind.
+A test now checks that every template faces outward.

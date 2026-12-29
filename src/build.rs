@@ -1975,93 +1975,24 @@ fn bridge(out: &mut Out, t: &Terrain, b: &Bridge, seed: u64, main: bool) {
     }
 }
 
-fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
+pub fn boundary(out: &mut Out, t: &Terrain, b: &Boundary, seed: u64) {
     let mut rng = Rng::new(seed, 811);
     let d = b.b - b.a;
     let len = d.length();
     let u = d / len;
     let n = u.perp();
-    let q = Quat::from_rotation_y((-u.y).atan2(u.x));
     let ground = |p: Vec2| t.height(p);
-    // Courses run with the slope, not stone by stone with every bump of the ground.
-    let bed = |p: Vec2| {
-        let (a, b) = (ground(p - u * 0.7), ground(p + u * 0.7));
-        ((a + b) * 0.5, Quat::from_rotation_z(((b - a) / 1.4).atan()))
-    };
     match b.kind {
         Fence::DryWall => {
-            let h = 0.95;
             let gap = noise(5, b.a.x * 0.1, b.a.y * 0.1);
             // Frost, roots and cattle open breaches, and nobody has mended them all.
-            let breach = |p: Vec2| smooth(0.20, 0.46, noise(78, p.x / 8.0, p.y / 8.0) + 0.2 * noise(79, p.x / 1.7, p.y / 1.7));
-            let mut y = -0.12;
-            while y < h {
-                let ch = rng.range(0.08, 0.17);
-                let batter = 0.27 - 0.09 * (y / h);
-                for s in [-1.0f32, 1.0] {
-                    let mut x = rng.range(-0.1, 0.0);
-                    while x < len {
-                        let w = rng.range(0.10, 0.23) + if rng.chance(0.2) { 0.12 * rng.f() } else { 0.0 };
-                        let p = b.a + u * (x + w * 0.5) + n * s * (batter - 0.09);
-                        x += w;
-                        // Here and there the top has come down.
-                        let worn = h * (0.92 + 0.25 * noise(77, p.x * 0.4, p.y * 0.4)) - 0.35 * smooth(0.25, 0.6, gap) - 0.72 * breach(p);
-                        if y > worn {
-                            if y < worn + 0.4 && breach(p) > 0.15 && rng.chance(0.45) {
-                                let o = p + n * s * rng.range(0.12, 0.95);
-                                let tumble = Quat::from_euler(glam::EulerRot::XYZ, rng.range(-0.5, 0.5), rng.f() * TAU, rng.range(-0.5, 0.5));
-                                let half = v3(w * 0.5, ch * 0.5, 0.11);
-                                out.parts.push(Part::new(shape::BOX, mat::STONE, v3(o.x, ground(o) + 0.03, o.y), tumble, half, rng.u32()).p(0.03, 0.024).tint(rng.f()));
-                            }
-                            continue;
-                        }
-                        let (g, tilt) = bed(p);
-                        let r = q
-                            * tilt
-                            * Quat::from_rotation_y(if s > 0.0 { 0.0 } else { PI })
-                            * Quat::from_rotation_z(rng.signed() * 0.07)
-                            * Quat::from_rotation_y(rng.signed() * 0.12);
-                        let mut part = Part::new(
-                            shape::BOX,
-                            mat::STONE,
-                            v3(p.x, g + y + ch * 0.5 + 0.012 * rng.signed(), p.y),
-                            r,
-                            v3(w * 0.5 - 0.002, ch * rng.range(0.44, 0.58), rng.range(0.09, 0.15)),
-                            rng.u32(),
-                        )
-                        .p(rng.range(0.018, 0.042), 0.024);
-                        part = part.tint(rng.f());
-                        out.parts.push(part);
-                    }
-                }
-                y += ch;
-            }
-            if gap < 0.3 {
-                // Coping stones on edge.
-                let mut x = 0.0;
-                while x < len {
-                    let w = rng.range(0.06, 0.13);
-                    let p = b.a + u * (x + w * 0.5);
-                    x += w;
-                    if breach(p) > 0.02 || rng.chance(0.06) {
-                        continue;
-                    }
-                    let (g, tilt) = bed(p);
-                    let r = q * tilt * Quat::from_rotation_z(rng.range(-0.05, 0.22));
-                    out.parts.push(
-                        Part::new(
-                            shape::BOX,
-                            mat::STONE,
-                            v3(p.x, g + h + 0.06, p.y),
-                            r,
-                            v3(w * 0.5 - 0.003, rng.range(0.10, 0.15), rng.range(0.15, 0.21)),
-                            rng.u32(),
-                        )
-                        .p(0.02, 0.02)
-                        .tint(rng.f()),
-                    );
-                }
-            }
+            let standing = |x: f32| {
+                let p = b.a + u * x;
+                let breach = smooth(0.20, 0.46, noise(78, p.x / 8.0, p.y / 8.0) + 0.2 * noise(79, p.x / 1.7, p.y / 1.7));
+                1.0 + 0.10 * noise(77, p.x * 0.4, p.y * 0.4) - 0.35 * smooth(0.25, 0.6, gap) - 0.80 * breach
+            };
+            let w = crate::masonry::Wall { a: b.a, b: b.b, h: 0.95, thick: 0.56, keep: &standing };
+            crate::masonry::dry_wall(&mut out.parts, t, &w, &mut rng);
             out.solids.push(Solid { a: b.a, b: b.b, half: 0.25, y0: ground(b.a) - 1.0, y1: ground(b.b) + 1.0 });
         }
         Fence::Wire | Fence::Gate => things::field_fence(out, t, b, seed),

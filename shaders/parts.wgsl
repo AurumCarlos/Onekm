@@ -27,8 +27,24 @@ fn shape_part(p: Part, a: vec3f, b: vec3f, lp: ptr<function, vec3f>, ln: ptr<fun
         case 0u: {
             let r = min(p.p0, min(h.x, min(h.y, h.z)) * 0.95);
             var q = a * (h - r) + b * r;
-            if (dot(b, b) > 3.0) { *lp = a * h; *ln = b * 0.5; return; }
-            if (p.p1 > 0.0) {
+            if (dot(b, b) > 3.0) { *lp = a * h; *ln = b * 0.5; if ((p.shape_mat & 0x2000000u) != 0u) { *lp *= 0.93; } return; }
+            if ((p.shape_mat & 0x2000000u) != 0u) {
+                // Rubble: every corner moves on its own, then faces break along creases.
+                let m = max(h.x, max(h.y, h.z)); let t = clamp(q / h, vec3f(-1.0), vec3f(1.0)) * 0.5 + 0.5;
+                let reach = vec3f(min(h.x * 0.26, h.y * 0.8), h.y * 0.28, min(h.z * 0.3, h.y * 0.8));
+                var o = vec3f(0.0); var gx = vec3f(0.0); var gy = vec3f(0.0); var gz = vec3f(0.0);
+                for (var i = 0u; i < 8u; i++) {
+                    let c = vec3f(f32(i & 1u), f32((i >> 1u) & 1u), f32(i >> 2u)); let v = mix(1.0 - t, t, c); let sg = c * 2.0 - 1.0;
+                    // Corners only move inward, or neighbours would run through one another.
+                    let e = -sg * u01x4(hash_u(p.seed + i * 2417u)).xyz * reach;
+                    o += e * v.x * v.y * v.z; gx += e * sg.x * v.y * v.z; gy += e * v.x * sg.y * v.z; gz += e * v.x * v.y * sg.z;
+                }
+                let nb = normalize(b); var nn = nb - vec3f(dot(gx, nb), dot(gy, nb), dot(gz, nb)) / (2.0 * h);
+                let f1 = 2.1 / m; let w = noise3d(q * f1 + s, 11u); let w2 = noise3d(q * f1 * 2.7 + s, 12u);
+                q += o + nb * p.p1 * (1.1 * w.w - 0.8 * abs(w2.w));
+                nn -= p.p1 * f1 * 0.8 * (1.1 * w.xyz - 0.8 * 2.7 * sign(w2.w) * w2.xyz) ;
+                *ln = normalize(nn);
+            } else if (p.p1 > 0.0) {
                 // Hand-dressed: faces are neither flat nor square.
                 let w = noise3d(q / max(h.x, max(h.y, h.z)) * 1.9 + s, 11u);
                 q += b * p.p1 * w.w + p.p1 * 0.8 * vec3f(w.x, w.y, w.z) * 0.25;

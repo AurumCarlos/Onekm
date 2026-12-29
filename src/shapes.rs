@@ -228,7 +228,11 @@ pub fn part_shapes() -> (Mesh<ShapeVertex>, [[Range; LODS]; SHAPES]) {
             tile([9, 5, 3][l]),
             ring([32, 16, 10][l], [10, 6, 4][l]),
         ];
-        for (s, (v, i)) in all.into_iter().enumerate() {
+        for (s, (v, mut i)) in all.into_iter().enumerate() {
+            // These run around their axis the other way.
+            if matches!(s, 1 | 3 | 4) {
+                i.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+            }
             r[s][l] = add(&mut m, v, i);
         }
     }
@@ -269,4 +273,52 @@ pub fn half(x: f32) -> u32 {
 }
 pub fn half2(a: f32, b: f32) -> u32 {
     half(a) | half(b) << 16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::shape;
+    use std::f32::consts::PI;
+
+    /// Back faces are culled: a template wound the wrong way shows its inside, lit from behind.
+    #[test]
+    fn templates_face_outward() {
+        let (m, r) = part_shapes();
+        let mut wrong = vec![];
+        for (s, lods) in r.iter().enumerate() {
+            for (l, &(first, n, base)) in lods.iter().enumerate() {
+                let at = |k: u32| {
+                    let v = &m.v[(base + m.i[k as usize] as i32) as usize];
+                    let (a, b) = (Vec3::from(v.a), Vec3::from(v.b));
+                    match s as u32 {
+                        shape::RING => {
+                            let c = Vec3::new(a.x, 0.0, a.z);
+                            let n = c * b.x + Vec3::Y * b.y;
+                            (c + n * 0.3, n)
+                        }
+                        shape::TILE => {
+                            let g = a.x * PI;
+                            let up = Vec3::new(-g.cos(), g.sin(), 0.0);
+                            let n = if b.z.abs() > 0.5 { Vec3::Z * b.z } else { up * (b.x * 2.0 - 1.0) };
+                            (up * (1.0 - (1.0 - b.x) * 0.1) + Vec3::Z * a.z, n)
+                        }
+                        _ => (a, b),
+                    }
+                };
+                let (mut good, mut bad) = (0, 0);
+                for t in (first..first + n).step_by(3) {
+                    let (a, b, c) = (at(t), at(t + 1), at(t + 2));
+                    let f = (b.0 - a.0).cross(c.0 - a.0);
+                    if f.length() > 1e-6 {
+                        if f.dot(a.1 + b.1 + c.1) > 0.0 { good += 1 } else { bad += 1 }
+                    }
+                }
+                if bad > 0 {
+                    wrong.push(format!("shape {s} level {l}: {bad} of {} faces", good + bad));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "look inward: {wrong:#?}");
+    }
 }

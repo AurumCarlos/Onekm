@@ -222,7 +222,7 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
     // Foliage gathers in clouds with gaps between them, never in an even shell.
     let puff = (0.24 * r + 0.25, rng.u32(), if s.form == Form::Bush { 0.16 } else { 0.04 });
     let volume = 2.0 * r * r * (h - base);
-    let full = (volume / (step * step * step * 9.0)).clamp(120.0, if s.fine { 3600.0 } else { 2000.0 });
+    let full = (volume / (step * step * step * 9.0)).clamp(120.0, if s.fine { 4800.0 } else { 2600.0 });
     let want = (full * if dead { 0.22 } else { 1.0 }) as usize;
     let mut attract = vec![];
     let belly = if s.form == Form::Open { 0.42 } else { w.belly };
@@ -258,21 +258,21 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
     let mut g = Nodes { p: vec![], parent: vec![] };
     // Stems. Their wandering is slow bends, never a zigzag.
     let stems = match s.form {
-        Form::Coppice => 3 + rng.below(5),
+        Form::Coppice => 4 + rng.below(6),
         Form::Bush if w.apical < 0.1 => 5 + rng.below(6),
         Form::Bush => 1 + rng.below(3),
         _ => 1,
     };
-    let stool = if s.form == Form::Coppice { 0.24 + 0.05 * stems as f32 + 0.8 * s.bole } else { 0.03 * h };
+    let stool = if s.form == Form::Coppice { 0.26 + 0.075 * stems as f32 + 0.8 * s.bole } else { 0.03 * h };
     let turn = rng.f() * TAU;
     for k in 0..stems {
         let out = flat(turn + (k as f32 + 0.35 * rng.signed()) / stems as f32 * TAU);
-        let tilt = if stems == 1 { 0.0 } else { rng.range(0.10, 0.42) };
+        let tilt = if stems == 1 { 0.0 } else { rng.range(0.16, 0.55) };
         let mut p = if stems == 1 { Vec3::ZERO } else { out * stool * rng.range(0.5, 1.0) };
         let lead = if s.form == Form::Veteran { 0.05 } else { w.apical };
         let top = match s.form {
             Form::Bush => h * rng.range(0.35, 0.75),
-            Form::Coppice => lerp(base, h, 0.55 * lead) * rng.range(0.85, 1.05),
+            Form::Coppice => lerp(base, h, 0.55 * lead + 0.10) * rng.range(0.70, 1.08),
             _ => lerp(base * 1.05, h * 0.97, if s.form == Form::Open { lead * 0.6 } else { lead }),
         };
         let mut d = (Vec3::Y + out * tilt).normalize();
@@ -351,6 +351,15 @@ fn broadleaf(s: &Spec, rng: &mut Rng) -> Grown {
         }
     }
     let mut out = finish(g, s, rng);
+    if s.form == Form::Coppice {
+        // The stool: a low knot of old cuts, wider than any stem it carries.
+        for k in 0..3 + stems / 2 {
+            let c = flat(turn + 2.4 * k as f32) * stool * 0.55 * (k > 0) as u8 as f32;
+            let (r, y) = (stool * rng.range(0.34, 0.55), rng.range(0.10, 0.30));
+            let l = flat(rng.f() * TAU) * 0.05;
+            out.chains.push(Chain { pts: vec![(c - Vec3::Y * 0.1, r * 1.15), (c + Vec3::Y * y * 0.5 + l * 0.5, r), (c + Vec3::Y * y + l, r * 0.8)], tissue: Tissue::Bark, cap: true, collar: 0.0 });
+        }
+    }
     if dead && !out.chains.is_empty() {
         // What is left of the limbs: stubs of every length, thicker toward the top, broken off short.
         let trunk = out.chains[0].pts.clone();
@@ -477,14 +486,18 @@ fn finish(mut g: Nodes, s: &Spec, rng: &mut Rng) -> Grown {
     }
     let one = w.leaf * w.leaf * w.aspect * 0.68;
     let crown = 0.8 * std::f32::consts::PI * s.radius * s.radius;
-    let cap = if s.fine { 16_000.0 } else { 7_000.0 };
-    let area = 0.80 * w.lai * crown * if s.form == Form::Veteran { 0.6 } else { 1.0 } * lerp(1.0, 0.36, waiting(s));
+    let cap = if s.fine { 28_000.0 } else { 11_000.0 };
+    let area = 0.80 * w.lai * crown * match s.form {
+        Form::Veteran => 0.75,
+        Form::Open => 1.4,
+        _ => 1.0,
+    } * lerp(1.0, 0.36, waiting(s));
     let shoots = (area / (one * SHOOT)).clamp(40.0, cap);
     let each = shoots / ends.len() as f32;
     // A shoot is as long as its leaves need, and never a bare stick.
     let long = w.shoot();
     // When there are fewer shoots than leaves should fill, each one is a little larger.
-    let grow = pow(area / (one * SHOOT) / shoots, 0.5).clamp(1.0, 2.2);
+    let grow = pow(area / (one * SHOOT) / shoots, 0.5).clamp(1.0, 1.25);
     let centre = Vec3::new(0.0, s.base + 0.45 * (s.height - s.base), 0.0);
     for &i in &ends {
         let from = g.parent[i];
@@ -1011,8 +1024,8 @@ pub fn typical(species: usize, form: Form, rng: &mut Rng) -> Spec {
     let w = &WOODS[species];
     let k = rng.range(0.85, 1.12);
     let (h, r, base) = match form {
-        Form::Forest => (w.height * k, w.crown * rng.range(0.8, 1.1), w.base * w.height * k * rng.range(0.85, 1.2)),
-        Form::Open => (w.height * 0.78 * k, w.crown * 1.45 * k, w.height * 0.14),
+        Form::Forest => (w.height * k, w.crown * rng.range(0.85, 1.1), w.base * w.height * k * rng.range(0.85, 1.2)),
+        Form::Open => (w.height * 0.78 * k, w.crown * 1.30 * k, w.height * 0.13),
         Form::Coppice => (w.height * 0.72 * k, w.crown * rng.range(0.8, 1.1), w.height * 0.72 * k * 0.36),
         Form::Veteran => (w.height * 0.74 * k, w.crown * 1.25 * k, w.height * 0.17),
         Form::Sapling => (w.height * rng.range(0.10, 0.24), w.crown * rng.range(0.16, 0.30), w.height * 0.02),
@@ -1024,7 +1037,7 @@ pub fn typical(species: usize, form: Form, rng: &mut Rng) -> Spec {
     let bole = match form {
         Form::Veteran => h * rng.range(0.042, 0.058),
         Form::Stump => rng.range(0.14, 0.34),
-        Form::Coppice => h * 0.0105,
+        Form::Coppice => h * 0.0105 * rng.range(0.8, 1.3),
         Form::Sapling => 0.006 + 0.006 * h,
         Form::Bush => 0.010 + 0.007 * h,
         Form::Open => h * 0.021,
@@ -1038,8 +1051,8 @@ pub fn typical(species: usize, form: Form, rng: &mut Rng) -> Spec {
 fn stock(species: usize) -> &'static [Form] {
     use Form::*;
     match species {
-        flora::CHESTNUT => &[Forest, Forest, Coppice, Coppice, Coppice, Open, Veteran, Veteran, Sapling, Snag, Fallen, Stump],
-        flora::OAK | flora::BEECH => &[Forest, Forest, Forest, Open, Veteran, Sapling, Sapling, Snag, Fallen, Stump],
+        flora::CHESTNUT => &[Forest, Forest, Forest, Coppice, Coppice, Coppice, Coppice, Coppice, Open, Open, Open, Veteran, Veteran, Sapling, Snag, Fallen, Stump],
+        flora::OAK | flora::BEECH => &[Forest, Forest, Forest, Forest, Open, Open, Open, Veteran, Sapling, Sapling, Snag, Fallen, Stump],
         flora::DOWNY_OAK => &[Forest, Forest, Coppice, Open, Sapling, Snag],
         flora::BIRCH => &[Forest, Forest, Forest, Sapling, Snag, Fallen],
         flora::PINE => &[Forest, Forest, Open, Sapling, Snag, Fallen],
@@ -1095,8 +1108,8 @@ pub fn grow_library() -> Library {
 }
 
 impl Library {
-    /// The variant closest to a wanted form; `pick` chooses among equals.
-    pub fn choose(&self, species: usize, form: Form, height: f32, pick: u32) -> usize {
+    /// The variants that can stand in for a tree of this form and height, never none.
+    pub fn kin(&self, species: usize, form: Form, height: f32) -> Vec<usize> {
         let all = self.first[species]..self.first[species + 1];
         let mut same: Vec<usize> = all.clone().filter(|&i| self.variants[i].form == form as u8).collect();
         // Trees held back in the shade are not small copies of the tall ones.
@@ -1106,11 +1119,11 @@ impl Library {
             if short(height) {
                 let gap = |i: usize| ln(self.variants[i].height / height).abs();
                 same.sort_by(|a, b| gap(*a).total_cmp(&gap(*b)));
-                same.truncate(1);
+                same.truncate(3);
             }
         }
         if !same.is_empty() {
-            return same[pick as usize % same.len()];
+            return same;
         }
         // Forms a species lacks fall back on the nearest one it has.
         let next: &[Form] = match form {
@@ -1119,9 +1132,8 @@ impl Library {
             Form::Snag | Form::Fallen | Form::Stump => &[Form::Snag, Form::Fallen, Form::Stump, Form::Bush],
             _ => &[Form::Forest, Form::Open, Form::Bush],
         };
-        next.iter()
-            .find_map(|f| all.clone().find(|&i| self.variants[i].form == *f as u8))
-            .unwrap_or(all.start)
+        let near = next.iter().map(|f| all.clone().filter(|&i| self.variants[i].form == *f as u8).collect::<Vec<_>>());
+        near.into_iter().find(|v| !v.is_empty()).unwrap_or(vec![all.start])
     }
 }
 

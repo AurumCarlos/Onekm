@@ -92,7 +92,7 @@ fn generation_is_deterministic() {
     assert_eq!(a.parts.len(), b.parts.len());
     // The two-kilometre walk never goes silent for long.
     let gaps = crate::stats::loop_gaps(&a);
-    assert!(gaps.len() > 35 && gaps.iter().all(|g| *g < 120.0), "finds along the loop: {gaps:.0?}");
+    assert!(gaps.len() > 35 && gaps.iter().all(|g| *g < 70.0), "finds along the loop: {gaps:.0?}");
 }
 
 #[test]

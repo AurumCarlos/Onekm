@@ -15,6 +15,8 @@ const SOURCES: &[&str] = &[
     include_str!("cache.rs"),
     include_str!("flora.rs"),
     include_str!("history.rs"),
+    include_str!("cliff.rs"),
+    include_str!("masonry.rs"),
     include_str!("plan.rs"),
     include_str!("shapes.rs"),
     include_str!("terrain.rs"),

@@ -3,6 +3,7 @@
 //! it may stand; `furnish` then walks the paths, the fields and the yards.
 
 use super::*;
+use crate::masonry;
 use crate::ways::{Path, Way};
 use crate::world::land;
 
@@ -253,48 +254,17 @@ fn water(k: &mut Kit, p: Vec3, hx: f32, hz: f32) {
 }
 /// Dry-stone wall between two local points, following the ground. `keep` is what still stands.
 fn dry_wall(k: &mut Kit, t: &Terrain, a: Vec2, b: Vec2, h: f32, thick: f32, keep: f32) {
-    let m = local(k, t);
-    let flat_ = if m == mat::SCHIST { 0.55 } else { 0.85 };
-    let d = b - a;
-    let len = d.length();
-    let u = d / len;
-    let n = u.perp();
-    let q = Quat::from_rotation_y((-u.y).atan2(u.x));
     let s = k.rng.u32();
-    let mut y = -0.15;
-    while y < h {
-        let ch = k.rng.range(0.07, 0.17) * flat_ + 0.02;
-        let batter = thick * (0.5 - 0.12 * y / h);
-        for side in [-1.0f32, 1.0] {
-            let mut x = -k.rng.f() * 0.15;
-            while x < len {
-                let w = k.rng.range(0.13, 0.42);
-                let c = a + u * (x + w * 0.5) + n * side * (batter - 0.10);
-                x += w;
-                let gap = 0.5 + 0.5 * noise(s, (x + 40.0) * 0.45, 3.0);
-                let top = h * sat(keep + (1.0 - keep) * (1.6 * gap - 0.5)) + 0.06 * noise(s ^ 3, x * 2.0, 1.0);
-                if y > top {
-                    // What has come down lies at the foot.
-                    if y < top + 0.30 && k.rng.chance(0.5) {
-                        let o = c + n * side * k.rng.range(0.15, 0.9);
-                        let z = gy(k, t, o.x, o.y) + 0.05;
-                        let r = any(k, 0.4);
-                        block(k, m, v3(o.x, z, o.y), r, v3(w * 0.5, ch * 0.5, 0.11));
-                    }
-                    continue;
-                }
-                let (g0, g1) = (gy(k, t, c.x - u.x * 0.6, c.y - u.y * 0.6), gy(k, t, c.x + u.x * 0.6, c.y + u.y * 0.6));
-                let g = (g0 + g1) * 0.5;
-                let r = q
-                    * Quat::from_rotation_z(((g1 - g0) / 1.2).atan())
-                    * Quat::from_rotation_z(k.rng.signed() * 0.06)
-                    * Quat::from_rotation_y(k.rng.signed() * 0.12 + if side > 0.0 { 0.0 } else { PI });
-                let hz = k.rng.range(0.10, 0.15);
-                block(k, m, v3(c.x, g + y + ch * 0.5, c.y), r, v3(w * 0.5 - 0.003, ch * 0.5 - 0.001, hz));
-            }
-        }
-        y += ch;
-    }
+    let at = |p: Vec2| {
+        let w = k.o + k.r * v3(p.x, 0.0, p.y);
+        Vec2::new(w.x, w.z)
+    };
+    let standing = |x: f32| {
+        let gap = 0.5 + 0.5 * noise(s, (x + 40.0) * 0.45, 3.0);
+        keep + (1.0 - keep) * (1.6 * gap - 0.5)
+    };
+    let w = masonry::Wall { a: at(a), b: at(b), h, thick, keep: &standing };
+    masonry::dry_wall(&mut k.out.parts, t, &w, &mut k.rng);
     k.solid(v3(a.x, gy(k, t, a.x, a.y) - 0.5, a.y), v3(b.x, 0.0, b.y), thick * 0.5, h * keep + 0.7);
 }
 
@@ -2322,12 +2292,13 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
         let mut trial = Out::default();
         put(&mut trial, t, kind, at, front, seed);
         if !loose(&trial.parts, t).is_empty() {
-            return;
+            return false;
         }
         put(out, t, kind, at, front, seed);
         taken.push((at, THINGS[kind].r));
         used[kind] += 1;
         found.push(Found { kind, at, front, r: THINGS[kind].r, seed });
+        true
     };
     let pick = |rng: &mut Rng, used: &[u32], offers: u32| -> Option<usize> {
         let w: Vec<f32> = THINGS
@@ -2358,8 +2329,9 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
             let d = Vec2::new(cos(a as f32 * 2.4 + j as f32), sin(a as f32 * 2.4 + j as f32));
             let p = plan.landing + d * (5.0 + 0.25 * a as f32);
             if site.room(p, THINGS[kind].r * 0.9, &taken, 0.3) {
-                drop(out, &mut taken, &mut used, kind, p, d.perp(), rng.u32() as u64);
-                break;
+                if drop(out, &mut taken, &mut used, kind, p, d.perp(), rng.u32() as u64) {
+                    break;
+                }
             }
         }
     }
@@ -2368,12 +2340,12 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
     for path in order {
         // The loop offers something every fifty metres or so; elsewhere surprises are rarer.
         let gap = match path.kind {
-            _ if path.looped => (32.0, 48.0),
+            _ if path.looped => (30.0, 44.0),
             Way::Lost => (28.0, 50.0),
             Way::Run => (70.0, 150.0),
             _ => (70.0, 130.0),
         };
-        let mut left = rng.range(8.0, 25.0);
+        let mut left = if path.looped { rng.range(4.0, 14.0) } else { rng.range(8.0, 25.0) };
         let mut tried = 0;
         for k in 1..path.pts.len().saturating_sub(2) {
             left -= path.pts[k].distance(path.pts[k - 1]);
@@ -2396,10 +2368,12 @@ pub fn furnish(seed: u64, plan: &Plan, t: &Terrain, maps: &Maps, out: &mut Out) 
                 let flank = path.looped && tried > 1 && r < 0.8;
                 let away = path.half + r + 0.25 + rng.range(0.0, 1.4) + if r > 2.0 { rng.range(0.0, 2.5) } else { 0.0 };
                 let at = p + side * away;
-                if site.room(at, r, &taken, 0.6) || flank && site.room_on(at, r, &taken, 0.4, 1.1) {
-                    drop(out, &mut taken, &mut used, kind, at, -side, rng.u32() as u64);
-                    done = true;
-                    break;
+                if site.room(at, r, &taken, 0.6) || flank && site.room_on(at, r, &taken, if tried > 3 { 0.2 } else { 0.4 }, if tried > 3 { 1.7 } else { 1.1 }) {
+                    // Refused when part of it would hang in the air: then something else may do.
+                    done = drop(out, &mut taken, &mut used, kind, at, -side, rng.u32() as u64);
+                    if done {
+                        break;
+                    }
                 }
             }
             tried = if done { 0 } else { tried + 1 };
